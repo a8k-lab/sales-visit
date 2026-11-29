@@ -1,15 +1,17 @@
 import type { BotActor, BotIdentityService } from "@sales-visit/contracts";
 
+import { botBusiness } from "./bot-business.ts";
 import { IdentityOperations } from "./identity.ts";
 import { OutletOperations } from "./outlets.ts";
 import { ScheduleOperations } from "./schedules.ts";
 import { TelegramDemo } from "./telegram-demo.ts";
+import { DemoVisitStore } from "./visits/demo-store.ts";
 import { VisitWizard } from "./visits/wizard.ts";
 
-type Env = { DB: D1Database; APP_ENV?: string; DEMO_AUTH_ENABLED?: string };
+type Env = ApiBindings;
 // Sole RPC actor routing point. No caller-supplied demo account, role or mode.
-// All mutating commands (including registration and Visit drafts) fail closed in
-// Demo Mode; only dedicated credential operations may write demo session tables.
+// Operational mutations remain forbidden in Demo Mode. The Visit wizard alone
+// may write isolated simulation state, never via real identity/write operations.
 export function botService(env: Env): BotIdentityService {
   const demo = new TelegramDemo(env);
   const identity = new IdentityOperations(env.DB);
@@ -28,6 +30,7 @@ export function botService(env: Env): BotIdentityService {
       : real();
   }
   return {
+    business: (actor, input) => botBusiness(env, actor, input),
     demoAccounts: (actor) => demo.accounts(actor),
     demoLogin: (actor, accountId) => demo.login(actor, accountId),
     demoStatus: (actor) => demo.status(actor),
@@ -83,7 +86,30 @@ export function botService(env: Env): BotIdentityService {
       ),
     createSchedule: (actor, input) =>
       write(actor, () => schedules.create(actor, input)),
-    visitWizard: (actor, input) =>
-      write(actor, () => new VisitWizard(env.DB).handle(actor, input)),
+    visitWizard: async (actor, input) => {
+      try {
+        const selected = await demo.visitSession(actor);
+        if (selected === "forbidden") return { ok: false, code: "forbidden" };
+        if (selected === "expired") return { ok: false, code: "demo_expired" };
+        if (selected === "real") {
+          // Demo callbacks retain their scope after logout/expiry/feature disable;
+          // they can never execute against a real user's paused draft.
+          if (
+            typeof input === "object" &&
+            input &&
+            "demo" in input &&
+            input.demo === true
+          )
+            return { ok: false, code: "demo_expired" };
+          return new VisitWizard(env.DB).handle(actor, input);
+        }
+        return new VisitWizard(
+          env.DB,
+          new DemoVisitStore(env.DB, selected)
+        ).handle(actor, input);
+      } catch {
+        return { ok: false, code: "unavailable" };
+      }
+    },
   };
 }

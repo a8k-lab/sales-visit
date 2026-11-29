@@ -11,17 +11,21 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { products } from "@/data/mock-data";
+import { products as defaultProducts } from "@/data/mock-data";
 import { EntrySelect } from "@/features/visits/components/entry-select";
 import type { EntryErrors, StockRow } from "@/features/visits/lib/visit-entry";
 
 export function StockReportFields({
+  catalog = defaultProducts,
+  standalone = false,
   enabled,
   rows,
   errors,
   onToggle,
   onChange,
 }: {
+  catalog?: { id: string; name: string }[];
+  standalone?: boolean;
   enabled: boolean;
   rows: StockRow[];
   errors: EntryErrors;
@@ -32,20 +36,24 @@ export function StockReportFields({
     onChange(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   return (
     <FieldSet>
-      <FieldLegend>Laporan Stok (opsional)</FieldLegend>
+      <FieldLegend>
+        {standalone ? "Produk yang dilaporkan" : "Laporan Stok (opsional)"}
+      </FieldLegend>
       <FieldDescription>
         Kunjungan boleh dicatat tanpa laporan stok. Jumlah yang dilaporkan
         adalah pengamatan, bukan stok terkini.
       </FieldDescription>
-      <Button
-        type="button"
-        variant={enabled ? "secondary" : "outline"}
-        aria-pressed={enabled}
-        onClick={onToggle}
-        className="self-start"
-      >
-        {enabled ? "Laporan stok disertakan" : "Sertakan laporan stok"}
-      </Button>
+      {!standalone && (
+        <Button
+          type="button"
+          variant={enabled ? "secondary" : "outline"}
+          aria-pressed={enabled}
+          onClick={onToggle}
+          className="self-start"
+        >
+          {enabled ? "Laporan stok disertakan" : "Sertakan laporan stok"}
+        </Button>
+      )}
       {enabled && (
         <FieldGroup>
           {rows.map((row, index) => (
@@ -56,7 +64,7 @@ export function StockReportFields({
                   id={`product-${row.id}`}
                   label="Produk"
                   value={row.productId}
-                  options={products.map((product) => ({
+                  options={catalog.map((product) => ({
                     value: product.id,
                     label: product.name,
                     disabled: rows.some(
@@ -117,7 +125,7 @@ export function StockReportFields({
             type="button"
             variant="outline"
             className="self-start"
-            disabled={rows.length >= products.length}
+            disabled={rows.length >= Math.min(catalog.length, 100)}
             onClick={() =>
               onChange([
                 ...rows,

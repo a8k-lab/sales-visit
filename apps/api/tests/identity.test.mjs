@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -12,7 +13,7 @@ const actor = (id) => ({
 const bundle = async (file) =>
   (
     await build({
-      entryPoints: [new URL(file, import.meta.url).pathname],
+      entryPoints: [fileURLToPath(new URL(file, import.meta.url))],
       bundle: true,
       write: false,
       format: "esm",
@@ -621,15 +622,13 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           (await rpc("users", { ...actor(900), role: "admin" })).code,
           "invalid"
         );
-        await webhook(900, "/users");
-        assert.match(sent.at(-1).text, /Berikutnya: \/users/);
-        const next = sent.at(-1).text.match(/Berikutnya: (\/users \S+)/)[1];
-        await webhook(900, next);
-        assert.match(sent.at(-1).text, /DAFTAR PENGGUNA/);
-        await webhook(901, "/users");
+        await webhook(900, "/user 900");
+        assert.match(sent.at(-1).text, /DETAIL PENGGUNA/);
+        assert.doesNotMatch(sent.at(-1).text, /Berikutnya/);
+        await webhook(901, "/user 900");
         assert.match(sent.at(-1).text, /Akses ditolak/);
-        await webhook(900, "/users cursor extra");
-        assert.match(sent.at(-1).text, /Format:/);
+        await webhook(900, "/user");
+        assert.match(sent.at(-1).text, /Penggunaan:/);
       }
     );
 
@@ -822,7 +821,7 @@ test("registration, authorization and verified webhook across real Worker RPC + 
         );
         await webhook(900, `/disable ${loser}`);
         assert.match(sent.at(-1).text, /dinonaktifkan/);
-        await webhook(loser, "/outlets");
+        await webhook(loser, "/outlet missing");
         assert.match(sent.at(-1).text, /Akses ditolak/);
         await webhook(900, `/enable ${loser}`);
         assert.match(sent.at(-1).text, /aktif kembali/);
@@ -970,13 +969,13 @@ test("registration, authorization and verified webhook across real Worker RPC + 
               "/setrole",
               "/approve",
               "/jadwalsales",
-              "/users",
+              "/user",
               "/disable",
               "/enable",
               "/tambahoutlet",
               "/editoutlet",
               "/hapusoutlet",
-              "/outletinternal",
+              "/summary",
               "/tambahjadwal",
             ])
               assert.match(guide, new RegExp(`^${command}(?: | —)`, "m"));

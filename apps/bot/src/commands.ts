@@ -1,6 +1,7 @@
 import type { BotIdentityService } from "@sales-visit/contracts";
 import { type Bot } from "grammy";
 
+import { businessCommands } from "./business/commands.ts";
 import { demoCommands } from "./demo/commands.ts";
 import { outletCommands } from "./outlets/commands.ts";
 import { registerCommands } from "./registration/commands.ts";
@@ -43,6 +44,8 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
     await next();
   });
   demoCommands(bot, api);
+  registerCommands(bot, api);
+  visitCommands(bot, api);
   bot.on("callback_query", async (ctx) => {
     await ctx
       .answerCallbackQuery({
@@ -50,8 +53,6 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
       })
       .catch(() => {});
   });
-  registerCommands(bot, api);
-  visitCommands(bot, api);
   // Planning deliveries are acknowledged even if a reply fails: Telegram must
   // not redeliver a non-idempotent create after an ambiguous API/delivery error.
   bot.use(async (_ctx, next) => {
@@ -63,9 +64,10 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
   });
   outletCommands(bot, api);
   scheduleCommands(bot, api);
+  businessCommands(bot, api);
   bot.on("message:text", (ctx) =>
     ctx.reply(
-      "Ketik /help untuk melihat perintah. Mulai Visit: /salesvisit. Jawaban draf memakai awalan outlet, waktu, catatan, atau tindaklanjut sesuai petunjuk; /batal untuk membatalkan."
+      "Ketik /help untuk melihat perintah. Sales Force aktif dapat membuat laporan: /buatlaporankunjungan (atau /salesvisit). Jawab pertanyaan dengan teks biasa; /batal untuk membatalkan."
     )
   );
 }

@@ -1,140 +1,225 @@
-import type {
-  BotIdentityService,
-  VisitWizardInput,
-  VisitWizardResult,
+import {
+  visitQuestions,
+  visitReportSummary,
+  reportingCalendar,
+  formatRupiah,
+  type BotIdentityService,
+  type VisitWizardInput,
+  type VisitWizardResult,
+  type VisitDraftView,
 } from "@sales-visit/contracts";
-import type { Bot, Context } from "grammy";
+import { InlineKeyboard, type Bot, type Context } from "grammy";
 
 import { actor as actorFromContext } from "../actor.ts";
-import {
-  decodeToken,
-  displayId,
-  label,
-  replyBlocks,
-} from "../planning/shared.ts";
+import { replyBlocks } from "../planning/shared.ts";
+import { demoVisitNotice, demoVisitSuccess } from "./messages.ts";
 
-const prompts = {
-  outlet:
-    "1/5 • Pilih Outlet\nKetik: outlet TOKEN_OUTLET\nSalin token dari /jadwal semua, atau gunakan token Outlet yang diketahui untuk kunjungan di luar jadwal. Penugasan tidak diwajibkan.",
-  time: "2/5 • Waktu kunjungan sebenarnya (WIB / Asia/Jakarta)\nKetik: waktu sekarang\nAtau: waktu DD-MM-YYYY HH:mm\nHanya waktu yang sudah terjadi, maksimal 366 hari lalu; waktu mendatang ditolak.",
-  notes:
-    "3/5 • Catatan kunjungan (maks. 1000 karakter)\nKetik: catatan Isi catatan\nTanpa catatan: catatan lewati",
-  followUp:
-    "4/5 • Tindak lanjut (maks. 1000 karakter)\nKetik: tindaklanjut Isi tindak lanjut\nTanpa tindak lanjut: tindaklanjut lewati",
-};
-const notices = {
-  stale:
-    "Pesan lama/bersamaan tidak diterapkan. Berikut keadaan terbaru; kirim ulang jawaban bila perlu.",
-  invalid_input:
-    "Jawaban belum sesuai langkah/format. Draf tidak berubah; ikuti petunjuk berikut.",
-  outlet_missing:
-    "Outlet tidak ditemukan atau sudah dihapus. Periksa token. Jika sudah mengonfirmasi, gunakan /batal lalu /salesvisit untuk mengganti Outlet.",
-  link_changed:
-    "Tautan Sales Force berubah. Draf lama tidak dapat dikirim atas nama Sales Force baru. Gunakan /batal lalu /salesvisit, atau hubungi Admin.",
-  busy: "Konfirmasi sedang diproses. Ketik /konfirmasi untuk memeriksa hasil; jangan mulai kunjungan pengganti.",
-};
-
-async function render(ctx: Context, result: VisitWizardResult) {
+function buttonData(draft: VisitDraftView, choice: string) {
+  return `${draft.simulation ? "dv" : "vw"}:${draft.draftKey}:${draft.revision}:${choice}`;
+}
+function keyboard(draft: VisitDraftView) {
+  const buttons = new InlineKeyboard();
+  if (draft.step === "review")
+    return buttons
+      .text(
+        draft.simulation ? "Konfirmasi Simulasi" : "Konfirmasi dan Simpan",
+        buttonData(draft, "c")
+      )
+      .text("Batalkan", buttonData(draft, "x"));
+  if (["submitted", "cancelled", "expired", "submitting"].includes(draft.step))
+    return undefined;
+  const question = visitQuestions.find(
+    ([key]) => draft.payload[key] === undefined
+  );
+  if (draft.step !== "outlet" && question?.[2] === "week") {
+    for (const week of [1, 2, 3, 4])
+      buttons.text(`Minggu ${week}`, buttonData(draft, String(week)));
+    buttons.row();
+  } else if (draft.step !== "outlet" && question?.[2] === "boolean") {
+    buttons
+      .text("Ya", buttonData(draft, "y"))
+      .text("Tidak", buttonData(draft, "n"))
+      .row();
+  }
+  return buttons.text("Batalkan", buttonData(draft, "x"));
+}
+async function render(
+  ctx: Context,
+  result: VisitWizardResult,
+  starting = false
+) {
   if (!result.ok) {
     if (result.code === "unavailable")
       throw new Error("Visit service unavailable");
     await ctx.reply(
-      result.code === "forbidden"
-        ? "Akses ditolak. Hanya akun Sales Force aktif dengan tautan Sales Force sah yang dapat melaporkan. Periksa /me atau /register."
-        : "Parameter tidak valid. Ketik /salesvisit atau /help."
+      result.code === "demo_expired"
+        ? "Sesi simulasi telah berakhir atau berubah. Gunakan /demo_login account_id untuk simulasi baru, atau /demo_logout untuk kembali ke akun Telegram."
+        : result.code === "forbidden"
+          ? "Akses ditolak. Hanya Sales Force aktif dapat melaporkan. Periksa /me."
+          : "Parameter tidak valid. Periksa /help."
     );
     return;
   }
   const { draft, notice } = result.data;
-  const blocks = notice ? [notices[notice]] : [];
+  const blocks: string[] = [];
+  if (draft?.simulation && draft.step !== "submitted")
+    blocks.push(
+      starting
+        ? demoVisitNotice
+        : "🧪 Simulasi Demo Mode — tidak mengubah data operasional."
+    );
+  if (notice)
+    blocks.push(
+      notice === "outlet_missing"
+        ? "Outlet tidak ditemukan atau tidak dapat diakses. Masukkan ID Outlet lain."
+        : notice === "invalid_input"
+          ? "Jawaban tidak valid. Jawaban sebelumnya tetap tersimpan; coba lagi."
+          : notice === "link_changed"
+            ? "Tautan Sales Force berubah. Gunakan /batal lalu /buatlaporankunjungan."
+            : notice === "busy"
+              ? "Pengiriman masih diproses. Periksa /konfirmasi."
+              : "Pesan atau tombol lama tidak diterapkan. Periksa langkah terbaru di bawah."
+    );
   if (!draft)
+    blocks.push("Mulai laporan dengan /buatlaporankunjungan atau /salesvisit.");
+  else if (draft.step === "submitted") {
+    const p = draft.payload;
+    const date = p.visitedAt
+      ? new Intl.DateTimeFormat("id-ID", {
+          timeZone: "Asia/Jakarta",
+          dateStyle: "long",
+          timeStyle: "short",
+        }).format(new Date(p.visitedAt))
+      : "—";
+    const calendar = p.visitedAt ? reportingCalendar(p.visitedAt) : null;
+    if (draft.simulation) {
+      blocks.push(demoVisitSuccess);
+      blocks.push(
+        `ID Outlet: ${p.outletBusinessId ?? p.outletId}\nNama Outlet: ${p.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...p, ...(p.visitedAt ? reportingCalendar(p.visitedAt) : {}) })}`
+      );
+    } else
+      blocks.push(
+        `Kunjungan berhasil disimpan. ID: ${draft.visitId}\nTanggal: ${date} WIB\nID Outlet: ${p.outletBusinessId ?? p.outletId ?? "—"}\nNama Outlet: ${p.outletName ?? "—"}\nPeriode: ${p.reportingWeek === undefined ? "—" : `Minggu ${p.reportingWeek}`} · ${calendar ? `${calendar.reportingMonth}/${calendar.reportingYear}` : "—"}\nTotal Belanja: ${p.totalPurchase === undefined ? "—" : formatRupiah(p.totalPurchase)}`
+      );
+  } else if (draft.step === "cancelled" || draft.step === "expired")
     blocks.push(
-      "Tidak ada draf Visit. Mulai dengan /salesvisit. Bantuan: /help."
-    );
-  else if (draft.step === "submitted")
-    blocks.push(
-      `Visit berhasil tersimpan.\nNomor: ${draft.visitId}\n/konfirmasi mengulang hasil ini tanpa membuat Visit baru.\nKunjungan lain: /salesvisit.`
-    );
-  else if (draft.step === "cancelled")
-    blocks.push(
-      "Draf dibatalkan. Tidak ada Visit baru dibuat. Mulai lagi: /salesvisit."
-    );
-  else if (draft.step === "expired")
-    blocks.push(
-      "Draf kedaluwarsa setelah 24 jam sejak dimulai. Tidak ada Visit dibuat. Mulai lagi: /salesvisit."
+      "Draf dibatalkan atau kedaluwarsa. Mulai lagi: /buatlaporankunjungan (atau /salesvisit)."
     );
   else if (draft.step === "submitting")
     blocks.push(
-      "Draf dibekukan untuk pengiriman. Ketik /konfirmasi untuk mencoba ulang dengan aman. /batal hanya membatalkan jika Visit belum tersimpan."
+      "Pengiriman sedang diproses. /konfirmasi untuk memeriksa hasil dengan aman."
+    );
+  else if (draft.step === "outlet")
+    blocks.push(
+      "Langkah 1/18 — Masukkan ID Outlet:\nNama outlet akan diambil otomatis. /batal untuk membatalkan."
     );
   else if (draft.step === "review") {
-    const p = draft.payload;
+    const date = new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      dateStyle: "long",
+      timeStyle: "short",
+    }).format(new Date(draft.payload.visitedAt!));
     blocks.push(
-      `5/5 • Tinjau Visit\nOutlet: ${label(p.outletName ?? "")}\nToken: ${displayId(p.outletId ?? "")}`
+      `Langkah 18/18 — 📋 ${draft.simulation ? "KONFIRMASI SIMULASI" : "KONFIRMASI KUNJUNGAN SALES"}\n\nOutlet ID: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...draft.payload, ...reportingCalendar(draft.payload.visitedAt!) })}\n\nApakah data sudah benar?\nKetik Y untuk ${draft.simulation ? "mengonfirmasi simulasi" : "menyimpan"} atau N untuk membatalkan, atau gunakan tombol.`
     );
-    blocks.push(
-      `Waktu sebenarnya (WIB): ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short" }).format(new Date(p.visitedAt!))}`
+  } else {
+    const index = visitQuestions.findIndex(
+      ([key]) => draft.payload[key] === undefined
     );
-    // Keep complete user-entered notes, not truncated labels. Plain text only.
-    blocks.push(
-      `Catatan: ${p.notes ?? "(dilewati)"}\nTindak lanjut: ${p.followUp ?? "(dilewati)"}`
-    );
-    blocks.push(
-      "Kirim: /konfirmasi\nBuang draf: /batal\nIni Visit minimal, tanpa laporan stok/keuangan."
-    );
-  } else
-    blocks.push(
-      prompts[draft.step] +
-        "\n/batal kapan saja. /salesvisit melanjutkan draf, bukan menimpanya. Draf berlaku 24 jam sejak dimulai."
-    );
-  await replyBlocks(ctx, blocks);
+    const question = visitQuestions[index];
+    if (question) {
+      if (question[0] === "reportingWeek")
+        blocks.push(
+          `Langkah 2/18 — Outlet ditemukan.\n\nID Outlet: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}`
+        );
+      blocks.push(
+        `Langkah ${index + 3}/18 — ${
+          question[2] === "week"
+            ? "Pilih periode kunjungan:\n\n1. Minggu ke-1\n2. Minggu ke-2\n3. Minggu ke-3\n4. Minggu ke-4\n\nMasukkan angka 1–4 atau gunakan tombol."
+            : `${question[1]}:\n${question[2] === "boolean" ? "Pilih Ya atau Tidak (teks Y/N juga diterima)." : question[2] === "currency" ? "Masukkan Rupiah bulat, misalnya Rp 1.000.000. Nol diperbolehkan." : "Masukkan bilangan bulat nol atau lebih."}`
+        }`
+      );
+    }
+  }
+  await replyBlocks(
+    ctx,
+    blocks,
+    draft ? { reply_markup: keyboard(draft) } : undefined
+  );
 }
-
 export function visitCommands(bot: Bot, api: BotIdentityService) {
   const call = async (
     ctx: Context,
     input: Omit<VisitWizardInput, "messageId">
   ) => {
     const actor = actorFromContext(ctx);
-    if (!actor || !ctx.message) return;
-    // No catch-and-ack middleware here. Durable/idempotent transitions make
-    // webhook retries safe after API transport or Telegram reply failures.
+    const messageId =
+      ctx.message?.message_id ?? ctx.callbackQuery?.message?.message_id;
+    if (!actor || !messageId) return;
     await render(
       ctx,
-      await api.visitWizard(actor, {
-        ...input,
-        messageId: ctx.message.message_id,
-      })
+      await api.visitWizard(actor, { ...input, messageId }),
+      input.action === "start"
     );
   };
+  // Both public commands enter the exact same durable wizard and operation.
+  bot.command("buatlaporankunjungan", (ctx) => call(ctx, { action: "start" }));
   bot.command("salesvisit", (ctx) => call(ctx, { action: "start" }));
   bot.command("konfirmasi", (ctx) => call(ctx, { action: "confirm" }));
   bot.command("batal", (ctx) => call(ctx, { action: "cancel" }));
-  bot.on("message:text", async (ctx, next) => {
-    const text = ctx.message.text;
-    if (text.startsWith("/")) return next();
-    const match = /^(outlet|waktu|catatan|tindaklanjut)\s+([\s\S]+)$/i.exec(
-      text
+  bot.callbackQuery(/^(vw|dv):/, async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    const match = /^(vw|dv):([0-9a-f-]{36}):([0-9]{1,16}):([1-4yncx])$/.exec(
+      ctx.callbackQuery.data
     );
-    if (!match) return next();
-    const fields = {
-      outlet: "outlet",
-      waktu: "time",
-      catatan: "notes",
-      tindaklanjut: "followUp",
-    } as const;
-    const field = fields[match[1]!.toLowerCase() as keyof typeof fields];
-    let value = match[2]!;
-    if (field === "outlet") {
-      try {
-        value = decodeToken(value);
-      } catch {
-        await ctx.reply(
-          "Token Outlet tidak valid. Salin token persis dari /jadwal semua, lalu ketik: outlet TOKEN_OUTLET"
-        );
-        return;
-      }
+    if (!match) {
+      await ctx.reply(
+        "Tombol tidak valid. Gunakan /buatlaporankunjungan untuk melanjutkan draf."
+      );
+      return;
     }
-    await call(ctx, { action: "answer", field, value });
+    const [, scope, draftKey, revision, choice] = match;
+    try {
+      await call(ctx, {
+        ...(scope === "dv" ? { demo: true as const } : {}),
+        draftKey,
+        revision: Number(revision),
+        action:
+          choice === "c" ? "confirm" : choice === "x" ? "cancel" : "answer",
+        ...(choice === "c" || choice === "x" ? {} : { value: choice }),
+      });
+    } catch {
+      await ctx.reply(
+        "Layanan belum tersedia. Draf tetap tersimpan. Gunakan /buatlaporankunjungan untuk melanjutkan atau /konfirmasi untuk memeriksa pengiriman."
+      );
+    }
+  });
+  bot.on("message:text", async (ctx, next) => {
+    const text = ctx.message.text.trim();
+    if (text.startsWith("/")) return next();
+    const actor = actorFromContext(ctx);
+    if (!actor) return next();
+    const state = await api.visitWizard(actor, {
+      action: "peek",
+      messageId: ctx.message.message_id,
+    });
+    if (!state.ok && state.code === "demo_expired") return render(ctx, state);
+    if (
+      !state.ok ||
+      !state.data.draft ||
+      ["submitted", "cancelled", "expired"].includes(state.data.draft.step)
+    )
+      return next();
+    if (state.data.draft.step === "review") {
+      if (/^(y|ya)$/i.test(text)) return call(ctx, { action: "confirm" });
+      if (/^(n|tidak)$/i.test(text)) return call(ctx, { action: "cancel" });
+      await ctx.reply(
+        state.data.draft.simulation
+          ? "Ketik Y untuk mengonfirmasi simulasi atau N untuk membatalkan, atau gunakan tombol."
+          : "Ketik Y untuk menyimpan atau N untuk membatalkan, atau gunakan tombol."
+      );
+      return;
+    }
+    await call(ctx, { action: "answer", value: text });
   });
 }

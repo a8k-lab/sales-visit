@@ -99,7 +99,24 @@ async function setup(t) {
       const response = await request(`/schedules?${query}`, token);
       assert.equal(response.status, 200);
       const web = await response.json();
-      assert.deepEqual(web, bot.data); // Same query, projection, scopes and cursors.
+      assert.equal(typeof web.today, "string");
+      assert.ok(
+        web.items.every((row) => typeof row.completedToday === "boolean")
+      );
+      assert.deepEqual(
+        {
+          items: web.items.map(
+            ({
+              completedToday: _completedToday,
+              applicableDate: _date,
+              completedVisitId: _visit,
+              ...row
+            }) => row
+          ),
+          next: web.next,
+        },
+        bot.data
+      ); // Same references/scopes; Web adds today's completion status.
       all.push(...web.items);
       after = web.next;
     } while (after);
@@ -164,9 +181,11 @@ test("Web and Telegram share accounts, seeded schedules, outlet records and live
       ).json();
       assert.deepEqual(
         page.items,
-        outlets
-          .slice(10, 20)
-          .map((outlet) => ({ id: outlet.id, name: outlet.name }))
+        outlets.slice(10, 20).map((outlet) => ({
+          id: outlet.id,
+          name: outlet.name,
+          businessId: outlet.businessId,
+        }))
       );
       assert.equal(page.total, 35);
     } else {
@@ -195,11 +214,19 @@ test("Web and Telegram share accounts, seeded schedules, outlet records and live
       "updateOutlet",
       "deleteOutlet",
       "createSchedule",
-      "visitWizard",
       "approve",
       "disable",
     ])
       assert.equal((await f.api[method](f.actor, {})).code, "forbidden");
+    const wizard = await f.api.visitWizard(f.actor, {
+      action: "start",
+      messageId: 1,
+    });
+    if (own) {
+      assert.equal(wizard.ok, true);
+      assert.equal(wizard.data.draft.simulation, true);
+      assert.equal(wizard.data.draft.visitId, null);
+    } else assert.equal(wizard.code, "forbidden");
     assert.equal(
       (await f.request("/schedules", token, { method: "POST", body: "{}" }))
         .status,
@@ -288,7 +315,7 @@ test("real and mixed-provenance records stay hidden in BOTH demo channels; norma
   );
   assert.equal(
     (await f.request("/visits", token, { method: "POST", body: "{}" })).status,
-    401
+    403
   );
   const identity = await f.api.me(real);
   const realToken = "a".repeat(64);

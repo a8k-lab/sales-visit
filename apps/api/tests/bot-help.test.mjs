@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import { helpSections } from "../../bot/src/registration/help.ts";
-
+import {
+  commandMenu,
+  syncCommandMenu,
+} from "../../bot/src/registration/menu.ts";
 const bundle = await build({
   entryPoints: [
     fileURLToPath(new URL("../../bot/src/commands.ts", import.meta.url)),
@@ -25,6 +28,7 @@ installCommands(
   {
     use() {},
     on() {},
+    callbackQuery() {},
     command(name) {
       handlers.add(name);
     },
@@ -32,25 +36,37 @@ installCommands(
   {}
 );
 const general = ["start", "help", "me"];
-const monitoring = ["jadwalsales", "outlets", "outlet", "outletinternal"];
-const users = [
+const monitor = ["jadwalsales", "outlet", "detailsalesforce"];
+const reports = [
+  "summary",
+  "riwayatvisit",
+  "detailvisit",
+  "stockreport",
+  "detailstok",
+  "produk",
+];
+const assignments = ["supervisor", "penugasan"];
+const writes = [
   "pending",
-  "users",
+  "user",
   "approve",
   "reject",
   "setrole",
   "disable",
   "enable",
-];
-const outlets = [
+  "templatepengguna",
+  "importpengguna",
   "tambahoutlet",
   "editoutlet",
   "hapusoutlet",
-  "editoutletinternal",
-  "hapusoutletinternal",
   "tambahjadwal",
+  "tambahsalesforce",
+  "editsalesforce",
+  "hapussalesforce",
+  "assignsupervisor",
+  "unassignsupervisor",
 ];
-const visits = ["salesvisit", "konfirmasi", "batal"];
+const visit = ["buatlaporankunjungan", "salesvisit", "konfirmasi", "batal"];
 const demoCommands = ["demo", "demo_login", "demo_status", "demo_logout"];
 const account = (role, status = "active") => ({
   id: "u",
@@ -64,51 +80,82 @@ const account = (role, status = "active") => ({
   createdAt: 1,
 });
 function check(profile, demo, expected) {
-  const text = helpSections(profile, demo).join("\n\n");
-  assert.ok(text.length > 0 && text.length < 2400);
+  const sections = helpSections(profile, demo),
+    text = sections.join("\n\n");
+  assert.ok(text.length > 0 && text.length < 4096);
   assert.match(text, /^👤 Umum\n/);
-  const matches = [...text.matchAll(/^\/(\w+)(?: account_id)? — .+$/gm)];
-  assert.deepEqual(matches.map((m) => m[1]).toSorted(), expected.toSorted());
-  for (const match of matches) assert.ok(handlers.has(match[1]), match[1]);
+  const commands = [...text.matchAll(/^\/(\w+)(?: [^—\n]+)? — .+$/gm)].map(
+    (match) => match[1]
+  );
+  assert.deepEqual(commands.toSorted(), expected.toSorted());
+  for (const name of commands) assert.ok(handlers.has(name), name);
+  const menu = commandMenu(profile, demo ?? { ok: false, code: "disabled" });
+  assert.deepEqual(
+    menu.map((entry) => entry.command).toSorted(),
+    expected.toSorted()
+  );
+  assert.ok(
+    menu.every(
+      (entry) =>
+        /^[a-z0-9_]{1,32}$/.test(entry.command) &&
+        entry.description.length <= 256
+    )
+  );
+  const create = menu.find((entry) => entry.command === "buatlaporankunjungan");
+  if (create)
+    assert.equal(
+      create.description,
+      demo?.ok && demo.data
+        ? "Simulasi laporan kunjungan outlet"
+        : "Membuat laporan kunjungan outlet"
+    );
   assert.doesNotMatch(
     text,
-    /Notasi|default:|Alternatif:|Format:|Contoh:|APP_ENV|DEMO_AUTH_ENABLED|hari=|after=|\.\.\.|\[|TELEGRAM_ID|KURSOR/
+    /^\/outletinternal —|Notasi|default:|Alternatif:|Format:|Contoh:|APP_ENV|DEMO_AUTH_ENABLED|hari=|after=|TELEGRAM_ID|KURSOR/
   );
-  return text;
 }
-
-test("minimal help lists only real handlers authorized for each role/status", () => {
+test("minimal help lists only registered handlers authorized for each effective role/status", () => {
+  for (const removed of [
+    "outletinternal",
+    "outlets",
+    "users",
+    "supervisors",
+    "salesforce",
+    "dashboard",
+    "carioutlet",
+    "editoutletinternal",
+    "hapusoutletinternal",
+  ])
+    assert.ok(!handlers.has(removed), removed);
+  assert.ok(handlers.has("summary"));
   check(null, undefined, [...general, "register"]);
-  for (const status of ["pending", "disabled", "rejected"]) {
-    check(account(null, status), undefined, general);
-    check(account("admin", status), undefined, general);
-  }
-  const admin = check(account("admin"), undefined, [
-    ...general,
-    ...monitoring,
-    ...users,
-    ...outlets,
-  ]);
-  for (const heading of ["📅 Monitoring", "👥 Pengguna", "🏪 Outlet & Jadwal"])
-    assert.ok(admin.includes(heading));
-  check(account("supervisor"), undefined, [...general, ...monitoring]);
-  assert.match(
-    check(account("sales_force"), undefined, [...general, "jadwal", ...visits]),
-    /📋 Kunjungan/
-  );
-});
-
-test("demo availability and selected role control minimalist help; all demo writes stay hidden", () => {
-  const enabled = { ok: true, data: null };
-  check(null, enabled, [...general, "register", ...demoCommands]);
   for (const status of ["pending", "disabled", "rejected"])
-    check(account("admin", status), enabled, [...general, ...demoCommands]);
-  check(account("admin"), enabled, [
+    check(account("admin", status), undefined, general);
+  check(account("admin"), undefined, [
     ...general,
-    ...monitoring,
-    ...users,
-    ...outlets,
+    ...monitor,
+    ...reports,
+    ...assignments,
+    ...writes,
+  ]);
+  check(account("supervisor"), undefined, [...general, ...monitor, ...reports]);
+  check(account("sales_force"), undefined, [
+    ...general,
+    "jadwal",
+    "outlet",
+    ...reports,
+    ...visit,
+  ]);
+});
+test("Demo role overrides real Admin; only SF visit simulation is advertised", () => {
+  check(account("admin"), { ok: true, data: null }, [
+    ...general,
+    ...monitor,
+    ...reports,
+    ...assignments,
+    ...writes,
     ...demoCommands,
+    "tambahakundemo",
   ]);
   for (const role of ["admin", "supervisor", "sales_force"]) {
     const selected = {
@@ -121,18 +168,55 @@ test("demo availability and selected role control minimalist help; all demo writ
     const expected = [
       ...general,
       ...demoCommands,
-      ...(role === "sales_force" ? ["jadwal"] : monitoring),
+      ...reports,
+      ...(role === "sales_force" ? ["jadwal", "outlet", ...visit] : monitor),
+      ...(role === "admin" ? assignments : []),
     ];
-    assert.match(check(account("admin"), selected, expected), /🧪 Demo Mode/);
+    check(account("admin"), selected, expected);
     check(null, selected, expected);
   }
   check(account("admin"), { ok: false, code: "expired" }, [
     ...general,
     ...demoCommands,
   ]);
-  check(account("sales_force"), { ok: false, code: "disabled" }, [
-    ...general,
-    "jadwal",
-    ...visits,
-  ]);
+});
+test("command menu synchronization is private-chat scoped, role-aware and nonfatal", async () => {
+  const calls = [];
+  const ctx = {
+    chat: { id: 900, type: "private" },
+    from: { id: 900 },
+    api: { setMyCommands: async (...args) => calls.push(args) },
+  };
+  await syncCommandMenu(ctx, account("sales_force"), {
+    ok: false,
+    code: "disabled",
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][1], { scope: { type: "chat", chat_id: 900 } });
+  assert.ok(
+    calls[0][0].some((entry) => entry.command === "buatlaporankunjungan")
+  );
+  assert.ok(calls[0][0].some((entry) => entry.command === "salesvisit"));
+  await syncCommandMenu(
+    { ...ctx, chat: { id: 900, type: "group" } },
+    account("sales_force"),
+    { ok: false, code: "disabled" }
+  );
+  await syncCommandMenu({ ...ctx, from: { id: 901 } }, account("sales_force"), {
+    ok: false,
+    code: "disabled",
+  });
+  assert.equal(calls.length, 1);
+  await syncCommandMenu(
+    {
+      ...ctx,
+      api: {
+        setMyCommands: async () => {
+          throw new Error("network");
+        },
+      },
+    },
+    account("sales_force"),
+    { ok: false, code: "disabled" }
+  );
 });

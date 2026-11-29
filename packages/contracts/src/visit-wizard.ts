@@ -4,18 +4,30 @@ import type { BotActor } from "./identity.ts";
 import { planningIdSchema } from "./planning.ts";
 import { createVisitSchema } from "./write.ts";
 
-export const visitWizardInputSchema = z.strictObject({
-  messageId: z.number().int().positive().safe(),
-  action: z.enum(["start", "cancel", "confirm", "answer"]),
-  field: z.enum(["outlet", "time", "notes", "followUp"]).optional(),
-  value: z.string().max(2000).optional(),
-});
+export const visitWizardInputSchema = z
+  .strictObject({
+    messageId: z.number().int().positive().safe(),
+    action: z.enum(["start", "cancel", "confirm", "answer", "peek"]),
+    field: z.enum(["outlet", "time", "notes", "followUp"]).optional(),
+    value: z.string().max(2000).optional(),
+    // Optional for backwards-compatible text entry; inline buttons must pin both.
+    draftKey: z.uuid().optional(),
+    revision: z.number().int().nonnegative().safe().optional(),
+    // A demo keyboard can never fall through to a real draft after logout.
+    demo: z.literal(true).optional(),
+  })
+  .refine(
+    (input) =>
+      (input.draftKey === undefined) === (input.revision === undefined),
+    "Draft key and revision must be supplied together"
+  );
 export type VisitWizardInput = z.infer<typeof visitWizardInputSchema>;
 export const visitDraftPayloadSchema = createVisitSchema
   .omit({ stockReport: true })
   .extend({
     outletId: planningIdSchema,
     outletName: z.string(),
+    outletBusinessId: z.string().optional(),
     notes: z.string().max(1000).optional(),
     followUp: z.string().max(1000).optional(),
   })
@@ -32,6 +44,9 @@ export type VisitDraftStep =
   | "cancelled"
   | "expired";
 export interface VisitDraftView {
+  simulation?: true;
+  draftKey: string;
+  revision: number;
   step: VisitDraftStep;
   payload: VisitDraftPayload;
   expiresAt: number;
@@ -50,7 +65,10 @@ export type VisitWizardResult =
           | "busy";
       };
     }
-  | { ok: false; code: "invalid" | "forbidden" | "unavailable" };
+  | {
+      ok: false;
+      code: "invalid" | "forbidden" | "unavailable" | "demo_expired";
+    };
 export interface BotVisitService {
   visitWizard(actor: BotActor, input: unknown): Promise<VisitWizardResult>;
 }

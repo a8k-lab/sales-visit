@@ -1,7 +1,11 @@
 # Sales Visit Web Dashboard
 
 React + Vite dashboard with TanStack Router and shadcn/ui. Provides authenticated,
-role-based monitoring and administration. Web report submission is not enabled.
+role-based monitoring and administration. Real active Sales Force accounts can
+use a complete Sales workspace, schedules, a single-submit Visit form, visit history,
+standalone or linked Stock Reports, stock history/details and Outlet information.
+Demo accounts can explore and validate forms without persisting changes.
+See [Sales workspace and safe demo refresh](../../docs/sales-workspace.md).
 
 ## Local development
 

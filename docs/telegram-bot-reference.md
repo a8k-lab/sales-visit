@@ -1,295 +1,167 @@
-# Telegram Bot reference and implementation notes
+# Telegram Bot reference
 
-Command grammar, security boundaries, test coverage and attribution moved from the
-Bot README. For local setup and real Telegram testing, use the
-[Bot README](../apps/bot/README.md). Release/migration and deferred-scope notes below
-record feature rollout history; consult the linked current feature guides before
-planning changes or releases.
+Private chats only; the verified sender determines authority. `/help` follows the
+live role. Demo Mode overrides the real account's role. Operational data is
+read-only; Sales Force demo accounts may complete isolated Visit simulations.
+A = active Admin; S = active Supervisor; SF = active Sales Force.
 
-## Commands (private chat only)
+## Common and identity
 
-- `/demo`: list eligible demo accounts grouped by Admin/Supervisor/Sales Force.
-  `/demo_login account_id`: select/switch by the listed internal User ID (no buttons).
-  `/demo_status`: account and remaining hour; `/demo_logout`:
-  restore normal authentication. Local/staging opt-in only, read-only marked
-  synthetic data and existing role scopes. See [Telegram Demo Mode](telegram-demo-mode.md).
+- `/start`, `/help`, `/me`, `/register`: unchanged registration/profile flows.
+- `/pending [KURSOR]`: A, approval queue, ten per page.
+- `/user ID_TELEGRAM`: A, one exact Telegram-linked user; no bulk fallback.
+- `/approve ID_TELEGRAM admin|supervisor` or `/approve ID_TELEGRAM sales_force KODE_SF`.
+- `/reject ID_TELEGRAM`, `/disable ID_TELEGRAM`, `/enable ID_TELEGRAM`.
+- `/setrole ID_TELEGRAM admin|supervisor` or `/setrole ID_TELEGRAM sales_force KODE_SF`.
 
-- `/start`, `/help`: Indonesian welcome and compact single-message guide limited
-  to the effective role. Demo commands appear only when enabled; active Demo Mode
-  hides all disabled write/user-management commands. Short emoji headings and
-  `/command — description` lines keep it readable; only `/demo_login account_id`
-  includes an essential argument. Detailed grammar, defaults and examples remain
-  in individual command usage/error responses. See the
-  [current command parity matrix and handoff](./design/telegram-bot-parity.md).
-- `/register`: pending account from the verified update's `message.from.id`.
-- `/me`: own role, status, Telegram display snapshot and Sales Force link.
-- `/salesvisit`: active Sales Force starts/resumes a durable minimal Visit draft.
-- `/konfirmasi`: submit the reviewed draft or recover its last result safely.
-- `/batal`: discard the current uncommitted draft, from any step.
-- `/pending [KURSOR]`: active Admin, ten profiles per page; copy the next command.
-- `/approve TELEGRAM_ID admin` or `/approve TELEGRAM_ID supervisor`.
-- `/approve TELEGRAM_ID sales SALES_FORCE_ID`: `sales` maps to `sales_force`.
-  The canonical `sales_force` spelling also works. The SF ID is an existing
-  opaque business-record ID, **not** a Telegram ID or profile name.
-- `/reject TELEGRAM_ID`: active Admin rejects a pending registration.
-- `/users [KURSOR]`: active Admin lists all accounts, ten per keyset page.
-- `/setrole TELEGRAM_ID admin|supervisor` or
-  `/setrole TELEGRAM_ID sales SALES_FORCE_ID` (also accepts `sales_force`):
-  active Admin changes an active account's role, with verified SF association.
-- `/disable TELEGRAM_ID`, `/enable TELEGRAM_ID`: active Admin disables an
-  active account or reactivates a disabled one, retaining role and SF link.
-  Active Admins cannot be demoted/disabled; the last active Admin is explicitly
-  protected in the transaction. Recovery requires a separately reviewed operator
-  process. Same-state repeats succeed without another audit event.
+Account protection, reserved SF associations and audit logging are unchanged.
+Use Web user management for unlinked demo accounts. IDs remain strings.
 
-All user-facing messages are Indonesian. **Telegram user IDs** in registration
-commands are canonical positive decimal strings (no signs, exponents or leading
-zeroes). Planning business IDs are opaque strings; see the grammar below. Names/usernames are
-optional display snapshots at first registration and are never matching keys.
-An existing registration is unchanged, including rejected/disabled accounts.
-Rejected reapplication and SF reassignment remain deferred. Role changes never
-replace an existing SF link or release it when moving to Admin/Supervisor.
-Disabled accounts retain their claims. Repeated approval/rejection decisions do
-not mutate or create another audit event; lifecycle same-state retries are no-ops.
+## Targeted monitoring
 
-**Verification policy:** the Admin must verify the person's Telegram identity
-and the intended existing SF business record out of band before approval.
-There is no verified flag or authoritative staff-verification service in the
-current schema. Explicit approval is the Admin's attestation; name matching is
-never performed. An SF already linked to any account (even disabled) cannot be
-claimed. The schema's non-unique FK is unchanged to avoid inventing a global
-cardinality/migration policy; the conditional approval transaction enforces this
-restriction for all application approval writers. Operators must not bypass it.
-Approval gives Admin/Supervisor no SF link; later role changes preserve a
-pre-existing link as a reservation, not permission to submit. Active Sales Force can submit minimal Visits
-through the private RPC wizard; public Visit/Stock Report HTTP writes still deny
-all requests.
+| Command                     | Access / result                                                    |
+| --------------------------- | ------------------------------------------------------------------ |
+| `/outlet ID_OUTLET`         | A/S/SF; one Outlet by case-insensitive **business ID**             |
+| `/detailsalesforce KODE_SF` | A/S; one authorized SF, established command retained               |
+| `/supervisor ID_TELEGRAM`   | A; one active Supervisor                                           |
+| `/detailvisit ID_KUNJUNGAN` | A/S/SF; Visit, financial/reporting fields and linked Stock Reports |
+| `/detailstok ID_LAPORAN`    | A/S/SF; one independently authorized Stock Report                  |
+| `/summary`                  | A/S/SF; scoped daily/monthly operational summary                   |
 
-## Outlet & Schedule command grammar
+Missing identifiers produce usage instructions, never a list. Unknown/unauthorized
+records do not disclose restricted data. Visit/Stock Report scope is global for A,
+currently assigned team for S, and own records for SF. Outlet catalog access is
+catalog-wide for authorized users; an assigned schedule is not required to report.
+Leading zeros are preserved. Case-colliding business IDs fail as ambiguous.
 
-Private chat, active accounts only. Brackets mean optional arguments; do not type
-the brackets. Arguments are whitespace-separated; quoted strings are **not** a
-supported ID syntax. Names consume the remaining text and may contain spaces.
+Removed registrations: `/outlets`, `/users`, `/salesforce`, `/supervisors`.
+Web lists and shared API/RPC listing operations remain available.
 
-| Command                                                       | Role                                         |
-| ------------------------------------------------------------- | -------------------------------------------- |
-| `/outlets [KURSOR]`                                           | Admin, Supervisor                            |
-| `/outlet BUSINESS_ID`                                         | Admin, Supervisor                            |
-| `/outletinternal INTERNAL_ID`                                 | Admin, Supervisor; explicit legacy lookup    |
-| `/tambahoutlet BUSINESS_ID NO_RS NAMA_OUTLET`                 | Admin                                        |
-| `/editoutlet BUSINESS_ID NO_RS_BARU NAMA_OUTLET_BARU`         | Admin                                        |
-| `/hapusoutlet BUSINESS_ID KONFIRMASI`                         | Admin; literal uppercase confirmation        |
-| `/editoutletinternal INTERNAL_ID NO_RS_BARU NAMA_OUTLET_BARU` | Admin; legacy metadata/name update           |
-| `/hapusoutletinternal INTERNAL_ID KONFIRMASI`                 | Admin; same deletion protections             |
-| `/jadwal [HARI\|semua] [after=KURSOR]`                        | Sales Force; own linked business record only |
-| `/jadwalsales [hari=HARI] [sf=SALES_FORCE_ID] [after=KURSOR]` | Admin, Supervisor                            |
-| `/jadwalsales [HARI \| TELEGRAM_ID [HARI]] [after=KURSOR]`    | Admin, Supervisor                            |
-| `/tambahjadwal SALES_FORCE_ID OUTLET_ID HARI`                 | Admin                                        |
+## Filtered collections
 
-`HARI`: senin, selasa, rabu, kamis, jumat, sabtu, minggu (case-insensitive).
-`/jadwal` defaults to today in **Asia/Jakarta**, not UTC; `/jadwal semua` shows
-all recurring days. Its follow-up command fixes the original weekday, even over
-midnight. To pass `after=`, specify the day or `semua` first.
-`/jadwalsales` defaults to all days/all SF. Its named options may be in any order,
-with each key at most once; unknown keys are rejected. Positional forms accept
-one day, one canonical decimal Telegram ID, or Telegram ID followed by day.
-Do not mix positional filters with `hari=`/`sf=`; only trailing `after=` is
-accepted with positional filters. Telegram IDs remain strings, never JS Numbers.
-The API resolves Telegram identity → active User with SF role → business SF,
-requiring exactly one account association (including reserved/disabled links).
-Missing, disabled, role-changed, unlinked or ambiguous targets return a safe
-association error, not all schedules or a guessed record. Named `sf=` still
-queries the business plan regardless of account availability. `/jadwal` rejects SF
-selection entirely. A supplied cursor cannot change the API's own-SF scope.
+At least one substantive filter is required (an offset/cursor alone is insufficient).
+Copy returned continuation commands, which preserve filters.
 
-Examples with synthetic, simple IDs (replace Outlet IDs with actual returned IDs):
+- `/produk q=NAMA [offset=ANGKA]`: ten product references.
+- `/riwayatvisit outletId=ID [offset=ANGKA]`: ten Visits; alternative filters:
+  `q`, `salesForceId`, `channel=web|telegram`, `stock=with|without`,
+  `date=YYYY-MM-DD`, `reportingWeek=1..4`, `reportingMonth=1..12`, `reportingYear`.
+- `/stockreport outletId=ID [offset=ANGKA]` or `/stockreport salesForceId=KODE`:
+  ten Stock Reports, including independent reports.
+- `/penugasan q=NAMA [after=KURSOR]`: A, five assignment records.
 
-```text
-/tambahoutlet 00123 00045 Toko Sintetis Jakarta
-/outlet 00123
-/editoutlet 00123 00046 Nama Baru Sintetis
-/hapusoutlet 00123 KONFIRMASI
-/tambahjadwal sf-01 out-01 senin
-/jadwal
-/jadwal MINGGU
-/jadwal semua
-/jadwalsales hari=senin sf=sf-01
-/jadwalsales 123456789 SeNiN
-/outletinternal out-01
-```
+Plain-text replies are split at logical boundaries below Telegram's 4096-unit limit.
 
-Outlet `BUSINESS_ID` is the unique, case-sensitive business identifier; `NO_RS`
-is an opaque registration/reference string, **not a telephone number** and not
-unique. Both preserve leading zeros and exact case; 1–256 UTF-16 units, nonblank,
-no control/format characters. Creation requires both plus a name. Business ID is
-immutable through these operations. Existing records retain null fields displayed
-as **belum didata**, not invented identifiers. No backfill/import operation is
-provided; a reviewed crosswalk is needed to enrich legacy business IDs.
+## Visit submission
 
-**Breaking grammar change:** the old `/tambahoutlet NAMA_OUTLET` and internal-ID
-edit/delete syntax are retired, not auto-detected. Do not send an old multiword
-name as a command; the first two tokens now always mean business ID and No. RS.
-There is no name-only creation compatibility path or duplicate-record workaround.
-Internal commands are explicit and never fall back to business IDs, even if the
-same token exists in both namespaces. They can update legacy No. RS/name, not IDs.
+`/buatlaporankunjungan` — **Membuat laporan kunjungan outlet** — starts/resumes
+the existing durable, 24-hour D1 draft for a real active SF. `/salesvisit` remains
+a compatible entry point to exactly the same wizard, not a second reporting flow.
+Each prompt displays progress through 18 steps (including the automatically
+retrieved Outlet name and review). Answer with ordinary text or the inline
+week/Ya/Tidak buttons, without field prefixes:
 
-`OUTLET_ID` in `/tambahjadwal` and `outlet TOKEN` in the Visit wizard **remain
-internal** immutable FK targets. Schedule replies include the internal token for
-that purpose. SF IDs are business-record IDs, **not Telegram IDs**. There is no
-Bot SF lookup/provisioning command yet: obtain verified synthetic SF IDs from
-the operator. Duplicate Outlet names are allowed. Deletion is blocked by
-any Schedule, Visit or Stock Report reference; Bot never bypasses that rule.
-Schedules are weekly plans, **not completed Visits**. No schedule edit/delete,
-exceptions, effective dates or enforcement is added. The separate Visit wizard
-accepts scheduled or unscheduled known Outlet tokens. Replies show Outlet name,
-business ID/No. RS, SF name/business ID and Indonesian day. A Telegram ID is shown
-only for a unique active SF association (own SF or authorized monitoring); missing
-associations are labeled, never guessed. Schedules are business-SF-owned, not a
-historical record of Telegram-user ownership; role changes never reassign plans.
+1. Outlet **business ID**; the API resolves its existing internal FK and name.
+2. Periode: `1`, `2`, `3` or `4` (Minggu ke-1 through Minggu ke-4).
+3. Saldo Digipos.
+4. Perdana SA: Stok, Selling, Sellout.
+5. VF Data: Stok, Selling, Sellout.
+6. VF Voice: Stok, Selling, Sellout.
+7. Outlet Aktif: CVM, Voice, Digital.
+8. Total Belanja.
+9. Review the complete dated report; **Konfirmasi dan Simpan** saves and
+   **Batalkan** cancels. `Y`/`Ya`, `N`/`Tidak` and `/konfirmasi` remain supported.
 
-### Exact opaque token format (planning commands and Visit Outlet entry)
+No separate Outlet-name, visit-time, notes or follow-up questions. Visit time is
+captured at Outlet selection; month/year derive from that instant in Asia/Jakarta.
+Periods are business selections, not calculated calendar/ISO weeks.
 
-This encoding also applies to business IDs and No. RS arguments containing
-punctuation/Unicode/whitespace. No. RS is displayed as text, not dialable contact data.
+All quantities and money require safe nonnegative integers, including zero.
+Money accepts `1000000`, `1.000.000`, `Rp 1.000.000`, `Rp1.000.000`,
+`Rp. 1.000.000`, `rp 1.000.000`, `1 000 000`, with outer whitespace.
+Malformed grouping, decimals, negatives, arbitrary text, exponents and overflow
+are rejected. Booleans accept Y/Yes/Ya and N/No/Tidak, case-insensitively.
+Invalid answers repeat the current question without changing previous answers.
 
-- Raw token: nonempty ASCII `[A-Za-z0-9_.-]+`, validated against API limits.
-- Otherwise: `~` followed by **canonical unpadded base64url of the exact UTF-8
-  bytes**. Preserve leading/trailing whitespace, Unicode, punctuation and case;
-  never trim or normalize a decoded ID. `~` is reserved, so an ID starting with
-  `~` itself must be encoded. No `=`, `+`, `/`, or whitespace in encoded tokens.
-- Noncanonical encodings (including encoded simple IDs), invalid UTF-8, blank
-  decoded IDs, control characters, or IDs over the API's 256 UTF-16-unit limit
-  are rejected. Tokens are not credentials or secrets. Cursors use exactly this
-  same format, not Telegram user IDs or offsets.
-- Copy ID tokens and complete `Berikutnya:` commands exactly. Pages contain at
-  most 50 records; next commands retain all filters. No next command means the
-  last page. Pages are live snapshots, not a frozen export.
+`/batal` cancels an uncommitted draft. After an uncertain submission,
+`/konfirmasi` recovers the same identifier, including across Worker restarts.
+No success is sent before persistence. Starting a genuinely new report requires
+an explicit `/buatlaporankunjungan` or `/salesvisit` after the old report is
+submitted/cancelled/expired. Inline buttons carry the current draft key/revision;
+old buttons cannot answer/cancel a newer prompt or report. Retried confirmations
+recover only the same frozen submission. Successful receipts include the WIB visit
+date, Outlet business ID/name, reporting period and Total Belanja. Telegram reports
+use the same operation/validation/D1 records as Web and appear in its history and
+details. Product-level Stock Reports are not part of this wizard.
 
-For an operator who already holds an exact synthetic SF/Outlet ID, this local
-Node.js expression produces the same token (do not use sensitive business data):
+### Telegram command menu synchronization
 
-```js
-const id = " SF 日本 + ";
-const token = /^[A-Za-z0-9_.-]+$/.test(id)
-  ? id
-  : "~" + Buffer.from(id, "utf8").toString("base64url");
-console.log(token);
-```
+`/start` and `/help` synchronize Telegram's **private-chat-scoped** command menu
+from the same live role/demo-aware entries used by `/help`. Eligible real and demo
+Sales Force accounts see `/buatlaporankunjungan`, `/salesvisit`, `/konfirmasi` and
+`/batal`; demo descriptions explicitly say simulation. Admin/Supervisor demo roles
+do not receive these entries. Successful demo login/account switching/logout also
+refreshes the menu immediately. The backend independently authorizes typed commands
+and stale buttons. Menu API failures do not block help or change report drafts.
 
-This grammar does not change `/approve` or `/pending`: approval and `/setrole`'s
-SF argument is a simple whitespace-free ID and its identity contract trims
-it; do not use planning tokens there. Linking legacy whitespace-bearing SF IDs
-requires a separately reviewed identity-contract change, not a Bot bypass.
+After deployment, send **`/help`** (or **`/start`**) in each intended private chat
+to refresh its menu; persona switches now refresh it automatically. No BotFather
+`/setcommands`, global write-command menu, webhook rotation or separate sync script
+is needed. Nothing synchronizes remotely at build/deployment time. Apply additive
+migration **0017** before deploying API, then deploy Bot. Existing demo credentials
+need one re-login to obtain a simulation session generation. Existing real text
+commands stay compatible.
 
-Responses use plain text, never Markdown/HTML parse mode. Record blocks are packed
-into messages of at most 4096 UTF-16 units (no message per row for normal pages).
-Names are display-truncated after 256 Unicode code points with `…`, and control/
-format characters are replaced in display labels only. IDs are never truncated:
-stored IDs outside API operation limits are explicitly marked unmanageable, and
-an unusable next cursor stops navigation with an operator message. Timestamp
-details use exact epoch milliseconds; legacy null updated time remains unknown.
+### Demo Visit simulation
 
-## Trust and persistence
+Sales Force demo users follow all the same questions, validation, inline choices,
+review and cancellation. Only explicitly marked demo outlets may be selected. The
+wizard states that confirmation is a simulation, then displays the complete
+submitted report with:
 
-1. Bot checks the configured Telegram webhook secret before parsing/Telegram
-   calls. Bodies are bounded to 128 KiB. Only ordinary text-message updates with
-   a safe positive human sender ID are handled; unsupported updates are ignored.
-2. Private-chat middleware rejects groups before any identity RPC. Actor comes
-   only from `ctx.from.id`, not chat ID, forwarded user, username or command text.
-3. `IDENTITY` binds specifically to API `BotIdentity`, a named `WorkerEntrypoint`
-   exported by `apps/api/src/worker.ts`. It has RPC methods and no HTTP handler.
-   The default Hono fetch export has no identity routes/dispatcher. Public
-   requests and spoofed headers cannot call it; no shared-secret API endpoint
-   exists. Only Workers granted this binding should receive this capability.
-   Cloudflare account/configuration access and the Bot Worker are trusted: a
-   compromised bound Worker can impersonate actors. Binding configuration is
-   the caller capability, not a per-user permission or a caller-ID header.
-4. API validates input, resolves the actor from D1 on each protected call, and
-   checks current role/status and SF scope. Approval checks active Admin
-   permissions in the decision transaction itself. Role/status management checks
-   current actor, target transition, Admin protections and SF claims in the same
-   serialized D1 batch as audit + mutation; no client-claimed role is accepted.
-   Registration creates User + identity + audit atomically. Decisions condition
-   on pending/unassigned state and unclaimed SF; lifecycle/audit roll back
-   together. See [identity invariants and bootstrap](../packages/db/IDENTITY.md).
+> ✅ Simulasi laporan kunjungan berhasil.
+>
+> Laporan ini merupakan simulasi dalam Demo Mode dan tidak disimpan sebagai data operasional.
 
-Planning commands acknowledge processed updates even when API transport or
-Telegram delivery fails; they never automatically retry a create. An ambiguous
-failure can mean the mutation committed: reconcile `/outlets` or `/jadwalsales`
-before manually repeating it. A failed reply may leave no visible confirmation.
-There is no durable deduplication receipt: duplicate upstream deliveries can
-still create duplicate-named Outlets. This is not exactly-once processing.
+There is no operational Visit ID, Visit/Stock Report insertion or fixture/provenance
+update. Drafts belong to the verified sender and random session generation, not the
+shared persona or real Telegram draft. Switching accounts/re-login resets them;
+logout deletes them; expired sessions cannot continue confirming. Demo callbacks
+remain demo-scoped after logout and cannot act on real drafts. For details, migration
+and Development commands, see [demo simulation](demo-visit-simulation.md).
 
-Telegram replies/decision notifications are not transactional with D1. Failed
-notification does not undo approval; `/me` is authoritative. For registration/approval, a transport failure
-returns retryable HTTP 500; retrying registration/decisions cannot duplicate or
-change committed decisions. Exactly-once replies/notification redelivery are not
-promised. The Visit wizard separately uses API-owned durable conversation state
-and idempotent confirmation, not planning's acknowledge-on-failure policy. Existing public
-business reads remain unchanged: use only synthetic data until read authorization
-ships. Identity/audit tables are never joined into those responses.
+## Management and schedules
 
-## Automated tests versus Telegram
+All existing create/update/delete/assignment/import operations remain:
 
-```sh
-pnpm --filter @sales-visit/api test
-pnpm --filter @sales-visit/db test
-pnpm --filter @sales-visit/contracts test
-pnpm typecheck
-pnpm check
-```
+- `/tambahoutlet BUSINESS_ID NO_RS NAMA_OUTLET` (A).
+- `/editoutlet BUSINESS_ID NO_RS_BARU NAMA_OUTLET_BARU` (A).
+- `/hapusoutlet BUSINESS_ID KONFIRMASI` (A; refuses references).
+- `/jadwal [HARI|semua] [after=KURSOR]` (SF, own; default today Jakarta).
+- `/jadwalsales KODE_SF [HARI] [after=KURSOR]` (A/S, assigned team for S).
+- `/tambahjadwal KODE_SF INTERNAL_OUTLET_ID HARI` (A).
+- `/tambahsalesforce KODE_SF NAMA KONFIRMASI`,
+  `/editsalesforce KODE_SF NAMA_BARU KONFIRMASI`,
+  `/hapussalesforce KODE_SF KONFIRMASI` (A).
+- `/assignsupervisor KODE_SF SUPERVISOR_USER_ID KONFIRMASI`,
+  `/unassignsupervisor KODE_SF KONFIRMASI` (A).
+- `/templatepengguna`, .xlsx caption `/importpengguna`, then
+  `/importpengguna KONFIRMASI` (append `ADMIN` when importing Admins).
+  Existing 256-KiB/50-row limits, atomic validation and audits remain.
 
-`apps/api/tests/identity.test.mjs` bundles the actual API/Bot Workers, runs them
-in Miniflare/workerd with a real named Service Binding and disposable D1, applies
-all checked-in SQL migrations, and provisions a synthetic Admin with the exact
-bootstrap template. A test-only bound caller exercises API input validation;
-it is never bundled into app entrypoints. Tests cover idempotence, concurrent
-claims/decisions, forbidden roles/states, rollback on forced failures, audit,
-public spoofing, actual sender/private-chat enforcement and Indonesian commands.
-`bot-planning.test.mjs` additionally exercises Outlet CRUD, all roles/states,
-weekly provisioning and monitoring, deterministic Sunday-UTC/Monday-Jakarta
-own-day queries, opaque whitespace-bearing IDs/cursors, 50-row pagination,
-plain-text output, maximum Unicode IDs, legacy long names, and message bounds.
-It also verifies registration/approval regressions and acknowledged delivery
-failures. `bot-transport.test.mjs` uses a test-only faulting named RPC worker to
-verify ambiguous create failures are sanitized, acknowledged and called once.
-All planning result codes and exact 4096-unit packing boundaries have helper tests.
-`bot-visits.test.mjs` adds the real-Worker durable Visit flow, restart/persistence,
-exact IDs, authorization/link changes, duplicate/concurrent confirmation, cancel,
-TTL, failed Telegram reply and failed draft-finalization recovery. See the Visit
-guide for its test-only stale-authorization race injector.
-Only Telegram `getMe`/`sendMessage` are simulated, using synthetic credentials;
-no real Telegram/Cloudflare resource calls occur. Miniflare is pinned to the beta
-matching the repository's Wrangler/workerd compatibility date, and uses its
-provided v4-options converter. Existing Visit/Stock Report local D1 tests remain.
-Actual Telegram delivery, BotFather setup, tunnel connectivity and permission to
-message users require the separate [manual test](../apps/bot/README.md#test-messages-and-clean-up);
-they are not claimed as verified by CI or this implementation.
+Example: `/jadwalsales SF001 senin`. Code/day matching is case-insensitive;
+Indonesian days are senin, selasa, rabu, kamis, jumat, sabtu, minggu.
+Schedules remain plans, never evidence of a completed Visit.
 
-## Attribution and deliberate differences
+## Demo and tokens
 
-Business command behavior and recognizable Indonesian registration/profile/
-approval UX are adapted from **rtrivaldo and the original contributors** to
-[rtrivaldo/telegram_bot](https://github.com/rtrivaldo/telegram_bot), inspected at
-`e7de4a9965b2a815160bd389a89be5fa6b1b73a7`, especially
-`src/bot/commands/auth.commands.ts`, `src/bot/bot.ts`,
-`src/services/auth.service.ts`, and `src/repositories/user.repository.ts`. Outlet/Schedule behavior additionally
-references `src/services/schedule.service.ts` (Jakarta weekday names, own versus
-monitoring views) and the backend foundation's Outlet reference checks. We use
-explicit, documented commands and opaque tokens rather than its legacy IDs.
-This is a new grammY/API/D1 implementation, not an import of Telegraf, Express,
-Node runtime, PostgreSQL or seed data. The reference declares ISC in package.json
-but has no standalone LICENSE; confirm reuse terms with its maintainer before
-production redistribution. No license permission is inferred by this PR.
+`/demo`, `/demo_login account_id`, `/demo_status`, `/demo_logout` preserve isolated
+local/staging read-only sessions. Real Admins retain
+`/tambahakundemo admin|supervisor|sales_force TOKEN_NAMA [KODE_SF] KONFIRMASI`.
+No Telegram identity is linked by demo login. Production rejects demo support.
 
-Security differences: private-only handling, canonical string IDs, no rejected
-reapplication, explicit verified SF association, API-owned authorization, atomic
-auditing/claims, bounded lists/body, safe errors and no raw-update/token logs.
-Deferred: OIDC/Web sessions/read authorization, Stock Report/financial reporting
-wizards, schedule editing/deletion/exceptions/effective dates, SF reassignment,
-rejected reapplication, Admin incident recovery, history, exports, financial
-measures, imports and production cutover. Migration `0005_good_puff_adder.sql`
-is already deployed; the new pending migration is `0006_windy_black_crow.sql`.
-See the exact manual checklist and teammate handoff in
-[parity and handoff](./design/telegram-bot-parity.md). No credentials,
-resources, automatic CD settings, webhook or deployment bindings change here.
+Simple command IDs/cursors use raw `[A-Za-z0-9_.-]+`; other exact values use `~`
+plus canonical unpadded base64url UTF-8. Copy returned continuations unchanged.
+The Visit wizard accepts the plain business ID rather than an internal token.
+
+See [Sales pages, summary rules, demo refresh and Development release](sales-workspace.md).

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   outletSchema,
@@ -13,6 +14,7 @@ import {
 } from "@sales-visit/contracts";
 import { getPlatformProxy } from "wrangler";
 
+import { visitReport } from "../../../packages/contracts/tests/visit-fixture.mjs";
 import app, { createApp } from "../src/index.ts";
 
 const seed = readFileSync(
@@ -39,6 +41,7 @@ async function verifyWrites(t, env, json) {
     return identity;
   });
   const visit = {
+    ...visitReport,
     outletId: "out-01",
     visitedAt: "2026-11-04T09:00:00+07:00",
     notes: "Met owner",
@@ -437,7 +440,7 @@ test("default application rejects writes without accessing D1", async () => {
 test("read and write API against isolated local D1", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "sales-visit-api-"));
   const proxy = await getPlatformProxy({
-    configPath: new URL("../wrangler.jsonc", import.meta.url).pathname,
+    configPath: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)),
     persist: { path: directory },
   });
   t.after(async () => {
@@ -468,6 +471,7 @@ test("read and write API against isolated local D1", async (t) => {
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify({
+        ...visitReport,
         outletId: "out-01",
         visitedAt: "2026-11-04T00:00:00Z",
       }),
@@ -587,9 +591,11 @@ test("read and write API against isolated local D1", async (t) => {
     ]) {
       assert.equal(
         (await request(path, method)).status,
-        method === "POST" && ["/visits", "/stock-reports"].includes(path)
-          ? 401
-          : 404
+        method === "POST" && path === "/visits"
+          ? 403
+          : method === "POST" && path === "/stock-reports"
+            ? 403
+            : 404
       );
     }
   }

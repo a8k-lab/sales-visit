@@ -10,6 +10,23 @@ import {
   unique,
 } from "drizzle-orm/sqlite-core";
 
+export const demoFixtureState = sqliteTable(
+  "demo_fixture_state",
+  {
+    tableName: text("table_name").notNull(),
+    recordKey: text("record_key").notNull(),
+    recordJson: text("record_json").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.tableName, table.recordKey] }),
+    check(
+      "demo_fixture_state_table",
+      sql`${table.tableName} IN ('users','sales_force','sales_force_supervisors','outlets','products','visit_schedules','visits','stock_reports','stock_report_items')`
+    ),
+    check("demo_fixture_state_json", sql`json_valid(${table.recordJson})`),
+  ]
+);
+
 // IDs are supplied by the caller (for example crypto.randomUUID()).
 const id = () => text("id").primaryKey().notNull();
 const demoOnly = () => integer("demo_only").notNull().default(0);
@@ -28,6 +45,7 @@ export const salesForce = sqliteTable(
   },
   (table) => [
     check("sales_force_demo_only", sql`${table.demoOnly} IN (0,1)`),
+    index("sales_force_id_nocase_idx").on(sql`${table.id} COLLATE NOCASE`),
     check("sales_force_id_nonblank", sql`length(trim(${table.id})) > 0`),
     check("sales_force_name_nonblank", sql`length(trim(${table.name})) > 0`),
   ]
@@ -80,6 +98,7 @@ export const telegramDemoSessions = sqliteTable(
   "telegram_demo_sessions",
   {
     telegramUserId: text("telegram_user_id").primaryKey().notNull(),
+    sessionKey: text("session_key").notNull().default(""),
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -90,6 +109,46 @@ export const telegramDemoSessions = sqliteTable(
     check(
       "telegram_demo_session_duration",
       sql`${table.expiresAt} = ${table.createdAt} + 3600000`
+    ),
+  ]
+);
+
+// Session-scoped simulation state, never an operational Visit or fixture receipt.
+export const telegramDemoVisitDrafts = sqliteTable(
+  "telegram_demo_visit_drafts",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .notNull()
+      .references(() => telegramDemoSessions.telegramUserId, {
+        onDelete: "cascade",
+      }),
+    sessionKey: text("session_key").notNull(),
+    submissionKey: text("submission_key").notNull(),
+    salesForceId: text("sales_force_id").notNull(),
+    step: text("step").notNull(),
+    payload: text("payload").notNull().default("{}"),
+    revision: integer("revision").notNull().default(0),
+    lastMessage: integer("last_message").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [
+    check(
+      "demo_visit_step",
+      sql`${t.step} IN ('outlet','time','notes','followUp','review','submitting','submitted','cancelled','expired')`
+    ),
+    check("demo_visit_payload", sql`json_valid(${t.payload})`),
+    check(
+      "demo_visit_revision",
+      sql`typeof(${t.revision})='integer' AND ${t.revision}>=0`
+    ),
+    check(
+      "demo_visit_message",
+      sql`typeof(${t.lastMessage})='integer' AND ${t.lastMessage}>0`
+    ),
+    check(
+      "demo_visit_keys",
+      sql`length(${t.sessionKey})>0 AND length(${t.submissionKey})>0`
     ),
   ]
 );
@@ -411,6 +470,9 @@ export const outlets = sqliteTable(
   (table) => [
     check("outlets_demo_only", sql`${table.demoOnly} IN (0,1)`),
     unique("outlets_business_id_unique").on(table.businessId),
+    index("outlets_business_id_nocase_idx").on(
+      sql`${table.businessId} COLLATE NOCASE`
+    ),
     check("outlets_id_nonblank", sql`length(trim(${table.id})) > 0`),
     check("outlets_name_nonblank", sql`length(trim(${table.name})) > 0`),
   ]
@@ -489,6 +551,23 @@ export const visits = sqliteTable(
   "visits",
   {
     id: id(),
+    reportingWeek: integer("reporting_week"),
+    reportingMonth: integer("reporting_month"),
+    reportingYear: integer("reporting_year"),
+    digiposBalance: integer("digipos_balance"),
+    perdanaSaStock: integer("perdana_sa_stock"),
+    perdanaSaSelling: integer("perdana_sa_selling"),
+    perdanaSaSellout: integer("perdana_sa_sellout"),
+    vfDataStock: integer("vf_data_stock"),
+    vfDataSelling: integer("vf_data_selling"),
+    vfDataSellout: integer("vf_data_sellout"),
+    vfVoiceStock: integer("vf_voice_stock"),
+    vfVoiceSelling: integer("vf_voice_selling"),
+    vfVoiceSellout: integer("vf_voice_sellout"),
+    isCvmActive: integer("is_cvm_active", { mode: "boolean" }),
+    isVoiceActive: integer("is_voice_active", { mode: "boolean" }),
+    isDigitalActive: integer("is_digital_active", { mode: "boolean" }),
+    totalPurchase: integer("total_purchase"),
     outletId: text("outlet_id")
       .notNull()
       .references(() => outlets.id, {
@@ -511,6 +590,42 @@ export const visits = sqliteTable(
   },
   (table) => [
     check("visits_id_nonblank", sql`length(trim(${table.id})) > 0`),
+    ...(
+      [
+        ["reporting_week", table.reportingWeek, 1, 4],
+        ["reporting_month", table.reportingMonth, 1, 12],
+        ["reporting_year", table.reportingYear, 1, 9999],
+        ["digipos_balance", table.digiposBalance, 0, Number.MAX_SAFE_INTEGER],
+        ["perdana_sa_stock", table.perdanaSaStock, 0, Number.MAX_SAFE_INTEGER],
+        [
+          "perdana_sa_selling",
+          table.perdanaSaSelling,
+          0,
+          Number.MAX_SAFE_INTEGER,
+        ],
+        [
+          "perdana_sa_sellout",
+          table.perdanaSaSellout,
+          0,
+          Number.MAX_SAFE_INTEGER,
+        ],
+        ["vf_data_stock", table.vfDataStock, 0, Number.MAX_SAFE_INTEGER],
+        ["vf_data_selling", table.vfDataSelling, 0, Number.MAX_SAFE_INTEGER],
+        ["vf_data_sellout", table.vfDataSellout, 0, Number.MAX_SAFE_INTEGER],
+        ["vf_voice_stock", table.vfVoiceStock, 0, Number.MAX_SAFE_INTEGER],
+        ["vf_voice_selling", table.vfVoiceSelling, 0, Number.MAX_SAFE_INTEGER],
+        ["vf_voice_sellout", table.vfVoiceSellout, 0, Number.MAX_SAFE_INTEGER],
+        ["total_purchase", table.totalPurchase, 0, Number.MAX_SAFE_INTEGER],
+        ["is_cvm_active", table.isCvmActive, 0, 1],
+        ["is_voice_active", table.isVoiceActive, 0, 1],
+        ["is_digital_active", table.isDigitalActive, 0, 1],
+      ] as const
+    ).map(([name, column, min, max]) =>
+      check(
+        `visits_${name}_valid`,
+        sql`${column} is null or (typeof(${column}) = 'integer' and ${column} between ${sql.raw(String(min))} and ${sql.raw(String(max))})`
+      )
+    ),
     check(
       "visits_channel_valid",
       sql`${table.submissionChannel} in ('web', 'telegram')`

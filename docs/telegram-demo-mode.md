@@ -33,21 +33,40 @@ With an already configured **dedicated test bot**, in private chat:
    authentication token). `/me` and `/help` reflect the selected role. `/demo_status` reports
    its internal User ID, role and remaining minutes. `/me`'s Telegram ID remains
    the verified sender, not a Telegram identity belonging to the demo account.
-3. Admin/Supervisor: `/outlets`, `/outletinternal TOKEN`, `/jadwalsales`.
+3. Admin/Supervisor: `/outlet BUSINESS_ID`, `/jadwalsales kode_sf`, `/summary`, `/riwayatvisit outletId=ID`, `/stockreport outletId=ID`.
    Supervisor schedule queries retain current team-assignment scope.
 4. Sales Force: `/jadwal semua` reads only its own synthetic schedules;
-   monitoring/Admin commands remain forbidden.
+   monitoring/Admin commands remain forbidden. `/buatlaporankunjungan` and
+   `/salesvisit` run the complete Visit wizard as an isolated simulation; use
+   `/konfirmasi` or inline buttons to simulate confirmation and `/batal` to cancel.
 5. `/demo_login account_id` switches accounts and starts a new one-hour session.
    Invalid/ineligible account selections leave the existing session unchanged.
 6. `/demo_logout` deletes the demo credential; the original Telegram
    registration/role returns unchanged. Expiry also restores normal authentication.
 
-Demo Mode is intentionally **read-only**: `/register`, user enumeration and
-administration, Outlet/schedule mutations, and the complete Visit wizard (including
-drafts) are forbidden. It cannot submit reports, notify real target users, or alter
-operational data. `/help` is a compact single-message guide showing only commands
-permitted for the selected role, with all disabled writes hidden. Demo commands
-appear only when the API reports Demo Mode enabled. Normal non-demo commands are unchanged.
+Demo **operational data remains read-only**: registration, user administration,
+Outlet/schedule changes and real Visit/Stock Report submissions remain forbidden.
+The sole exception is ephemeral **Sales Force Visit simulation state**, not
+operational records. The existing wizard uses a session-scoped storage adapter and
+returns a simulation receipt without an operational Visit ID. Admin/Supervisor demo
+accounts cannot use it. `/help`, `/start` and the private command menu distinguish
+simulation from real reporting. Menus refresh automatically on successful demo
+login/switch/logout as well as `/start` and `/help`.
+
+Migration `0017_demo_visit_simulation.sql` adds a random credential generation and
+`telegram_demo_visit_drafts`. Every query/write pins the live session generation,
+selected eligible account and expiry in D1. Successful login/switch clears the prior
+simulation draft atomically; logout cascades deletion. Expired wizard attempts
+cannot fall through to a paused real draft and require `/demo_login` or explicit
+`/demo_logout`. Expired simulation payloads are removed on the next wizard attempt.
+Real draft access and operational Visit INSERTs independently reject demo
+credentials, including races with login. Existing real drafts survive unchanged.
+Existing credentials require one re-login after migration to receive a generation.
+See [simulation delivery and verification](demo-visit-simulation.md).
+
+The existing feature gate, session TTL, identity separation, demo fixture/provenance
+rules and global operational write restrictions are unchanged. No remote operation
+is executed automatically.
 
 ## Architecture and security
 
@@ -107,8 +126,8 @@ appear only when the API reports Demo Mode enabled. Normal non-demo commands are
   unmarked for manual review. Reruns are idempotent; missing canonical rows may
   be inserted, but conflicting real assignments are never overwritten. No new
   migration or database reset is needed. New demo accounts may have no schedules.
-- Web authentication behavior is otherwise unchanged; this feature's read-only
-  restriction applies to the Telegram demo credential, not ordinary Web sessions.
+- Web authentication behavior is unchanged. Telegram simulation does not make Web
+  demo report POSTs writable and does not prevent intentional real Web reporting.
 
 ## Shared data, missing records and Development bindings
 
@@ -123,26 +142,25 @@ outlet list/page/detail reads now apply them to demo accounts, keeping linked
 normal users' existing access and response shapes. `ScheduleOperations` and the
 same D1 policies/query builder serve both the Bot and additive authenticated
 `GET /schedules` (there was no Web schedules endpoint/UI in this repository).
-No Web UI rewrite or copied schedule dataset is introduced. Web reporting and
-management features are otherwise unchanged.
+No Web UI rewrite or copied schedule dataset is introduced. Reporting reads now also require marked SF provenance for unlinked demo accounts.
+New Bot business reads use the same Web query services; user import is never available to demo accounts.
 
 Equivalent reads for the same account:
 
-| Telegram                        | Authenticated Web API                      |
-| ------------------------------- | ------------------------------------------ |
-| SF `/jadwal semua`              | `GET /schedules`                           |
-| SF `/jadwal senin`              | `GET /schedules?weekday=1`                 |
-| Admin/Supervisor `/jadwalsales` | `GET /schedules`                           |
-| `/jadwalsales sf=demo-sf-01`    | `GET /schedules?salesForceId=demo-sf-01`   |
-| `/outlets`                      | `GET /outlets` or `GET /outlets?view=page` |
-| `/outletinternal demo-out-01`   | `GET /outlets/demo-out-01`                 |
+| Telegram                  | Authenticated Web API                                          |
+| ------------------------- | -------------------------------------------------------------- |
+| SF `/jadwal semua`        | `GET /schedules`                                               |
+| SF `/jadwal senin`        | `GET /schedules?weekday=1`                                     |
+| `/jadwalsales demo-sf-01` | `GET /schedules?salesForceId=demo-sf-01`                       |
+| `/outlets`                | `GET /outlets` or `GET /outlets?view=page`                     |
+| `/outlet DEMO-OUT-001`    | `GET /outlets/demo-out-01` (use its actual stored business ID) |
 
 `/schedules` returns `{items,next}`, at most 50 rows per page; use `after=ID` to
 continue. No weekday filter means all days; `/jadwal` alone defaults to today WIB.
 SF cannot select another owner. Supervisor plans remain limited to current team
 assignments. SF's existing permitted `/jadwal` already contains Outlet names,
-business IDs, No. RS and internal IDs for its own plans; monitoring-only Bot
-Outlet commands remain monitoring-only. Missing/unclassified rows yield empty
+business IDs, No. RS and internal IDs for its own plans; Bot Outlet catalog commands now allow active uniquely associated SF accounts too,
+matching Web catalog access; mutations remain real Admin only. Missing/unclassified rows yield empty
 lists/404, never fabricated data or a fallback to real records.
 
 Default local API/Bot configs share `sales-visit-api` and API-local `sales-visit` D1.

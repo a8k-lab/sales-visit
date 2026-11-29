@@ -8,6 +8,7 @@ import {
 } from "@sales-visit/contracts";
 
 import { demoEnabled, demoEligibility, demoAccountQuery } from "./demo-auth.ts";
+import type { DemoVisitSession } from "./visits/demo-store.ts";
 
 type DemoEnv = { DB: D1Database; APP_ENV?: string; DEMO_AUTH_ENABLED?: string };
 export const demoActorCte = `WITH actor AS (
@@ -50,15 +51,66 @@ export class TelegramDemo {
     // Eligibility is checked IN the atomic upsert, including account switches.
     // A failed lookup leaves any current session unchanged and discloses nothing
     // about real, disabled, missing or otherwise ineligible accounts.
-    const issued = await this.env.DB.prepare(`INSERT INTO telegram_demo_sessions
-      (telegram_user_id, user_id, created_at, expires_at)
-      SELECT ?, u.id, ?, ? FROM users u WHERE u.id = ? AND ${demoEligibility}
-      ON CONFLICT (telegram_user_id) DO UPDATE SET user_id = excluded.user_id,
-        created_at = excluded.created_at, expires_at = excluded.expires_at RETURNING user_id`)
-      .bind(actor.telegramUserId, now, now + 3600000, parsed.data)
-      .first();
-    if (!issued) return { ok: false, code: "unavailable" };
+    const generation = crypto.randomUUID();
+    const [issued] = await this.env.DB.batch([
+      this.env.DB.prepare(`INSERT INTO telegram_demo_sessions
+        (telegram_user_id, user_id, created_at, expires_at, session_key)
+        SELECT ?, u.id, ?, ?, ? FROM users u WHERE u.id = ? AND ${demoEligibility}
+        ON CONFLICT (telegram_user_id) DO UPDATE SET user_id = excluded.user_id,
+          created_at = excluded.created_at, expires_at = excluded.expires_at,
+          session_key = excluded.session_key RETURNING user_id`).bind(
+        actor.telegramUserId,
+        now,
+        now + 3600000,
+        generation,
+        parsed.data
+      ),
+      // Same-persona re-login also creates a new generation. Invalid logins do
+      // not revoke the current draft; a successful switch clears it atomically.
+      this.env.DB.prepare(`DELETE FROM telegram_demo_visit_drafts WHERE user_id = ?
+        AND EXISTS(SELECT 1 FROM telegram_demo_sessions WHERE telegram_user_id = ? AND session_key = ?)`).bind(
+        actor.telegramUserId,
+        actor.telegramUserId,
+        generation
+      ),
+    ]);
+    if (!issued?.results.length) return { ok: false, code: "unavailable" };
     return this.status(actor);
+  }
+  async visitSession(
+    actor: BotActor
+  ): Promise<DemoVisitSession | "real" | "forbidden" | "expired"> {
+    if (!botActorSchema.safeParse(actor).success) return "forbidden";
+    const credential = await this.env.DB.prepare(
+      "SELECT session_key FROM telegram_demo_sessions WHERE telegram_user_id=?"
+    )
+      .bind(actor.telegramUserId)
+      .first<{ session_key: string }>();
+    if (!credential) return "real";
+    if (!this.valid(actor)) return "expired";
+    // Retain an expired-session tombstone for wizard routing until explicit
+    // logout/login; a late demo answer must not reach an underlying real draft.
+    const status = await this.status(actor);
+    if (!status.ok || !status.data || !credential.session_key) {
+      await this.env.DB.prepare(`DELETE FROM telegram_demo_visit_drafts WHERE user_id=? AND session_key=?
+        AND NOT EXISTS(SELECT 1 FROM telegram_demo_sessions WHERE telegram_user_id=? AND session_key=? AND expires_at>?)`)
+        .bind(
+          actor.telegramUserId,
+          credential.session_key,
+          actor.telegramUserId,
+          credential.session_key,
+          Date.now()
+        )
+        .run();
+      return "expired";
+    }
+    if (status.data.account.role !== "sales_force") return "forbidden";
+    return {
+      key: credential.session_key,
+      userId: status.data.account.id,
+      salesForceId: status.data.account.salesForceId!,
+      expiresAt: status.data.expiresAt,
+    };
   }
   async status(actor: BotActor): Promise<BotDemoResult> {
     if (!this.valid(actor)) return { ok: false, code: "disabled" };

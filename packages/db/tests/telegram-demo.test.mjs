@@ -3,6 +3,55 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
+test("0017 adds isolated ephemeral state without changing operational records or old credentials", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("PRAGMA foreign_keys=ON");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".sql") && f < "0017")
+    .toSorted())
+    db.exec(readFileSync(new URL(file, dir), "utf8"));
+  db.exec(`INSERT INTO users(id,status,role,display_name) VALUES ('demo','active','admin','Demo');
+    INSERT INTO telegram_demo_sessions(telegram_user_id,user_id,created_at,expires_at) VALUES ('900','demo',1000,3601000);`);
+  const before = db.prepare("SELECT * FROM telegram_demo_sessions").all();
+  db.exec(readFileSync(new URL("0017_demo_visit_simulation.sql", dir), "utf8"));
+  const after = db.prepare("SELECT * FROM telegram_demo_sessions").all();
+  assert.deepEqual(
+    after.map(({ session_key: _key, ...row }) => row),
+    before.map((row) => ({ ...row }))
+  );
+  assert.equal(after[0].session_key, "");
+  assert.deepEqual(
+    db.prepare("SELECT * FROM telegram_demo_visit_drafts").all(),
+    []
+  );
+  db.exec(`INSERT INTO telegram_demo_visit_drafts(user_id,session_key,submission_key,sales_force_id,step,last_message,expires_at)
+    VALUES ('900','generation','draft','demo-sf','outlet',1,3601000);`);
+  assert.throws(() =>
+    db.exec("UPDATE telegram_demo_visit_drafts SET step='persisted'")
+  );
+  assert.throws(() =>
+    db.exec("UPDATE telegram_demo_visit_drafts SET payload='bad-json'")
+  );
+  assert.throws(() =>
+    db.exec("UPDATE telegram_demo_visit_drafts SET revision=-1")
+  );
+  assert.throws(() =>
+    db.exec("UPDATE telegram_demo_visit_drafts SET last_message=0")
+  );
+  assert.throws(() =>
+    db.exec("UPDATE telegram_demo_visit_drafts SET session_key=''")
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM visits").get().n, 0);
+  db.exec("DELETE FROM telegram_demo_sessions WHERE telegram_user_id='900'");
+  assert.deepEqual(
+    db.prepare("SELECT * FROM telegram_demo_visit_drafts").all(),
+    []
+  );
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+});
+
 test("0012 isolates demo data; 0013 removes only obsolete choices and preserves sessions, identities and operational records", (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());

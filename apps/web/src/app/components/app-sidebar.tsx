@@ -39,32 +39,50 @@ import { logout, useAccount, roleLabel } from "@/features/auth/session";
 
 const navigation = [
   {
-    title: "Ruang kerja",
+    title: "Dashboard",
     to: "/workspace",
     icon: ChartBarIcon,
     group: "Ruang kerja",
   },
   {
-    title: "Ringkasan",
+    title: "Jadwal Kunjungan",
+    to: "/schedules",
+    icon: ClipboardTextIcon,
+    group: "Ruang kerja",
+  },
+  {
+    title: "Buat Laporan Kunjungan",
+    to: "/visits/new",
+    icon: ClipboardTextIcon,
+    group: "Ruang kerja",
+  },
+  {
+    title: "Buat Laporan Stok",
+    to: "/stock-reports/new",
+    icon: NotebookIcon,
+    group: "Ruang kerja",
+  },
+  {
+    title: "Dashboard",
     to: "/overview",
     icon: ChartBarIcon,
     group: "Monitoring",
   },
   {
-    title: "Kunjungan",
+    title: "Daftar Kunjungan",
     to: "/visits",
     icon: ClipboardTextIcon,
     group: "Monitoring",
   },
   {
-    title: "Laporan stok",
+    title: "Daftar Laporan Stok",
     to: "/directory",
     kind: "stock-reports",
     icon: NotebookIcon,
     group: "Monitoring",
   },
   {
-    title: "Outlet",
+    title: "Daftar Outlet",
     to: "/outlets",
     icon: StorefrontIcon,
     group: "Data / Referensi",
@@ -118,8 +136,19 @@ export function AppSidebar() {
   const [error, setError] = useState("");
   const items = navigation.filter((item) =>
     account?.role === "sales_force"
-      ? item.to === "/workspace"
-      : item.to !== "/workspace" &&
+      ? item.to === "/workspace" ||
+        item.to === "/schedules" ||
+        item.to === "/visits/new" ||
+        item.to === "/stock-reports/new" ||
+        item.to === "/visits" ||
+        item.to === "/outlets" ||
+        ("kind" in item && item.kind !== "sales-force")
+      : ![
+          "/workspace",
+          "/schedules",
+          "/visits/new",
+          "/stock-reports/new",
+        ].includes(item.to) &&
         (item.group !== "Administrasi" || account?.role === "admin")
   );
   return (
@@ -162,7 +191,11 @@ export function AppSidebar() {
                       ? location.pathname === "/directory" &&
                         directoryKind === kind
                       : location.pathname === item.to ||
-                        location.pathname.startsWith(`${item.to}/`);
+                        (location.pathname.startsWith(`${item.to}/`) &&
+                          !(
+                            item.to === "/visits" &&
+                            location.pathname === "/visits/new"
+                          ));
                     return (
                       <SidebarMenuItem key={item.title}>
                         <SidebarMenuButton

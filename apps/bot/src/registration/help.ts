@@ -30,22 +30,22 @@ export function helpSections(
   if (role === "admin" || role === "supervisor")
     sections.push(
       section("📅 Monitoring", [
-        "/jadwalsales — Lihat jadwal Sales Force sesuai akses.",
-        "/outlets — Daftar Outlet.",
-        "/outlet — Lihat detail Outlet.",
-        "/outletinternal — Cari Outlet berdasarkan ID internal.",
+        "/jadwalsales kode_sf [hari] — Jadwal Sales Force.",
+        "/outlet ID_OUTLET — Detail Outlet.",
       ])
     );
   if (role === "admin" && !readOnly) {
     sections.push(
       section("👥 Pengguna", [
         "/pending — Lihat permintaan registrasi.",
-        "/users — Daftar pengguna.",
+        "/user ID_TELEGRAM — Detail pengguna.",
         "/approve — Setujui registrasi.",
         "/reject — Tolak registrasi.",
         "/setrole — Ubah role pengguna aktif.",
         "/disable — Nonaktifkan pengguna.",
         "/enable — Aktifkan kembali pengguna.",
+        "/templatepengguna — Template Excel pengguna.",
+        "/importpengguna — Impor pengguna aktif.",
       ])
     );
     sections.push(
@@ -53,9 +53,56 @@ export function helpSections(
         "/tambahoutlet — Tambah Outlet.",
         "/editoutlet — Ubah Outlet.",
         "/hapusoutlet — Hapus Outlet yang belum dirujuk.",
-        "/editoutletinternal — Ubah Outlet berdasarkan ID internal.",
-        "/hapusoutletinternal — Hapus Outlet berdasarkan ID internal.",
         "/tambahjadwal — Tambah rencana kunjungan.",
+      ])
+    );
+  }
+  if (role === "admin" || role === "supervisor") {
+    sections.push(
+      section("👨‍💼 Sales Force", [
+        "/detailsalesforce KODE_SF — Detail Sales Force.",
+        ...(role === "admin" && !readOnly
+          ? [
+              "/tambahsalesforce — Tambah Sales Force.",
+              "/editsalesforce — Ubah nama Sales Force.",
+              "/hapussalesforce — Hapus Sales Force tanpa referensi.",
+            ]
+          : []),
+      ])
+    );
+  }
+  if (role === "admin")
+    sections.push(
+      section("🤝 Penugasan Supervisor", [
+        "/supervisor ID_TELEGRAM — Detail Supervisor.",
+        "/penugasan q=NAMA — Cari penugasan (5 per halaman).",
+        ...(!readOnly
+          ? [
+              "/assignsupervisor — Tetapkan atau ganti Supervisor.",
+              "/unassignsupervisor — Lepaskan penugasan.",
+            ]
+          : []),
+      ])
+    );
+  if (role) {
+    sections.push(section("📊 Ringkasan", ["/summary — Ringkasan aktivitas."]));
+    sections.push(
+      section("📦 Produk", ["/produk q=NAMA — Cari produk (10 per halaman)."])
+    );
+    if (role === "sales_force")
+      sections.push(
+        section("🏪 Outlet", ["/outlet ID_OUTLET — Detail Outlet."])
+      );
+    sections.push(
+      section("📋 Riwayat Kunjungan", [
+        "/riwayatvisit outletId=ID — Riwayat sesuai akses (10 per halaman).",
+        "/detailvisit ID_KUNJUNGAN — Detail kunjungan.",
+      ])
+    );
+    sections.push(
+      section("📦 Laporan Stok", [
+        "/stockreport outletId=ID — Riwayat stok (10 per halaman).",
+        "/detailstok ID_LAPORAN — Detail laporan stok.",
       ])
     );
   }
@@ -65,14 +112,22 @@ export function helpSections(
         "/jadwal — Lihat jadwal dan detail Outlet kunjungan sendiri.",
       ])
     );
-    if (!readOnly)
-      sections.push(
-        section("📋 Kunjungan", [
-          "/salesvisit — Mulai atau lanjutkan draf Visit.",
-          "/konfirmasi — Simpan Visit atau cek hasilnya.",
-          "/batal — Batalkan draf Visit.",
-        ])
-      );
+    sections.push(
+      section(readOnly ? "🧪 Simulasi Kunjungan" : "📋 Kunjungan", [
+        readOnly
+          ? "/buatlaporankunjungan — Simulasi laporan kunjungan outlet"
+          : "/buatlaporankunjungan — Membuat laporan kunjungan outlet",
+        readOnly
+          ? "/salesvisit — Mulai atau lanjutkan simulasi kunjungan."
+          : "/salesvisit — Mulai atau lanjutkan draf Visit (perintah lama).",
+        readOnly
+          ? "/konfirmasi — Konfirmasi simulasi; bukan data operasional."
+          : "/konfirmasi — Simpan Visit atau cek hasilnya.",
+        readOnly
+          ? "/batal — Batalkan draf simulasi."
+          : "/batal — Batalkan draf Visit.",
+      ])
+    );
   }
   if (demoEnabled)
     sections.push(
@@ -81,6 +136,9 @@ export function helpSections(
         "/demo_login account_id — Pilih atau ganti akun demo (hanya baca).",
         "/demo_status — Lihat akun demo dan sisa sesi.",
         "/demo_logout — Keluar demo dan pulihkan akses Telegram.",
+        ...(role === "admin" && !readOnly
+          ? ["/tambahakundemo — Buat akun demo Web dan Bot."]
+          : []),
       ])
     );
   return sections;

@@ -3,7 +3,7 @@ import {
   ClipboardTextIcon,
   MagnifyingGlassIcon,
 } from "@phosphor-icons/react";
-import type { VisitListItem } from "@sales-visit/contracts";
+import { formatRupiah, type VisitListItem } from "@sales-visit/contracts";
 import {
   Link,
   useLoaderData,
@@ -45,6 +45,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useAccount } from "@/features/auth/session";
 import { FilterSelect } from "@/features/visits/components/filter-select";
 import type { VisitFilters } from "@/features/visits/lib/filter-visits";
 
@@ -61,6 +62,7 @@ function visitContext(visit: VisitListItem) {
 import { formatTime } from "@/lib/formatters";
 
 export function VisitsPage() {
+  const own = useAccount()?.role === "sales_force";
   const filters = useSearch({ from: "/dashboard/visits" });
   const navigate = useNavigate({ from: "/visits" });
   const data = useLoaderData({ from: "/dashboard/visits" });
@@ -92,8 +94,16 @@ export function VisitsPage() {
           Web dan Telegram Bot.
         </p>
       </div>
-      <div>
+      <div className="flex flex-wrap gap-2">
         <OperationalRefresh />
+        {own && (
+          <Button
+            nativeButton={false}
+            render={<Link to="/visits/new" search={{}} />}
+          >
+            Buat Laporan Kunjungan
+          </Button>
+        )}
       </div>
       <Card>
         <CardHeader>
@@ -114,7 +124,7 @@ export function VisitsPage() {
               <InputGroup>
                 <InputGroupInput
                   id="visit-search"
-                  placeholder="Cari Outlet, Sales Force, ID kunjungan, atau catatan…"
+                  placeholder="Cari ID / nama outlet, ID kunjungan, atau catatan…"
                   value={filters.q}
                   onChange={(event) => update("q", event.target.value)}
                 />
@@ -133,29 +143,31 @@ export function VisitsPage() {
                   },
                   { key: "outlet", title: "ID Outlet", page: data.outlets },
                 ] as const
-              ).map(({ key, title, page }) => (
-                <Field key={key}>
-                  <FieldLabel htmlFor={key}>{title}</FieldLabel>
-                  <Input
-                    id={key}
-                    list={`${key}-options`}
-                    value={filters[key]}
-                    onChange={(event) => update(key, event.target.value)}
-                    placeholder="Semua"
-                  />
-                  <datalist id={`${key}-options`}>
-                    {page.items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </datalist>
-                  <p className="text-muted-foreground text-xs">
-                    Saran {page.items.length} dari {page.total}. ID lain dapat
-                    diketik dari direktori.
-                  </p>
-                </Field>
-              ))}
+              )
+                .filter(({ key }) => !own || key !== "member")
+                .map(({ key, title, page }) => (
+                  <Field key={key}>
+                    <FieldLabel htmlFor={key}>{title}</FieldLabel>
+                    <Input
+                      id={key}
+                      list={`${key}-options`}
+                      value={filters[key]}
+                      onChange={(event) => update(key, event.target.value)}
+                      placeholder="Semua"
+                    />
+                    <datalist id={`${key}-options`}>
+                      {page.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </datalist>
+                    <p className="text-muted-foreground text-xs">
+                      Saran {page.items.length} dari {page.total}. ID lain dapat
+                      diketik dari direktori.
+                    </p>
+                  </Field>
+                ))}
               <FilterSelect
                 id="channel"
                 label="Kanal pelaporan"
@@ -176,6 +188,62 @@ export function VisitsPage() {
                   { value: "without", label: "Tanpa laporan stok" },
                 ]}
               />
+              <FilterSelect
+                id="reportingWeek"
+                label="Periode laporan"
+                value={filters.reportingWeek}
+                onChange={(value) => update("reportingWeek", value)}
+                options={[1, 2, 3, 4].map((week) => ({
+                  value: String(week),
+                  label: `Minggu ke-${week}`,
+                }))}
+              />
+              <FilterSelect
+                id="reportingMonth"
+                label="Bulan laporan"
+                value={filters.reportingMonth}
+                onChange={(value) => update("reportingMonth", value)}
+                options={Array.from({ length: 12 }, (_, i) => ({
+                  value: String(i + 1),
+                  label: new Intl.DateTimeFormat("id-ID", {
+                    month: "long",
+                    timeZone: "Asia/Jakarta",
+                  }).format(
+                    new Date(Date.UTC(new Date().getUTCFullYear(), i, 15))
+                  ),
+                }))}
+              />
+              <Field>
+                <FieldLabel htmlFor="reportingYear">Tahun laporan</FieldLabel>
+                <Input
+                  id="reportingYear"
+                  key={filters.reportingYear}
+                  inputMode="numeric"
+                  defaultValue={filters.reportingYear}
+                  onBlur={(event) =>
+                    update("reportingYear", event.target.value)
+                  }
+                  placeholder="Semua"
+                />
+              </Field>
+              {(
+                [
+                  ["dateFrom", "Dari tanggal (WIB)"],
+                  ["dateTo", "Sampai tanggal (WIB)"],
+                ] as const
+              ).map(([key, label]) => (
+                <Field key={key}>
+                  <FieldLabel htmlFor={key}>{label}</FieldLabel>
+                  <Input
+                    id={key}
+                    type="date"
+                    value={filters[key]}
+                    min={key === "dateTo" ? filters.dateFrom : undefined}
+                    max={key === "dateFrom" ? filters.dateTo : undefined}
+                    onChange={(e) => update(key, e.target.value)}
+                  />
+                </Field>
+              ))}
               <Field className="sm:col-span-2 xl:col-span-1">
                 <FieldLabel htmlFor="date">Tanggal kunjungan (WIB)</FieldLabel>
                 <Input
@@ -204,7 +272,11 @@ export function VisitsPage() {
                 <EmptyMedia variant="icon">
                   <MagnifyingGlassIcon />
                 </EmptyMedia>
-                <EmptyTitle>Tidak ada kunjungan yang sesuai</EmptyTitle>
+                <EmptyTitle>
+                  {filtered
+                    ? "Tidak ada kunjungan yang sesuai"
+                    : "Belum ada laporan kunjungan"}
+                </EmptyTitle>
                 <EmptyDescription>
                   Coba kata kunci lain atau hapus filter untuk melihat semua
                   kunjungan.
@@ -223,6 +295,8 @@ export function VisitsPage() {
                       <TableHead>Outlet / kunjungan</TableHead>
                       <TableHead>Sales Force</TableHead>
                       <TableHead>Waktu kunjungan</TableHead>
+                      <TableHead>Saldo Digipos</TableHead>
+                      <TableHead>Periode / Total Belanja</TableHead>
                       <TableHead>Kanal pelaporan</TableHead>
                       <TableHead>Laporan stok</TableHead>
                       <TableHead>
@@ -245,12 +319,27 @@ export function VisitsPage() {
                               {outlet.name}
                             </Link>
                             <span className="text-muted-foreground mt-1 block text-xs">
-                              {visit.id}
+                              {visit.id} ·{" "}
+                              {visit.outlet?.businessId ?? visit.outletId}
                             </span>
                           </TableCell>
                           <TableCell>{member.name}</TableCell>
                           <TableCell className="tabular-nums">
                             {formatTime(visit.visitedAt)}
+                          </TableCell>
+                          <TableCell>
+                            {visit.digiposBalance === undefined
+                              ? "—"
+                              : formatRupiah(visit.digiposBalance)}
+                          </TableCell>
+                          <TableCell>
+                            {visit.reportingWeek === undefined
+                              ? "—"
+                              : `Minggu ke-${visit.reportingWeek} · ${visit.reportingMonth}/${visit.reportingYear}`}
+                            <br />
+                            {visit.totalPurchase === undefined
+                              ? "—"
+                              : formatRupiah(visit.totalPurchase)}
                           </TableCell>
                           <TableCell>
                             <ChannelBadge channel={visit.submissionChannel} />
@@ -268,7 +357,6 @@ export function VisitsPage() {
                             <Button
                               nativeButton={false}
                               variant="ghost"
-                              size="icon"
                               render={
                                 <Link
                                   to="/visits/$visitId"
@@ -278,7 +366,8 @@ export function VisitsPage() {
                                 />
                               }
                             >
-                              <ArrowRightIcon />
+                              Lihat Detail{" "}
+                              <ArrowRightIcon data-icon="inline-end" />
                             </Button>
                           </TableCell>
                         </TableRow>
@@ -305,7 +394,25 @@ export function VisitsPage() {
                       <div className="text-muted-foreground text-xs">
                         {visit.id} · {formatTime(visit.visitedAt)} WIB
                       </div>
-                      <p className="text-sm">{member.name}</p>
+                      <p className="text-sm">
+                        {member.name} ·{" "}
+                        {visit.outlet?.businessId ?? visit.outletId}
+                      </p>
+                      <p className="text-sm">
+                        Saldo Digipos:{" "}
+                        {visit.digiposBalance === undefined
+                          ? "—"
+                          : formatRupiah(visit.digiposBalance)}
+                      </p>
+                      <p className="text-sm">
+                        {visit.reportingWeek === undefined
+                          ? "Periode: —"
+                          : `Minggu ke-${visit.reportingWeek} · ${visit.reportingMonth}/${visit.reportingYear}`}{" "}
+                        ·{" "}
+                        {visit.totalPurchase === undefined
+                          ? "Belanja: —"
+                          : formatRupiah(visit.totalPurchase)}
+                      </p>
                       <div className="flex flex-wrap gap-2">
                         <ChannelBadge channel={visit.submissionChannel} />
                         <Badge variant="secondary">

@@ -12,16 +12,47 @@ export function validReadQuery(c: Context<WebEnv>) {
   const paging = ["view", "limit", "offset"];
   const allowed =
     path === "/visits"
-      ? [...paging, "salesForceId", "outletId", "channel", "stock", "date", "q"]
+      ? [
+          ...paging,
+          "salesForceId",
+          "outletId",
+          "channel",
+          "stock",
+          "date",
+          "dateFrom",
+          "dateTo",
+          "q",
+          "reportingWeek",
+          "reportingMonth",
+          "reportingYear",
+        ]
       : path === "/schedules"
-        ? ["weekday", "salesForceId", "after"]
+        ? ["weekday", "salesForceId", "after", "q"]
         : path === "/stock-reports"
           ? [...paging, "salesForceId", "reporterSalesForceId", "outletId"]
           : ["/sales-force", "/outlets", "/products"].includes(path)
-            ? [...paging, ...(query.view === "page" ? ["q"] : [])]
+            ? [
+                ...paging,
+                ...(query.view === "page"
+                  ? ["q", ...(path === "/outlets" ? ["assigned"] : [])]
+                  : []),
+              ]
             : path.startsWith("/visits/")
               ? ["include"]
               : [];
+  if (query.assigned !== undefined && query.assigned !== "own") return false;
+  for (const [key, max] of [
+    ["reportingWeek", 4],
+    ["reportingMonth", 12],
+    ["reportingYear", 9999],
+  ] as const) {
+    const value = query[key];
+    if (
+      value !== undefined &&
+      (!/^\d{1,4}$/.test(value) || Number(value) < 1 || Number(value) > max)
+    )
+      return false;
+  }
   if (query.include !== undefined && query.include !== "references")
     return false;
   if (Object.keys(query).some((key) => !allowed.includes(key))) return false;
@@ -47,15 +78,18 @@ export function validReadQuery(c: Context<WebEnv>) {
     return false;
   if (query.stock !== undefined && !["with", "without"].includes(query.stock))
     return false;
-  if (query.date !== undefined) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(query.date)) return false;
-    const timestamp = Date.parse(`${query.date}T00:00:00Z`);
+  for (const date of [query.date, query.dateFrom, query.dateTo]) {
+    if (date === undefined) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const timestamp = Date.parse(`${date}T00:00:00Z`);
     if (
       !Number.isFinite(timestamp) ||
-      new Date(timestamp).toISOString().slice(0, 10) !== query.date
+      new Date(timestamp).toISOString().slice(0, 10) !== date
     )
       return false;
   }
+  if (query.dateFrom && query.dateTo && query.dateFrom > query.dateTo)
+    return false;
   return true;
 }
 
@@ -68,6 +102,13 @@ export async function listVisits(c: Context<WebEnv>) {
   const reportScope = sql`report_scope.visit_id = ${visits.id} and ${operationalScope(user, sql`report_scope.reporter_sales_force_id`)}`;
   const hasReports = sql`exists (select 1 from stock_reports report_scope where ${reportScope})`;
   const conditions = [operationalScope(user, visits.salesForceId)];
+  for (const key of [
+    "reportingWeek",
+    "reportingMonth",
+    "reportingYear",
+  ] as const) {
+    if (q[key]) conditions.push(sql`${visits[key]} = ${Number(q[key])}`);
+  }
   if (q.salesForceId)
     conditions.push(sql`${visits.salesForceId} = ${q.salesForceId}`);
   if (q.outletId) conditions.push(sql`${visits.outletId} = ${q.outletId}`);
@@ -81,10 +122,18 @@ export async function listVisits(c: Context<WebEnv>) {
       sql`${visits.visitedAt} >= ${start} and ${visits.visitedAt} < ${start + 86400000}`
     );
   }
+  if (q.dateFrom)
+    conditions.push(
+      sql`${visits.visitedAt} >= ${Date.parse(`${q.dateFrom}T00:00:00+07:00`)}`
+    );
+  if (q.dateTo)
+    conditions.push(
+      sql`${visits.visitedAt} < ${Date.parse(`${q.dateTo}T00:00:00+07:00`) + 86400000}`
+    );
   // instr treats %, _ and backslashes as literal text, not LIKE patterns.
   if (q.q)
     conditions.push(
-      sql`instr(lower(${visits.id} || ' ' || coalesce(${visits.notes}, '') || ' ' || coalesce((select name from outlets where id = ${visits.outletId}), '') || ' ' || coalesce((select name from sales_force where id = ${visits.salesForceId}), '')), lower(${q.q.trim()})) > 0`
+      sql`instr(lower(${visits.id} || ' ' || coalesce(${visits.notes}, '') || ' ' || coalesce((select business_id from outlets where id = ${visits.outletId}), '') || ' ' || coalesce((select name from outlets where id = ${visits.outletId}), '') || ' ' || coalesce((select name from sales_force where id = ${visits.salesForceId}), '')), lower(${q.q.trim()})) > 0`
     );
   const where = sql.join(conditions, sql` and `);
   const rowsQuery = db.query.visits.findMany({
@@ -93,7 +142,7 @@ export async function listVisits(c: Context<WebEnv>) {
     offset: Number(q.offset ?? 0),
     orderBy: (t, { desc, asc }) => [desc(t.visitedAt), asc(t.id)],
     with: {
-      outlet: { columns: { id: true, name: true } },
+      outlet: { columns: { id: true, name: true, businessId: true } },
       salesForce: { columns: { id: true, name: true } },
     },
     extras: {
@@ -130,7 +179,7 @@ export async function visitDetail(c: Context<WebEnv>) {
         operationalScope(c.get("account").id, t.salesForceId)
       ),
     with: {
-      outlet: { columns: { id: true, name: true } },
+      outlet: { columns: { id: true, name: true, businessId: true } },
       salesForce: { columns: { id: true, name: true } },
       stockReports: {
         limit: 100,

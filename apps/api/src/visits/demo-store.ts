@@ -1,0 +1,133 @@
+import type { BotActor } from "@sales-visit/contracts";
+
+import { demoEligibility } from "../demo-auth.ts";
+import type { WizardRow } from "./wizard.ts";
+
+// Constructed only from a live D1 credential by the API's demo routing boundary.
+export interface DemoVisitSession {
+  key: string;
+  userId: string;
+  salesForceId: string;
+  expiresAt: number;
+}
+
+/** Ephemeral storage adapter for the existing VisitWizard state machine.
+ * Never imports or invokes operational write operations. All statements pin the
+ * current session generation, selected eligible demo SF and expiry in SQL. */
+export class DemoVisitStore {
+  constructor(
+    private readonly db: D1Database,
+    private readonly session: DemoVisitSession
+  ) {}
+
+  private guard = `EXISTS(SELECT 1 FROM telegram_demo_sessions session
+    JOIN users u ON u.id=session.user_id
+    JOIN sales_force sf ON sf.id=u.sales_force_id
+    WHERE session.telegram_user_id=? AND session.session_key=? AND u.id=?
+      AND sf.id=? AND u.role='sales_force'
+      AND session.expires_at>unixepoch('subsec')*1000 AND ${demoEligibility})`;
+  private values(actor: BotActor) {
+    return [
+      actor.telegramUserId,
+      this.session.key,
+      this.session.userId,
+      this.session.salesForceId,
+    ];
+  }
+  async read(actor: BotActor): Promise<WizardRow | undefined> {
+    const row = await this.db
+      .prepare(`SELECT session.telegram_user_id AS userId,
+      ? AS currentSf,d.submission_key AS key,d.sales_force_id AS salesForceId,
+      d.step,d.payload,d.revision,d.last_message AS lastMessage,
+      session.expires_at AS expiresAt,NULL AS visitId
+      FROM telegram_demo_sessions session LEFT JOIN telegram_demo_visit_drafts d
+        ON d.user_id=session.telegram_user_id AND d.session_key=session.session_key
+      WHERE session.telegram_user_id=? AND session.session_key=? AND ${this.guard}`)
+      .bind(
+        this.session.salesForceId,
+        actor.telegramUserId,
+        this.session.key,
+        ...this.values(actor)
+      )
+      .first<WizardRow>();
+    return row ? { ...row, simulation: true } : undefined;
+  }
+  async change(
+    actor: BotActor,
+    row: WizardRow,
+    messageId: number,
+    set: string,
+    values: (string | number | null)[]
+  ) {
+    const result = await this.db
+      .prepare(`UPDATE telegram_demo_visit_drafts SET ${set},
+      revision=revision+1,last_message=? WHERE user_id=? AND session_key=?
+      AND submission_key=? AND revision=? AND last_message<? AND ${this.guard}`)
+      .bind(
+        ...values,
+        messageId,
+        actor.telegramUserId,
+        this.session.key,
+        row.key,
+        row.revision,
+        messageId,
+        ...this.values(actor)
+      )
+      .run();
+    return result.meta.changes === 1;
+  }
+  async start(actor: BotActor, row: WizardRow, messageId: number) {
+    const key = crypto.randomUUID();
+    if (row.key) {
+      await this.change(
+        actor,
+        row,
+        messageId,
+        "submission_key=?,sales_force_id=?,step='outlet',payload='{}',expires_at=?",
+        [key, this.session.salesForceId, this.session.expiresAt]
+      );
+    } else {
+      await this.db
+        .prepare(`INSERT INTO telegram_demo_visit_drafts
+        (user_id,session_key,submission_key,sales_force_id,step,payload,revision,last_message,expires_at)
+        SELECT ?,?,?,?,'outlet','{}',0,?,? WHERE ${this.guard} ON CONFLICT(user_id) DO NOTHING`)
+        .bind(
+          actor.telegramUserId,
+          this.session.key,
+          key,
+          this.session.salesForceId,
+          messageId,
+          this.session.expiresAt,
+          ...this.values(actor)
+        )
+        .run();
+    }
+  }
+  async outlet(actor: BotActor, businessId: string) {
+    return (
+      await this.db
+        .prepare(`SELECT id,name,business_id AS businessId FROM outlets
+      WHERE business_id=? COLLATE NOCASE AND demo_only=1 AND ${this.guard} LIMIT 2`)
+        .bind(businessId, ...this.values(actor))
+        .all<{ id: string; name: string; businessId: string }>()
+    ).results;
+  }
+  async confirm(actor: BotActor, row: WizardRow, outletId: string) {
+    if (row.step !== "submitted") {
+      await this.db
+        .prepare(`UPDATE telegram_demo_visit_drafts SET step='submitted',revision=revision+1
+        WHERE user_id=? AND session_key=? AND submission_key=? AND revision=? AND step='submitting'
+        AND EXISTS(SELECT 1 FROM outlets WHERE id=? AND demo_only=1) AND ${this.guard}`)
+        .bind(
+          actor.telegramUserId,
+          this.session.key,
+          row.key,
+          row.revision,
+          outletId,
+          ...this.values(actor)
+        )
+        .run();
+    }
+    return this.read(actor);
+  }
+}

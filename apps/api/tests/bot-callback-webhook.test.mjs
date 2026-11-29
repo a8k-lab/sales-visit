@@ -27,6 +27,32 @@ const parse = (update) =>
     new Request("https://bot", { method: "POST", body: JSON.stringify(update) })
   );
 
+test("webhook accepts bounded Excel document updates only with a verified sender", async () => {
+  const message = {
+    message_id: 1,
+    date: 1,
+    chat: { id: 900, type: "private" },
+    from: sender,
+    caption: "/importpengguna",
+    document: {
+      file_id: "file",
+      file_unique_id: "unique",
+      file_name: "users.xlsx",
+      file_size: 100,
+    },
+  };
+  assert.equal(typeof (await parse({ update_id: 1, message })), "string");
+  for (const changed of [
+    { ...message, text: "/users" },
+    { ...message, from: { ...sender, is_bot: true } },
+    { ...message, from: undefined },
+    { ...message, document: { file_id: "" } },
+  ]) {
+    const response = await parse({ update_id: 1, message: changed });
+    assert.equal(await response.text(), "Ignored");
+  }
+});
+
 test("webhook retains secure text and unrelated callback support", async () => {
   const message = {
     update_id: 1,
@@ -164,15 +190,14 @@ test("authenticated text login reaches real D1; help follows demo role and old c
               });
             return Response.json({
               ok: true,
-              result:
-                method === "answerCallbackQuery"
-                  ? true
-                  : {
-                      message_id: 7,
-                      date: 1,
-                      chat: { id: payload.chat_id, type: "private" },
-                      text: payload.text,
-                    },
+              result: ["answerCallbackQuery", "setMyCommands"].includes(method)
+                ? true
+                : {
+                    message_id: 7,
+                    date: 1,
+                    chat: { id: payload.chat_id, type: "private" },
+                    text: payload.text,
+                  },
             });
           },
         },
@@ -274,10 +299,28 @@ test("authenticated text login reaches real D1; help follows demo role and old c
   assert.match(lastText(), /Rizky Pratama[\s\S]*Sales Force/);
   await command("/help");
   assert.match(lastText(), /\/jadwal —/);
-  assert.doesNotMatch(
-    lastText(),
-    /\/jadwalsales|\/salesvisit|\/konfirmasi|\/batal/
+  assert.doesNotMatch(lastText(), /\/jadwalsales/);
+  for (const name of [
+    "buatlaporankunjungan",
+    "salesvisit",
+    "konfirmasi",
+    "batal",
+  ])
+    assert.match(lastText(), new RegExp("/" + name));
+  const demoMenu = deliveries
+    .filter((entry) => entry.method === "setMyCommands")
+    .at(-1);
+  assert.ok(demoMenu);
+  assert.ok(
+    demoMenu.payload.commands.some(
+      (entry) => entry.command === "buatlaporankunjungan"
+    )
   );
+  await command("/buatlaporankunjungan");
+  assert.match(lastText(), /Anda dapat mencoba seluruh proses/);
+  await command("/batal");
+  await command("/start");
+  assert.match(lastText(), /Gunakan \/buatlaporankunjungan.*simulasi/);
   await command("/demo_status");
   assert.match(lastText(), /Sisa sesi: 60 menit/);
   for (const query of [
