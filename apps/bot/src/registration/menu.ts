@@ -1,4 +1,8 @@
-import type { Account, BotDemoResult } from "@sales-visit/contracts";
+import type {
+  Account,
+  BotDemoResult,
+  BotIdentityService,
+} from "@sales-visit/contracts";
 import type { Context } from "grammy";
 
 import { helpSections } from "./help.ts";
@@ -13,6 +17,21 @@ export function commandMenu(account: Account | null, demo: BotDemoResult) {
     })
   );
 }
+export async function refreshCommandMenu(
+  ctx: Context,
+  api: BotIdentityService
+) {
+  try {
+    const [profile, demo] = await Promise.all([
+      api.me({ telegramUserId: String(ctx.from!.id) }),
+      api.demoStatus({ telegramUserId: String(ctx.from!.id) }),
+    ]);
+    await syncCommandMenu(ctx, profile.ok ? profile.data : null, demo);
+  } catch {
+    console.error("Telegram command menu synchronization failed");
+  }
+}
+
 export async function syncCommandMenu(
   ctx: Context,
   account: Account | null,

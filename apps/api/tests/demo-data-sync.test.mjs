@@ -214,11 +214,19 @@ test("Web and Telegram share accounts, seeded schedules, outlet records and live
       "updateOutlet",
       "deleteOutlet",
       "createSchedule",
-      "visitWizard",
       "approve",
       "disable",
     ])
       assert.equal((await f.api[method](f.actor, {})).code, "forbidden");
+    const wizard = await f.api.visitWizard(f.actor, {
+      action: "start",
+      messageId: 1,
+    });
+    if (own) {
+      assert.equal(wizard.ok, true);
+      assert.equal(wizard.data.draft.simulation, true);
+      assert.equal(wizard.data.draft.visitId, null);
+    } else assert.equal(wizard.code, "forbidden");
     assert.equal(
       (await f.request("/schedules", token, { method: "POST", body: "{}" }))
         .status,

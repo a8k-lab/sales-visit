@@ -203,6 +203,7 @@ export async function createVisit(
       AND sf.id = ${identity.salesForceId} AND d.sales_force_id = sf.id
       AND d.submission_key = ${telegram.draftKey} AND d.submission_key = ${key}
       AND d.step IN ('submitting', 'submitted')
+      AND NOT EXISTS(SELECT 1 FROM telegram_demo_sessions ds WHERE ds.telegram_user_id = ${telegram.telegramUserId})
   )`
     : webWriteGuard(identity);
   if (guard) {

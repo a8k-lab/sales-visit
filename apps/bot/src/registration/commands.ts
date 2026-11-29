@@ -95,7 +95,9 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
         "Gunakan /help untuk melihat panduan.",
         ...(canCreateVisit
           ? [
-              "Gunakan /buatlaporankunjungan untuk membuat laporan kunjungan. /salesvisit tetap dapat digunakan.",
+              demo.ok && demo.data
+                ? "Gunakan /buatlaporankunjungan untuk mencoba simulasi laporan kunjungan tanpa mengubah data operasional. /salesvisit tetap dapat digunakan."
+                : "Gunakan /buatlaporankunjungan untuk membuat laporan kunjungan. /salesvisit tetap dapat digunakan.",
             ]
           : []),
         "",

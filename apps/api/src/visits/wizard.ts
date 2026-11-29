@@ -4,6 +4,7 @@ import {
   visitQuestions,
   parseVisitAnswer,
   visitReportSchema,
+  createVisitSchema,
   type BotActor,
   type VisitDraftPayload,
   type VisitDraftStep,
@@ -13,11 +14,32 @@ import {
 import { createDb } from "@sales-visit/db";
 
 import { createVisit, OperationError, submissionId } from "../operations.ts";
-import { planningBatch } from "../planning-access.ts";
+import {
+  planningBatch as scopedBatch,
+  type PlanningStatement,
+} from "../planning-access.ts";
+import type { DemoVisitStore } from "./demo-store.ts";
+
+// Pin real-draft access at every D1 statement, not only the routing preflight.
+// A concurrent demo login must not expose/update the paused real draft. Expired
+// demo credentials stay a wizard tombstone until explicit logout or new login.
+function planningBatch(
+  db: D1Database,
+  actor: BotActor,
+  policy: "own",
+  statements: (guard: string) => PlanningStatement[]
+) {
+  return scopedBatch(db, actor, policy, (guard) =>
+    statements(`(${guard}) AND NOT EXISTS(
+    SELECT 1 FROM telegram_demo_sessions ds WHERE ds.telegram_user_id =
+      (SELECT t.telegram_user_id FROM telegram_identities t JOIN actor a ON a.userId=t.user_id))`)
+  );
+}
 
 const TTL = 24 * 3600000;
 const active = new Set(["outlet", "time", "notes", "followUp", "review"]);
-type Row = {
+export type WizardRow = {
+  simulation?: true;
   userId: string;
   currentSf: string;
   key: string | null;
@@ -29,6 +51,7 @@ type Row = {
   expiresAt: number;
   visitId: string | null;
 };
+type Row = WizardRow;
 function readPayload(value: string): VisitDraftPayload {
   try {
     return visitDraftPayloadSchema.parse(JSON.parse(value));
@@ -39,6 +62,7 @@ function readPayload(value: string): VisitDraftPayload {
 const view = (row: Row): VisitDraftView | null =>
   row.key
     ? {
+        ...(row.simulation ? { simulation: true as const } : {}),
         draftKey: row.key,
         revision: row.revision,
         step: row.step,
@@ -58,9 +82,13 @@ const success = (
 ): VisitWizardResult => ({ ok: true, data: { draft: view(row), notice } });
 
 export class VisitWizard {
-  constructor(private readonly db: D1Database) {}
+  constructor(
+    private readonly db: D1Database,
+    private readonly demo?: DemoVisitStore
+  ) {}
 
   private async read(actor: BotActor): Promise<Row | undefined> {
+    if (this.demo) return this.demo.read(actor);
     const result = await planningBatch(this.db, actor, "own", (guard) => [
       {
         sql: `SELECT u.id AS userId, u.sales_force_id AS currentSf,
@@ -91,6 +119,7 @@ export class VisitWizard {
     values: (string | number | null)[],
     pin = true
   ) {
+    if (this.demo) return this.demo.change(actor, row, messageId, set, values);
     const result = await planningBatch(this.db, actor, "own", (guard) => [
       {
         sql: `UPDATE telegram_visit_drafts SET ${set}, revision = revision + 1,
@@ -117,6 +146,8 @@ export class VisitWizard {
   async handle(actor: BotActor, input: unknown): Promise<VisitWizardResult> {
     const parsed = visitWizardInputSchema.safeParse(input);
     if (!parsed.success) return { ok: false, code: "invalid" };
+    if (parsed.data.demo && !this.demo)
+      return { ok: false, code: "demo_expired" };
     try {
       return await this.transition(actor, parsed.data);
     } catch {
@@ -156,6 +187,11 @@ export class VisitWizard {
         expired)
     ) {
       if (row.key && messageId <= row.lastMessage) return success(row, "stale");
+      if (this.demo) {
+        await this.demo.start(actor, row, messageId);
+        const latest = await this.read(actor);
+        return latest ? success(latest) : { ok: false, code: "demo_expired" };
+      }
       const key = crypto.randomUUID();
       if (row.key) {
         await this.change(
@@ -194,6 +230,17 @@ export class VisitWizard {
     if (messageId <= row.lastMessage) return success(row, "stale");
     if (row.step === "submitting") {
       if (action !== "cancel") return success(row, "busy");
+      if (this.demo) {
+        await this.change(
+          actor,
+          row,
+          messageId,
+          "step='cancelled',payload='{}'",
+          []
+        );
+        const latest = await this.read(actor);
+        return latest ? success(latest) : { ok: false, code: "demo_expired" };
+      }
       const id = await submissionId(
         { salesForceId: row.salesForceId, submissionChannel: "telegram" },
         row.key,
@@ -287,21 +334,24 @@ export class VisitWizard {
         // Narrow SF-only lookup for Visit entry, not Outlet management/listing.
         const id = visitDraftPayloadSchema.shape.outletId.safeParse(value);
         if (!id.success) return success(row, "invalid_input");
-        const result = await planningBatch(this.db, actor, "own", (guard) => [
-          {
-            sql: `SELECT id, name, business_id AS businessId FROM outlets WHERE business_id = ? COLLATE NOCASE AND ${guard} LIMIT 2`,
-            values: [id.data!],
-          },
-        ]);
-        if (!result.ok)
-          return {
-            ok: false,
-            code: result.code === "forbidden" ? "forbidden" : "unavailable",
-          };
-        const outlet = result.data[0]?.results[0] as
-          | { id: string; name: string; businessId: string }
-          | undefined;
-        if (!outlet || result.data[0]?.results.length !== 1)
+        let matches: { id: string; name: string; businessId: string }[];
+        if (this.demo) matches = await this.demo.outlet(actor, id.data!);
+        else {
+          const result = await planningBatch(this.db, actor, "own", (guard) => [
+            {
+              sql: `SELECT id, name, business_id AS businessId FROM outlets WHERE business_id = ? COLLATE NOCASE AND ${guard} LIMIT 2`,
+              values: [id.data!],
+            },
+          ]);
+          if (!result.ok)
+            return {
+              ok: false,
+              code: result.code === "forbidden" ? "forbidden" : "unavailable",
+            };
+          matches = result.data[0]!.results as typeof matches;
+        }
+        const outlet = matches[0];
+        if (!outlet || matches.length !== 1)
           return success(row, "outlet_missing");
         payload.outletId = outlet.id as string;
         // Bounded snapshot for preview; the key is exact and never truncated.
@@ -349,6 +399,28 @@ export class VisitWizard {
     if (row.salesForceId !== row.currentSf) return success(row, "link_changed");
     if (row.step === "submitted" && row.visitId) return success(row);
     const payload = readPayload(row.payload);
+    if (this.demo) {
+      // Same report and timestamp contract as real writes, but a dedicated
+      // ephemeral receipt. Never call createVisit or construct an operational ID.
+      const report = visitReportSchema.safeParse(payload);
+      const parsed = report.success
+        ? createVisitSchema.safeParse({
+            ...report.data,
+            outletId: payload.outletId,
+            visitedAt: payload.visitedAt,
+            notes: payload.notes,
+            followUp: payload.followUp,
+          })
+        : null;
+      if (!parsed?.success) return success(row, "invalid_input");
+      const latest = await this.demo.confirm(actor, row, parsed.data.outletId);
+      if (!latest) return { ok: false, code: "demo_expired" };
+      if (latest.key !== row.key) return success(latest, "stale");
+      return success(
+        latest,
+        latest.step === "submitted" ? undefined : "outlet_missing"
+      );
+    }
     try {
       const report = visitReportSchema.safeParse(payload);
       let visitId: string;

@@ -4,6 +4,17 @@ Private ESM workspace package owning Drizzle schemas, relations, and versioned
 SQLite migrations for Cloudflare D1. Domain: [`CONTEXT.md`](../../CONTEXT.md)
 and ADRs 0002–0005. No API, auth, frontend, or Telegram dependencies.
 
+## Demo Visit simulation migration
+
+`0017_demo_visit_simulation.sql` is deliberately additive, following the existing
+hand-authored 0015/0016 migrations: a `session_key` generation on Telegram demo
+credentials and an ephemeral `telegram_demo_visit_drafts` table. It neither rebuilds
+operational tables nor changes fixture/provenance records. Drafts reference only
+their owning demo credential (delete cascade), never operational Visit/Stock IDs.
+Existing credentials preserve read access and acquire a generation on re-login.
+Apply through the existing Wrangler migration runner before the new API/Bot rollout;
+no remote migration runs automatically. See [simulation safety and deployment](../../docs/demo-visit-simulation.md).
+
 ## Consumption
 
 The API declares `"@sales-visit/db": "workspace:*"` and uses this package for

@@ -103,7 +103,12 @@ function check(profile, demo, expected) {
   );
   const create = menu.find((entry) => entry.command === "buatlaporankunjungan");
   if (create)
-    assert.equal(create.description, "Membuat laporan kunjungan outlet");
+    assert.equal(
+      create.description,
+      demo?.ok && demo.data
+        ? "Simulasi laporan kunjungan outlet"
+        : "Membuat laporan kunjungan outlet"
+    );
   assert.doesNotMatch(
     text,
     /^\/outletinternal —|Notasi|default:|Alternatif:|Format:|Contoh:|APP_ENV|DEMO_AUTH_ENABLED|hari=|after=|TELEGRAM_ID|KURSOR/
@@ -142,7 +147,7 @@ test("minimal help lists only registered handlers authorized for each effective 
     ...visit,
   ]);
 });
-test("Demo role overrides real Admin and hides every write", () => {
+test("Demo role overrides real Admin; only SF visit simulation is advertised", () => {
   check(account("admin"), { ok: true, data: null }, [
     ...general,
     ...monitor,
@@ -164,7 +169,7 @@ test("Demo role overrides real Admin and hides every write", () => {
       ...general,
       ...demoCommands,
       ...reports,
-      ...(role === "sales_force" ? ["jadwal", "outlet"] : monitor),
+      ...(role === "sales_force" ? ["jadwal", "outlet", ...visit] : monitor),
       ...(role === "admin" ? assignments : []),
     ];
     check(account("admin"), selected, expected);

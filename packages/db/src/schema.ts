@@ -98,6 +98,7 @@ export const telegramDemoSessions = sqliteTable(
   "telegram_demo_sessions",
   {
     telegramUserId: text("telegram_user_id").primaryKey().notNull(),
+    sessionKey: text("session_key").notNull().default(""),
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -108,6 +109,46 @@ export const telegramDemoSessions = sqliteTable(
     check(
       "telegram_demo_session_duration",
       sql`${table.expiresAt} = ${table.createdAt} + 3600000`
+    ),
+  ]
+);
+
+// Session-scoped simulation state, never an operational Visit or fixture receipt.
+export const telegramDemoVisitDrafts = sqliteTable(
+  "telegram_demo_visit_drafts",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .notNull()
+      .references(() => telegramDemoSessions.telegramUserId, {
+        onDelete: "cascade",
+      }),
+    sessionKey: text("session_key").notNull(),
+    submissionKey: text("submission_key").notNull(),
+    salesForceId: text("sales_force_id").notNull(),
+    step: text("step").notNull(),
+    payload: text("payload").notNull().default("{}"),
+    revision: integer("revision").notNull().default(0),
+    lastMessage: integer("last_message").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [
+    check(
+      "demo_visit_step",
+      sql`${t.step} IN ('outlet','time','notes','followUp','review','submitting','submitted','cancelled','expired')`
+    ),
+    check("demo_visit_payload", sql`json_valid(${t.payload})`),
+    check(
+      "demo_visit_revision",
+      sql`typeof(${t.revision})='integer' AND ${t.revision}>=0`
+    ),
+    check(
+      "demo_visit_message",
+      sql`typeof(${t.lastMessage})='integer' AND ${t.lastMessage}>0`
+    ),
+    check(
+      "demo_visit_keys",
+      sql`length(${t.sessionKey})>0 AND length(${t.submissionKey})>0`
     ),
   ]
 );

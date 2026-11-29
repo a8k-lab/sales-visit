@@ -299,23 +299,28 @@ test("authenticated text login reaches real D1; help follows demo role and old c
   assert.match(lastText(), /Rizky Pratama[\s\S]*Sales Force/);
   await command("/help");
   assert.match(lastText(), /\/jadwal —/);
-  assert.doesNotMatch(
-    lastText(),
-    /\/jadwalsales|\/salesvisit|\/buatlaporankunjungan|\/konfirmasi|\/batal/
-  );
+  assert.doesNotMatch(lastText(), /\/jadwalsales/);
+  for (const name of [
+    "buatlaporankunjungan",
+    "salesvisit",
+    "konfirmasi",
+    "batal",
+  ])
+    assert.match(lastText(), new RegExp("/" + name));
   const demoMenu = deliveries
     .filter((entry) => entry.method === "setMyCommands")
     .at(-1);
   assert.ok(demoMenu);
   assert.ok(
-    !demoMenu.payload.commands.some(
+    demoMenu.payload.commands.some(
       (entry) => entry.command === "buatlaporankunjungan"
     )
   );
   await command("/buatlaporankunjungan");
-  assert.match(lastText(), /Akses ditolak/);
+  assert.match(lastText(), /Anda dapat mencoba seluruh proses/);
+  await command("/batal");
   await command("/start");
-  assert.doesNotMatch(lastText(), /Gunakan \/buatlaporankunjungan/);
+  assert.match(lastText(), /Gunakan \/buatlaporankunjungan.*simulasi/);
   await command("/demo_status");
   assert.match(lastText(), /Sisa sesi: 60 menit/);
   for (const query of [

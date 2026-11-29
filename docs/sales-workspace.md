@@ -6,6 +6,9 @@ remain. No remote migration, refresh, deployment, commit or push is automatic.
 
 Latest follow-up: [centralized dashboard breadcrumbs and Telegram Visit entry](breadcrumbs-telegram-visit-update.md),
 including `/buatlaporankunjungan`, inline controls and role-scoped menu synchronization.
+Sales Force **Telegram demo** users can now complete isolated simulations without
+changing operational data; see [demo Visit simulation](demo-visit-simulation.md)
+for migration 0017, safety and deployment instructions. Web demo POSTs remain read-only.
 
 ## Sales pages
 

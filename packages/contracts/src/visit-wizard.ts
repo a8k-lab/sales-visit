@@ -13,6 +13,8 @@ export const visitWizardInputSchema = z
     // Optional for backwards-compatible text entry; inline buttons must pin both.
     draftKey: z.uuid().optional(),
     revision: z.number().int().nonnegative().safe().optional(),
+    // A demo keyboard can never fall through to a real draft after logout.
+    demo: z.literal(true).optional(),
   })
   .refine(
     (input) =>
@@ -42,6 +44,7 @@ export type VisitDraftStep =
   | "cancelled"
   | "expired";
 export interface VisitDraftView {
+  simulation?: true;
   draftKey: string;
   revision: number;
   step: VisitDraftStep;
@@ -62,7 +65,10 @@ export type VisitWizardResult =
           | "busy";
       };
     }
-  | { ok: false; code: "invalid" | "forbidden" | "unavailable" };
+  | {
+      ok: false;
+      code: "invalid" | "forbidden" | "unavailable" | "demo_expired";
+    };
 export interface BotVisitService {
   visitWizard(actor: BotActor, input: unknown): Promise<VisitWizardResult>;
 }

@@ -112,15 +112,22 @@ export function helpSections(
         "/jadwal — Lihat jadwal dan detail Outlet kunjungan sendiri.",
       ])
     );
-    if (!readOnly)
-      sections.push(
-        section("📋 Kunjungan", [
-          "/buatlaporankunjungan — Membuat laporan kunjungan outlet",
-          "/salesvisit — Mulai atau lanjutkan draf Visit (perintah lama).",
-          "/konfirmasi — Simpan Visit atau cek hasilnya.",
-          "/batal — Batalkan draf Visit.",
-        ])
-      );
+    sections.push(
+      section(readOnly ? "🧪 Simulasi Kunjungan" : "📋 Kunjungan", [
+        readOnly
+          ? "/buatlaporankunjungan — Simulasi laporan kunjungan outlet"
+          : "/buatlaporankunjungan — Membuat laporan kunjungan outlet",
+        readOnly
+          ? "/salesvisit — Mulai atau lanjutkan simulasi kunjungan."
+          : "/salesvisit — Mulai atau lanjutkan draf Visit (perintah lama).",
+        readOnly
+          ? "/konfirmasi — Konfirmasi simulasi; bukan data operasional."
+          : "/konfirmasi — Simpan Visit atau cek hasilnya.",
+        readOnly
+          ? "/batal — Batalkan draf simulasi."
+          : "/batal — Batalkan draf Visit.",
+      ])
+    );
   }
   if (demoEnabled)
     sections.push(

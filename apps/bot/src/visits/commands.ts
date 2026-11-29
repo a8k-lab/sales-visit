@@ -12,15 +12,19 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 
 import { actor as actorFromContext } from "../actor.ts";
 import { replyBlocks } from "../planning/shared.ts";
+import { demoVisitNotice, demoVisitSuccess } from "./messages.ts";
 
 function buttonData(draft: VisitDraftView, choice: string) {
-  return `vw:${draft.draftKey}:${draft.revision}:${choice}`;
+  return `${draft.simulation ? "dv" : "vw"}:${draft.draftKey}:${draft.revision}:${choice}`;
 }
 function keyboard(draft: VisitDraftView) {
   const buttons = new InlineKeyboard();
   if (draft.step === "review")
     return buttons
-      .text("Konfirmasi dan Simpan", buttonData(draft, "c"))
+      .text(
+        draft.simulation ? "Konfirmasi Simulasi" : "Konfirmasi dan Simpan",
+        buttonData(draft, "c")
+      )
       .text("Batalkan", buttonData(draft, "x"));
   if (["submitted", "cancelled", "expired", "submitting"].includes(draft.step))
     return undefined;
@@ -39,19 +43,31 @@ function keyboard(draft: VisitDraftView) {
   }
   return buttons.text("Batalkan", buttonData(draft, "x"));
 }
-async function render(ctx: Context, result: VisitWizardResult) {
+async function render(
+  ctx: Context,
+  result: VisitWizardResult,
+  starting = false
+) {
   if (!result.ok) {
     if (result.code === "unavailable")
       throw new Error("Visit service unavailable");
     await ctx.reply(
-      result.code === "forbidden"
-        ? "Akses ditolak. Hanya Sales Force aktif dapat melaporkan. Periksa /me."
-        : "Parameter tidak valid. Periksa /help."
+      result.code === "demo_expired"
+        ? "Sesi simulasi telah berakhir atau berubah. Gunakan /demo_login account_id untuk simulasi baru, atau /demo_logout untuk kembali ke akun Telegram."
+        : result.code === "forbidden"
+          ? "Akses ditolak. Hanya Sales Force aktif dapat melaporkan. Periksa /me."
+          : "Parameter tidak valid. Periksa /help."
     );
     return;
   }
   const { draft, notice } = result.data;
   const blocks: string[] = [];
+  if (draft?.simulation && draft.step !== "submitted")
+    blocks.push(
+      starting
+        ? demoVisitNotice
+        : "🧪 Simulasi Demo Mode — tidak mengubah data operasional."
+    );
   if (notice)
     blocks.push(
       notice === "outlet_missing"
@@ -76,9 +92,15 @@ async function render(ctx: Context, result: VisitWizardResult) {
         }).format(new Date(p.visitedAt))
       : "—";
     const calendar = p.visitedAt ? reportingCalendar(p.visitedAt) : null;
-    blocks.push(
-      `Kunjungan berhasil disimpan. ID: ${draft.visitId}\nTanggal: ${date} WIB\nID Outlet: ${p.outletBusinessId ?? p.outletId ?? "—"}\nNama Outlet: ${p.outletName ?? "—"}\nPeriode: ${p.reportingWeek === undefined ? "—" : `Minggu ${p.reportingWeek}`} · ${calendar ? `${calendar.reportingMonth}/${calendar.reportingYear}` : "—"}\nTotal Belanja: ${p.totalPurchase === undefined ? "—" : formatRupiah(p.totalPurchase)}`
-    );
+    if (draft.simulation) {
+      blocks.push(demoVisitSuccess);
+      blocks.push(
+        `ID Outlet: ${p.outletBusinessId ?? p.outletId}\nNama Outlet: ${p.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...p, ...(p.visitedAt ? reportingCalendar(p.visitedAt) : {}) })}`
+      );
+    } else
+      blocks.push(
+        `Kunjungan berhasil disimpan. ID: ${draft.visitId}\nTanggal: ${date} WIB\nID Outlet: ${p.outletBusinessId ?? p.outletId ?? "—"}\nNama Outlet: ${p.outletName ?? "—"}\nPeriode: ${p.reportingWeek === undefined ? "—" : `Minggu ${p.reportingWeek}`} · ${calendar ? `${calendar.reportingMonth}/${calendar.reportingYear}` : "—"}\nTotal Belanja: ${p.totalPurchase === undefined ? "—" : formatRupiah(p.totalPurchase)}`
+      );
   } else if (draft.step === "cancelled" || draft.step === "expired")
     blocks.push(
       "Draf dibatalkan atau kedaluwarsa. Mulai lagi: /buatlaporankunjungan (atau /salesvisit)."
@@ -98,7 +120,7 @@ async function render(ctx: Context, result: VisitWizardResult) {
       timeStyle: "short",
     }).format(new Date(draft.payload.visitedAt!));
     blocks.push(
-      `Langkah 18/18 — 📋 KONFIRMASI KUNJUNGAN SALES\n\nOutlet ID: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...draft.payload, ...reportingCalendar(draft.payload.visitedAt!) })}\n\nApakah data sudah benar?\nKetik Y untuk menyimpan atau N untuk membatalkan, atau gunakan tombol.`
+      `Langkah 18/18 — 📋 ${draft.simulation ? "KONFIRMASI SIMULASI" : "KONFIRMASI KUNJUNGAN SALES"}\n\nOutlet ID: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...draft.payload, ...reportingCalendar(draft.payload.visitedAt!) })}\n\nApakah data sudah benar?\nKetik Y untuk ${draft.simulation ? "mengonfirmasi simulasi" : "menyimpan"} atau N untuk membatalkan, atau gunakan tombol.`
     );
   } else {
     const index = visitQuestions.findIndex(
@@ -134,16 +156,20 @@ export function visitCommands(bot: Bot, api: BotIdentityService) {
     const messageId =
       ctx.message?.message_id ?? ctx.callbackQuery?.message?.message_id;
     if (!actor || !messageId) return;
-    await render(ctx, await api.visitWizard(actor, { ...input, messageId }));
+    await render(
+      ctx,
+      await api.visitWizard(actor, { ...input, messageId }),
+      input.action === "start"
+    );
   };
   // Both public commands enter the exact same durable wizard and operation.
   bot.command("buatlaporankunjungan", (ctx) => call(ctx, { action: "start" }));
   bot.command("salesvisit", (ctx) => call(ctx, { action: "start" }));
   bot.command("konfirmasi", (ctx) => call(ctx, { action: "confirm" }));
   bot.command("batal", (ctx) => call(ctx, { action: "cancel" }));
-  bot.callbackQuery(/^vw:/, async (ctx) => {
+  bot.callbackQuery(/^(vw|dv):/, async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
-    const match = /^vw:([0-9a-f-]{36}):([0-9]{1,16}):([1-4yncx])$/.exec(
+    const match = /^(vw|dv):([0-9a-f-]{36}):([0-9]{1,16}):([1-4yncx])$/.exec(
       ctx.callbackQuery.data
     );
     if (!match) {
@@ -152,9 +178,10 @@ export function visitCommands(bot: Bot, api: BotIdentityService) {
       );
       return;
     }
-    const [, draftKey, revision, choice] = match;
+    const [, scope, draftKey, revision, choice] = match;
     try {
       await call(ctx, {
+        ...(scope === "dv" ? { demo: true as const } : {}),
         draftKey,
         revision: Number(revision),
         action:
@@ -176,6 +203,7 @@ export function visitCommands(bot: Bot, api: BotIdentityService) {
       action: "peek",
       messageId: ctx.message.message_id,
     });
+    if (!state.ok && state.code === "demo_expired") return render(ctx, state);
     if (
       !state.ok ||
       !state.data.draft ||
@@ -186,7 +214,9 @@ export function visitCommands(bot: Bot, api: BotIdentityService) {
       if (/^(y|ya)$/i.test(text)) return call(ctx, { action: "confirm" });
       if (/^(n|tidak)$/i.test(text)) return call(ctx, { action: "cancel" });
       await ctx.reply(
-        "Ketik Y untuk menyimpan atau N untuk membatalkan, atau gunakan tombol."
+        state.data.draft.simulation
+          ? "Ketik Y untuk mengonfirmasi simulasi atau N untuk membatalkan, atau gunakan tombol."
+          : "Ketik Y untuk menyimpan atau N untuk membatalkan, atau gunakan tombol."
       );
       return;
     }

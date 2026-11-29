@@ -36,18 +36,37 @@ With an already configured **dedicated test bot**, in private chat:
 3. Admin/Supervisor: `/outlet BUSINESS_ID`, `/jadwalsales kode_sf`, `/summary`, `/riwayatvisit outletId=ID`, `/stockreport outletId=ID`.
    Supervisor schedule queries retain current team-assignment scope.
 4. Sales Force: `/jadwal semua` reads only its own synthetic schedules;
-   monitoring/Admin commands remain forbidden.
+   monitoring/Admin commands remain forbidden. `/buatlaporankunjungan` and
+   `/salesvisit` run the complete Visit wizard as an isolated simulation; use
+   `/konfirmasi` or inline buttons to simulate confirmation and `/batal` to cancel.
 5. `/demo_login account_id` switches accounts and starts a new one-hour session.
    Invalid/ineligible account selections leave the existing session unchanged.
 6. `/demo_logout` deletes the demo credential; the original Telegram
    registration/role returns unchanged. Expiry also restores normal authentication.
 
-Demo Mode is intentionally **read-only**: `/register`, user enumeration and
-administration, Outlet/schedule mutations, and the complete Visit wizard (including
-drafts) are forbidden. It cannot submit reports, notify real target users, or alter
-operational data. `/help` is a compact single-message guide showing only commands
-permitted for the selected role, with all disabled writes hidden. Demo commands
-appear only when the API reports Demo Mode enabled. Normal non-demo commands are unchanged.
+Demo **operational data remains read-only**: registration, user administration,
+Outlet/schedule changes and real Visit/Stock Report submissions remain forbidden.
+The sole exception is ephemeral **Sales Force Visit simulation state**, not
+operational records. The existing wizard uses a session-scoped storage adapter and
+returns a simulation receipt without an operational Visit ID. Admin/Supervisor demo
+accounts cannot use it. `/help`, `/start` and the private command menu distinguish
+simulation from real reporting. Menus refresh automatically on successful demo
+login/switch/logout as well as `/start` and `/help`.
+
+Migration `0017_demo_visit_simulation.sql` adds a random credential generation and
+`telegram_demo_visit_drafts`. Every query/write pins the live session generation,
+selected eligible account and expiry in D1. Successful login/switch clears the prior
+simulation draft atomically; logout cascades deletion. Expired wizard attempts
+cannot fall through to a paused real draft and require `/demo_login` or explicit
+`/demo_logout`. Expired simulation payloads are removed on the next wizard attempt.
+Real draft access and operational Visit INSERTs independently reject demo
+credentials, including races with login. Existing real drafts survive unchanged.
+Existing credentials require one re-login after migration to receive a generation.
+See [simulation delivery and verification](demo-visit-simulation.md).
+
+The existing feature gate, session TTL, identity separation, demo fixture/provenance
+rules and global operational write restrictions are unchanged. No remote operation
+is executed automatically.
 
 ## Architecture and security
 
@@ -107,8 +126,8 @@ appear only when the API reports Demo Mode enabled. Normal non-demo commands are
   unmarked for manual review. Reruns are idempotent; missing canonical rows may
   be inserted, but conflicting real assignments are never overwritten. No new
   migration or database reset is needed. New demo accounts may have no schedules.
-- Web authentication behavior is otherwise unchanged; this feature's read-only
-  restriction applies to the Telegram demo credential, not ordinary Web sessions.
+- Web authentication behavior is unchanged. Telegram simulation does not make Web
+  demo report POSTs writable and does not prevent intentional real Web reporting.
 
 ## Shared data, missing records and Development bindings
 

@@ -1,7 +1,8 @@
 # Telegram Bot reference
 
 Private chats only; the verified sender determines authority. `/help` follows the
-live role. Demo Mode is read-only and overrides the real account's role.
+live role. Demo Mode overrides the real account's role. Operational data is
+read-only; Sales Force demo accounts may complete isolated Visit simulations.
 A = active Admin; S = active Supervisor; SF = active Sales Force.
 
 ## Common and identity
@@ -96,18 +97,38 @@ details. Product-level Stock Reports are not part of this wizard.
 ### Telegram command menu synchronization
 
 `/start` and `/help` synchronize Telegram's **private-chat-scoped** command menu
-from the same live role/demo-aware entries used by `/help`. Only eligible real
+from the same live role/demo-aware entries used by `/help`. Eligible real and demo
 Sales Force accounts see `/buatlaporankunjungan`, `/salesvisit`, `/konfirmasi` and
-`/batal`. Demo and other roles do not receive Visit creation entries. The backend
-still independently authorizes every invocation, including typed commands and
-stale menus. Menu API failures do not block help or change report drafts.
+`/batal`; demo descriptions explicitly say simulation. Admin/Supervisor demo roles
+do not receive these entries. Successful demo login/account switching/logout also
+refreshes the menu immediately. The backend independently authorizes typed commands
+and stale buttons. Menu API failures do not block help or change report drafts.
 
 After deployment, send **`/help`** (or **`/start`**) in each intended private chat
-to refresh its menu; repeat after a role/demo-persona change. No BotFather
-`/setcommands`, global write-command menu, database migration, webhook rotation or
-separate operator synchronization script is needed. Nothing synchronizes remotely
-at build/deployment time. API must deploy before Bot because inline callbacks use
-additive draft key/revision contract fields. Existing text commands stay compatible.
+to refresh its menu; persona switches now refresh it automatically. No BotFather
+`/setcommands`, global write-command menu, webhook rotation or separate sync script
+is needed. Nothing synchronizes remotely at build/deployment time. Apply additive
+migration **0017** before deploying API, then deploy Bot. Existing demo credentials
+need one re-login to obtain a simulation session generation. Existing real text
+commands stay compatible.
+
+### Demo Visit simulation
+
+Sales Force demo users follow all the same questions, validation, inline choices,
+review and cancellation. Only explicitly marked demo outlets may be selected. The
+wizard states that confirmation is a simulation, then displays the complete
+submitted report with:
+
+> ✅ Simulasi laporan kunjungan berhasil.
+>
+> Laporan ini merupakan simulasi dalam Demo Mode dan tidak disimpan sebagai data operasional.
+
+There is no operational Visit ID, Visit/Stock Report insertion or fixture/provenance
+update. Drafts belong to the verified sender and random session generation, not the
+shared persona or real Telegram draft. Switching accounts/re-login resets them;
+logout deletes them; expired sessions cannot continue confirming. Demo callbacks
+remain demo-scoped after logout and cannot act on real drafts. For details, migration
+and Development commands, see [demo simulation](demo-visit-simulation.md).
 
 ## Management and schedules
 
