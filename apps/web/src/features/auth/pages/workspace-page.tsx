@@ -14,10 +14,12 @@ import {
   CardTitle,
   CardDescription,
 } from "@/components/ui/card";
-import { formatTime } from "@/lib/formatters";
+import { formatTime, formatBusinessDate } from "@/lib/formatters";
 
 export function WorkspacePage() {
-  const s = useLoaderData({ from: "/dashboard/workspace" });
+  const { summary: s, schedules } = useLoaderData({
+    from: "/dashboard/workspace",
+  });
   const metrics = [
     ["Outlet terjadwal", formatCount(s.assignedOutlets)],
     ["Jadwal hari ini", formatCount(s.today.scheduled)],
@@ -25,24 +27,25 @@ export function WorkspacePage() {
     ["Belum Visit", formatCount(s.today.remaining)],
     ["Progress hari ini", formatProgress(s.today.percentage)],
     ["Kunjungan bulan ini", formatCount(s.month.visits)],
+    ["Outlet unik dikunjungi bulan ini", formatCount(s.month.outlets)],
     [
       "Total Belanja bulan ini",
       s.month.totalPurchase === null
         ? "Belum tersedia"
         : formatRupiah(s.month.totalPurchase),
     ],
-    [
-      "Outlet aktif CVM / Voice / Digital",
-      `${s.activity.cvm} / ${s.activity.voice} / ${s.activity.digital}`,
-    ],
+    ["Outlet aktif CVM", formatCount(s.activity.cvm)],
+    ["Outlet aktif Voice", formatCount(s.activity.voice)],
+    ["Outlet aktif Digital", formatCount(s.activity.digital)],
   ];
   return (
     <section className="flex flex-col gap-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Ringkasan Sales</h1>
+          <h1 className="text-2xl font-semibold">Dashboard Sales Force</h1>
           <p className="text-muted-foreground">
-            {s.name} · {s.salesForceId} · {s.period.today} WIB
+            {s.name} · {s.salesForceId} · {formatBusinessDate(s.period.today)}{" "}
+            WIB
           </p>
         </div>
         <OperationalRefresh />
@@ -52,16 +55,94 @@ export function WorkspacePage() {
           nativeButton={false}
           render={<Link to="/visits/new" search={{}} />}
         >
-          Input kunjungan
+          Buat Laporan Kunjungan
         </Button>
         <Button
           variant="outline"
           nativeButton={false}
           render={<Link to="/schedules" search={{}} />}
         >
-          Jadwal hari ini
+          Jadwal Kunjungan
+        </Button>
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<Link to="/visits" search={{}} />}
+        >
+          Daftar Kunjungan
+        </Button>
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<Link to="/outlets" search={{}} />}
+        >
+          Daftar Outlet
         </Button>
       </div>
+      {s.readOnly && (
+        <p role="status">Demo Mode hanya baca. Laporan tidak dapat disimpan.</p>
+      )}
+      <div className="flex flex-col gap-2">
+        <label htmlFor="today-progress">
+          Penyelesaian outlet terjadwal hari ini:{" "}
+          {formatProgress(s.today.percentage)}
+        </label>
+        <progress
+          id="today-progress"
+          className="accent-primary h-3 w-full"
+          max={100}
+          value={s.today.percentage}
+        />
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Jadwal kunjungan hari ini</CardTitle>
+          <CardDescription>
+            Outlet yang ditugaskan kepada Anda · WIB
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {schedules.items.length ? (
+            <ul className="flex flex-col gap-3">
+              {schedules.items.map((r) => (
+                <li
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span>
+                    {r.outletBusinessId ?? r.outletId} — {r.outletName}
+                  </span>
+                  {r.completedVisitId ? (
+                    <Link
+                      className="underline"
+                      to="/visits/$visitId"
+                      params={{ visitId: r.completedVisitId }}
+                      search={{}}
+                    >
+                      Lihat Detail
+                    </Link>
+                  ) : (
+                    <Link
+                      className="underline"
+                      to="/visits/new"
+                      search={{ outlet: r.outletId }}
+                    >
+                      Buat Laporan
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Tidak ada jadwal hari ini.</p>
+          )}
+          {schedules.next && (
+            <Link className="underline" to="/schedules" search={{}}>
+              Lihat semua jadwal
+            </Link>
+          )}
+        </CardContent>
+      </Card>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map(([title, value]) => (
           <Card key={title}>

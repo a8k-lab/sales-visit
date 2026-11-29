@@ -28,27 +28,33 @@ export async function webSchedules(c: Context<WebEnv>) {
   const result = await new ScheduleOperations(
     c.env.DB,
     await isDemoAccount(c.env.DB, account.id)
-  ).web(account.id, input, own);
+  ).web(account.id, input, own, c.req.query("q")?.trim() ?? "");
   if (!result.ok)
     return c.json(
       { error: "Schedule unavailable" },
       result.code === "forbidden" ? 403 : result.code === "invalid" ? 400 : 503
     );
   const clock = businessClock();
-  const completed = await c.env.DB.prepare(
-    "SELECT DISTINCT sales_force_id AS sf, outlet_id AS outlet FROM visits WHERE visited_at>=? AND visited_at<? AND EXISTS(SELECT 1 FROM json_each(?) target WHERE json_extract(target.value,'$[0]')=sales_force_id AND json_extract(target.value,'$[1]')=outlet_id)"
-  )
-    .bind(
-      clock.start,
-      clock.start + 86400000,
-      JSON.stringify(
-        result.data.items.map((item) => [item.salesForceId, item.outletId])
-      )
-    )
-    .all<{ sf: string; outlet: string }>();
-  // Only expose completion for already-authorized schedule rows.
-  const targets = new Set(
-    completed.results.map((r) => JSON.stringify([r.sf, r.outlet]))
+  // Each recurring row applies to its date in the current Jakarta Monday–Sunday
+  // week, never to a visit from the preceding week.
+  const targets = result.data.items.map((item) => ({
+    id: item.id,
+    sf: item.salesForceId,
+    outlet: item.outletId,
+    start: clock.start + (item.weekday - clock.weekday) * 86400000,
+  }));
+  const completed = await c.env.DB.prepare(`
+    SELECT json_extract(target.value,'$.id') AS scheduleId,
+      (SELECT id FROM visits WHERE sales_force_id=json_extract(target.value,'$.sf')
+        AND outlet_id=json_extract(target.value,'$.outlet')
+        AND visited_at>=json_extract(target.value,'$.start')
+        AND visited_at<json_extract(target.value,'$.start')+86400000
+        ORDER BY visited_at DESC,id LIMIT 1) AS visitId
+    FROM json_each(?) target`)
+    .bind(JSON.stringify(targets))
+    .all<{ scheduleId: string; visitId: string | null }>();
+  const visits = new Map(
+    completed.results.map((r) => [r.scheduleId, r.visitId])
   );
   return c.json({
     ...result.data,
@@ -56,9 +62,13 @@ export async function webSchedules(c: Context<WebEnv>) {
     weekday: clock.weekday,
     items: result.data.items.map((item) => ({
       ...item,
-      completedToday:
-        item.weekday === clock.weekday &&
-        targets.has(JSON.stringify([item.salesForceId, item.outletId])),
+      applicableDate: new Date(
+        clock.start + (item.weekday - clock.weekday) * 86400000 + 7 * 3600000
+      )
+        .toISOString()
+        .slice(0, 10),
+      completedVisitId: visits.get(item.id) ?? null,
+      completedToday: item.weekday === clock.weekday && !!visits.get(item.id),
     })),
   });
 }

@@ -102,7 +102,7 @@ const number = (value: number | undefined) =>
 const money = (value: number | undefined) =>
   value === undefined ? "—" : formatRupiah(value);
 const bool = (value: boolean | undefined) =>
-  value === undefined ? "—" : value ? "Y" : "N";
+  value === undefined ? "—" : value ? "Ya" : "Tidak";
 /** Used for review and details in both channels; missing historical data is not zero. */
 export function visitReportSummary(
   p: Partial<VisitReport> & { reportingMonth?: number; reportingYear?: number }

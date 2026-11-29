@@ -42,7 +42,11 @@ export function label(value: string): string {
   const safe = value.replace(/[\p{Cc}\p{Cf}]/gu, " ");
   return [...safe].slice(0, 256).join("") + ([...safe].length > 256 ? "…" : "");
 }
-export async function replyBlocks(ctx: Context, blocks: string[]) {
+export async function replyBlocks(
+  ctx: Context,
+  blocks: string[],
+  options?: Parameters<Context["reply"]>[1]
+) {
   let text = "";
   for (const block of blocks) {
     if (block.length > 4096) throw new Error("Oversized message block");
@@ -52,7 +56,7 @@ export async function replyBlocks(ctx: Context, blocks: string[]) {
     }
     text += (text ? "\n\n" : "") + block;
   }
-  if (text) await ctx.reply(text);
+  if (text) await ctx.reply(text, options);
 }
 const errors = {
   invalid: "Parameter tidak valid. Ketik /help untuk format perintah.",

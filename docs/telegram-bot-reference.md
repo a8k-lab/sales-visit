@@ -53,8 +53,12 @@ Plain-text replies are split at logical boundaries below Telegram's 4096-unit li
 
 ## Visit submission
 
-`/salesvisit` starts/resumes a durable, 24-hour D1 draft for a real active SF.
-Answer with ordinary text, without field prefixes:
+`/buatlaporankunjungan` — **Membuat laporan kunjungan outlet** — starts/resumes
+the existing durable, 24-hour D1 draft for a real active SF. `/salesvisit` remains
+a compatible entry point to exactly the same wizard, not a second reporting flow.
+Each prompt displays progress through 18 steps (including the automatically
+retrieved Outlet name and review). Answer with ordinary text or the inline
+week/Ya/Tidak buttons, without field prefixes:
 
 1. Outlet **business ID**; the API resolves its existing internal FK and name.
 2. Periode: `1`, `2`, `3` or `4` (Minggu ke-1 through Minggu ke-4).
@@ -64,7 +68,8 @@ Answer with ordinary text, without field prefixes:
 6. VF Voice: Stok, Selling, Sellout.
 7. Outlet Aktif: CVM, Voice, Digital.
 8. Total Belanja.
-9. Review; `Y` saves, `N` cancels. `/konfirmasi` also saves/retries safely.
+9. Review the complete dated report; **Konfirmasi dan Simpan** saves and
+   **Batalkan** cancels. `Y`/`Ya`, `N`/`Tidak` and `/konfirmasi` remain supported.
 
 No separate Outlet-name, visit-time, notes or follow-up questions. Visit time is
 captured at Outlet selection; month/year derive from that instant in Asia/Jakarta.
@@ -80,8 +85,29 @@ Invalid answers repeat the current question without changing previous answers.
 `/batal` cancels an uncommitted draft. After an uncertain submission,
 `/konfirmasi` recovers the same identifier, including across Worker restarts.
 No success is sent before persistence. Starting a genuinely new report requires
-an explicit `/salesvisit` after the old report is submitted/cancelled/expired.
-Visit fields do not replace product-level Stock Reports.
+an explicit `/buatlaporankunjungan` or `/salesvisit` after the old report is
+submitted/cancelled/expired. Inline buttons carry the current draft key/revision;
+old buttons cannot answer/cancel a newer prompt or report. Retried confirmations
+recover only the same frozen submission. Successful receipts include the WIB visit
+date, Outlet business ID/name, reporting period and Total Belanja. Telegram reports
+use the same operation/validation/D1 records as Web and appear in its history and
+details. Product-level Stock Reports are not part of this wizard.
+
+### Telegram command menu synchronization
+
+`/start` and `/help` synchronize Telegram's **private-chat-scoped** command menu
+from the same live role/demo-aware entries used by `/help`. Only eligible real
+Sales Force accounts see `/buatlaporankunjungan`, `/salesvisit`, `/konfirmasi` and
+`/batal`. Demo and other roles do not receive Visit creation entries. The backend
+still independently authorizes every invocation, including typed commands and
+stale menus. Menu API failures do not block help or change report drafts.
+
+After deployment, send **`/help`** (or **`/start`**) in each intended private chat
+to refresh its menu; repeat after a role/demo-persona change. No BotFather
+`/setcommands`, global write-command menu, database migration, webhook rotation or
+separate operator synchronization script is needed. Nothing synchronizes remotely
+at build/deployment time. API must deploy before Bot because inline callbacks use
+additive draft key/revision contract fields. Existing text commands stay compatible.
 
 ## Management and schedules
 

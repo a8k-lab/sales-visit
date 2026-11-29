@@ -39,6 +39,8 @@ function readPayload(value: string): VisitDraftPayload {
 const view = (row: Row): VisitDraftView | null =>
   row.key
     ? {
+        draftKey: row.key,
+        revision: row.revision,
         step: row.step,
         payload: readPayload(row.payload),
         expiresAt: row.expiresAt,
@@ -131,6 +133,19 @@ export class VisitWizard {
     const userId = row.userId;
     const { action, messageId } = input;
     if (action === "peek") return success(row);
+    // A button from an older prompt/report cannot answer or cancel a newer one.
+    // Confirmation recovery may reuse its review revision only against the same
+    // frozen submission; createVisit still enforces its deterministic receipt.
+    if (
+      input.draftKey !== undefined &&
+      (input.draftKey !== row.key ||
+        (input.revision !== row.revision &&
+          !(
+            action === "confirm" &&
+            ["submitting", "submitted"].includes(row.step)
+          )))
+    )
+      return success(row, "stale");
     const now = Date.now();
     const expired = row.key && active.has(row.step) && row.expiresAt <= now;
 

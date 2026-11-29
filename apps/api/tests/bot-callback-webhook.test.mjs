@@ -190,15 +190,14 @@ test("authenticated text login reaches real D1; help follows demo role and old c
               });
             return Response.json({
               ok: true,
-              result:
-                method === "answerCallbackQuery"
-                  ? true
-                  : {
-                      message_id: 7,
-                      date: 1,
-                      chat: { id: payload.chat_id, type: "private" },
-                      text: payload.text,
-                    },
+              result: ["answerCallbackQuery", "setMyCommands"].includes(method)
+                ? true
+                : {
+                    message_id: 7,
+                    date: 1,
+                    chat: { id: payload.chat_id, type: "private" },
+                    text: payload.text,
+                  },
             });
           },
         },
@@ -302,8 +301,21 @@ test("authenticated text login reaches real D1; help follows demo role and old c
   assert.match(lastText(), /\/jadwal —/);
   assert.doesNotMatch(
     lastText(),
-    /\/jadwalsales|\/salesvisit|\/konfirmasi|\/batal/
+    /\/jadwalsales|\/salesvisit|\/buatlaporankunjungan|\/konfirmasi|\/batal/
   );
+  const demoMenu = deliveries
+    .filter((entry) => entry.method === "setMyCommands")
+    .at(-1);
+  assert.ok(demoMenu);
+  assert.ok(
+    !demoMenu.payload.commands.some(
+      (entry) => entry.command === "buatlaporankunjungan"
+    )
+  );
+  await command("/buatlaporankunjungan");
+  assert.match(lastText(), /Akses ditolak/);
+  await command("/start");
+  assert.doesNotMatch(lastText(), /Gunakan \/buatlaporankunjungan/);
   await command("/demo_status");
   assert.match(lastText(), /Sisa sesi: 60 menit/);
   for (const query of [

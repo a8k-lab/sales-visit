@@ -15,6 +15,9 @@ import {
   CardTitle,
   CardDescription,
 } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { formatBusinessDate } from "@/lib/formatters";
 
 import { EntrySelect } from "../components/entry-select";
 const days = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
@@ -27,11 +30,27 @@ export function SchedulesPage() {
       <header>
         <h1 className="text-2xl font-semibold">Jadwal kunjungan</h1>
         <p className="text-muted-foreground">
-          {page.today} WIB · Status selesai dihitung per Outlet terjadwal hari
-          ini.
+          {formatBusinessDate(page.today)} WIB · Status kunjungan sesuai tanggal
+          jadwal pada minggu berjalan (Senin–Minggu).
         </p>
       </header>
       <OperationalRefresh />
+      <Field>
+        <FieldLabel htmlFor="schedule-search">
+          Cari ID atau nama outlet
+        </FieldLabel>
+        <Input
+          id="schedule-search"
+          value={search.q}
+          onChange={(e) =>
+            void navigate({
+              search: { ...search, q: e.target.value, after: "" },
+              replace: true,
+              resetScroll: false,
+            })
+          }
+        />
+      </Field>
       <EntrySelect
         id="schedule-day"
         label="Tampilan jadwal"
@@ -42,7 +61,7 @@ export function SchedulesPage() {
           ...days.map((label, i) => ({ value: String(i + 1), label })),
         ]}
         onChange={(weekday) =>
-          void navigate({ search: { weekday, after: "" } })
+          void navigate({ search: { ...search, weekday, after: "" } })
         }
       />
       {!page.items.length && (
@@ -75,27 +94,34 @@ export function SchedulesPage() {
                         {r.outletName}
                       </Link>
                       <p className="text-muted-foreground text-sm">
-                        {r.outletBusinessId ?? "ID belum tersedia"}
+                        {r.outletBusinessId ?? "ID belum tersedia"} ·{" "}
+                        {formatBusinessDate(r.applicableDate)}
                       </p>
                     </div>
-                    <Badge variant={r.completedToday ? "secondary" : "outline"}>
-                      {r.weekday !== page.weekday
-                        ? "Rencana mingguan"
-                        : r.completedToday
-                          ? "Selesai"
-                          : "Belum Visit"}
+                    <Badge
+                      variant={r.completedVisitId ? "secondary" : "outline"}
+                    >
+                      {r.completedVisitId ? "Selesai" : "Belum Visit"}
                     </Badge>
                     <Button
                       nativeButton={false}
                       variant="outline"
                       render={
-                        <Link
-                          to="/visits/new"
-                          search={{ outlet: r.outletId }}
-                        />
+                        r.completedVisitId ? (
+                          <Link
+                            to="/visits/$visitId"
+                            params={{ visitId: r.completedVisitId }}
+                            search={{}}
+                          />
+                        ) : (
+                          <Link
+                            to="/visits/new"
+                            search={{ outlet: r.outletId }}
+                          />
+                        )
                       }
                     >
-                      Input kunjungan
+                      {r.completedVisitId ? "Lihat Detail" : "Buat Laporan"}
                     </Button>
                   </li>
                 ))}

@@ -4,7 +4,7 @@ import {
   MapPinIcon,
   UserIcon,
 } from "@phosphor-icons/react";
-import { visitReportSummary } from "@sales-visit/contracts";
+import { formatRupiah, visitQuestions } from "@sales-visit/contracts";
 import { Link, useLoaderData, useSearch } from "@tanstack/react-router";
 
 import { ChannelBadge } from "@/components/channel-badge";
@@ -41,6 +41,9 @@ export function VisitDetailPage() {
   const reports = visit.stockReports;
   return (
     <>
+      {filters.submitted && (
+        <p role="status">Laporan kunjungan berhasil disimpan.</p>
+      )}
       <div>
         <Button
           nativeButton={false}
@@ -164,17 +167,71 @@ export function VisitDetailPage() {
           </dl>
         </CardContent>
       </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Laporan kunjungan sales</CardTitle>
-          <CardDescription>
-            Nilai — berarti belum tersedia pada laporan lama.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <p className="whitespace-pre-wrap">{visitReportSummary(visit)}</p>
-        </CardContent>
-      </Card>
+      <section
+        className="grid gap-4 sm:grid-cols-2"
+        aria-label="Laporan kunjungan"
+      >
+        {[
+          "Periode",
+          "Saldo Digipos",
+          "Perdana SA",
+          "VF Data",
+          "VF Voice",
+          "Outlet Aktif",
+          "Total Belanja",
+        ].map((section) => (
+          <Card key={section}>
+            <CardHeader>
+              <CardTitle>{section}</CardTitle>
+              <CardDescription>
+                Nilai — berarti belum tersedia pada laporan lama.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <dl className="flex flex-col gap-3 text-sm">
+                {visitQuestions
+                  .filter(([, label]) => label.startsWith(section))
+                  .map(([field, label, kind]) => {
+                    const value = visit[field];
+                    return (
+                      <div
+                        key={field}
+                        className="flex flex-wrap justify-between gap-2"
+                      >
+                        <dt>{label}</dt>
+                        <dd className="font-medium">
+                          {value === undefined
+                            ? "—"
+                            : kind === "boolean"
+                              ? value
+                                ? "Ya"
+                                : "Tidak"
+                              : kind === "currency"
+                                ? formatRupiah(value as number)
+                                : kind === "week"
+                                  ? `Minggu ${value}`
+                                  : String(value)}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                {section === "Periode" && (
+                  <>
+                    <div>
+                      <dt>Bulan</dt>
+                      <dd>{visit.reportingMonth ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>Tahun</dt>
+                      <dd>{visit.reportingYear ?? "—"}</dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+            </CardContent>
+          </Card>
+        ))}
+      </section>
       <section aria-labelledby="stock-heading" className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">

@@ -4,6 +4,9 @@ This handoff supersedes the earlier minimal workspace and two-stage Web Visit fo
 The Telegram Visit wizard, append-only reports, audit rules and idempotency keys
 remain. No remote migration, refresh, deployment, commit or push is automatic.
 
+Latest follow-up: [centralized dashboard breadcrumbs and Telegram Visit entry](breadcrumbs-telegram-visit-update.md),
+including `/buatlaporankunjungan`, inline controls and role-scoped menu synchronization.
+
 ## Sales pages
 
 | Route                           | Function                                                                                                |
@@ -35,22 +38,25 @@ Outlet authorization policy is inferred. Demo catalog reads remain marked-data-o
 
 ## Dedicated Visit form
 
-Seven sections: Informasi Outlet (searchable ID/name selection and four business
-periods), Saldo Digipos, Perdana SA, VF Data, VF Voice, Outlet Aktif and Total Belanja.
+Seven sections: Informasi Kunjungan (searchable ID/name selection, four business
+periods, and explicit date/time in WIB), Saldo Digipos, Perdana SA, VF Data, VF Voice,
+Outlet Aktif and Total Belanja.
 The selection label combines the public business ID and name without duplicate
 identity cards. Opening from a schedule resolves/preselects the existing Outlet FK.
 
 All quantities accept explicit zero; booleans start unanswered; shared validation
 produces field errors. Rupiah input/parser behavior is unchanged. One primary
 submission button sends the normalized report; Telegram keeps its existing
-confirmation wizard. Optional product-level Stock Reports remain a distinct,
-clearly labelled section and commit atomically with the Visit.
+confirmation wizard. The Web Visit form has no product-level Stock Report section;
+use the independent `/stock-reports/new` page. The existing shared operation still
+supports atomic linked reports for backward compatibility.
 
 A duplicate-click lock and UUID/payload snapshot survive request retries while the
 page stays open. After an ambiguous network result, the payload is frozen and the
 same button retries the same logical report. Confirmed validation/reference errors
-allow correction without clearing values. Success links directly to the saved
-record. Newly submitted Web or Telegram data appears through the same D1-backed
+allow correction without clearing values. Confirmed persistence invalidates router
+loaders and redirects to the saved detail with a success notification and return-to-list
+action. Newly submitted Web or Telegram data appears through the same D1-backed
 history loaders, not localStorage or mock datasets.
 
 Standalone Stock Report POST now authenticates real SF Bearer sessions, rechecks
@@ -61,6 +67,24 @@ remain. Neither standalone nor linked reports can be saved by demo accounts.
 Demo Sales users can explore and validate both entry forms. Preview validation
 never calls a report POST. The API independently refuses direct manipulated demo
 POSTs. No read-only restriction was relaxed.
+
+## Completed Sales Force workflow
+
+See [implementation delivery and verification](sales-force-workflow-delivery.md)
+for the latest file list, test results and exact local/Development commands.
+
+The dashboard displays monthly visits separately from unique outlets and includes
+today's assigned schedules, recent reports and all four workflow quick actions.
+Schedules support ID/name search and cursor pagination. Every row includes
+`applicableDate` (its date in the current Jakarta Monday–Sunday week) and
+`completedVisitId` (latest own visit on that exact date, or null). `completedToday`
+is retained for existing clients. Completed rows open details; others preselect
+the stored outlet key in the report form. Prior-week visits never complete a row.
+
+History supports inclusive `dateFrom`/`dateTo` business-date filters in addition
+to the existing exact date, reporting week/month/year, search and pagination.
+Search includes outlet business IDs without numeric conversion. Details use
+separate reporting sections and preserve unavailable legacy values.
 
 ## Summary API and aggregation assumptions
 
@@ -114,7 +138,11 @@ Internal database IDs/FKs and Web administration operations are not removed.
 
 `/help` includes `/summary` for every active role, including read-only demo roles.
 The current [command reference](telegram-bot-reference.md) contains registered names
-only. There is no setMyCommands registration mechanism in this repository.
+only. `/start` and `/help` now synchronize a private-chat-scoped command menu using
+`setMyCommands`, derived from the same live role/demo-aware help entries. Send
+`/help` after deployment or a role/demo-persona change. `/buatlaporankunjungan`
+starts the same durable wizard as the retained `/salesvisit` command; see the
+[Bot reference](telegram-bot-reference.md#telegram-command-menu-synchronization).
 
 Illustrative output (fixture examples, never production defaults):
 

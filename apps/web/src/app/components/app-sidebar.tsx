@@ -39,50 +39,50 @@ import { logout, useAccount, roleLabel } from "@/features/auth/session";
 
 const navigation = [
   {
-    title: "Jadwal kunjungan",
-    to: "/schedules",
-    icon: ClipboardTextIcon,
-    group: "Ruang kerja",
-  },
-  {
-    title: "Input kunjungan",
-    to: "/visits/new",
-    icon: ClipboardTextIcon,
-    group: "Ruang kerja",
-  },
-  {
-    title: "Input laporan stok",
-    to: "/stock-reports/new",
-    icon: NotebookIcon,
-    group: "Ruang kerja",
-  },
-  {
-    title: "Ringkasan Sales",
+    title: "Dashboard",
     to: "/workspace",
     icon: ChartBarIcon,
     group: "Ruang kerja",
   },
   {
-    title: "Ringkasan",
+    title: "Jadwal Kunjungan",
+    to: "/schedules",
+    icon: ClipboardTextIcon,
+    group: "Ruang kerja",
+  },
+  {
+    title: "Buat Laporan Kunjungan",
+    to: "/visits/new",
+    icon: ClipboardTextIcon,
+    group: "Ruang kerja",
+  },
+  {
+    title: "Buat Laporan Stok",
+    to: "/stock-reports/new",
+    icon: NotebookIcon,
+    group: "Ruang kerja",
+  },
+  {
+    title: "Dashboard",
     to: "/overview",
     icon: ChartBarIcon,
     group: "Monitoring",
   },
   {
-    title: "Kunjungan",
+    title: "Daftar Kunjungan",
     to: "/visits",
     icon: ClipboardTextIcon,
     group: "Monitoring",
   },
   {
-    title: "Laporan stok",
+    title: "Daftar Laporan Stok",
     to: "/directory",
     kind: "stock-reports",
     icon: NotebookIcon,
     group: "Monitoring",
   },
   {
-    title: "Outlet",
+    title: "Daftar Outlet",
     to: "/outlets",
     icon: StorefrontIcon,
     group: "Data / Referensi",

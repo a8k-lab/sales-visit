@@ -12,6 +12,7 @@ import { Bot, type Context } from "grammy";
 import { actor } from "../actor.ts";
 import { label, replyBlocks } from "../planning/shared.ts";
 import { helpSections } from "./help.ts";
+import { commandMenu, syncCommandMenu } from "./menu.ts";
 
 const approvalUsage =
   "Format: /approve TELEGRAM_ID admin|supervisor\natau /approve TELEGRAM_ID sales SALES_FORCE_ID\nPastikan identitas Sales Force sudah diverifikasi sebelum menyetujui.";
@@ -78,6 +79,11 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
       await result(ctx, response);
       return;
     }
+    const demo = await api.demoStatus(actor(ctx));
+    await syncCommandMenu(ctx, response.data, demo);
+    const canCreateVisit = commandMenu(response.data, demo).some(
+      (entry) => entry.command === "buatlaporankunjungan"
+    );
     await ctx.reply(
       [
         "Halo! Selamat datang di Sales Visit Bot.",
@@ -87,9 +93,10 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
           : []),
         "Gunakan /me untuk melihat profil.",
         "Gunakan /help untuk melihat panduan.",
-        ...(response.data?.status === "active" &&
-        response.data.role === "sales_force"
-          ? ["Gunakan /salesvisit untuk membuat laporan kunjungan."]
+        ...(canCreateVisit
+          ? [
+              "Gunakan /buatlaporankunjungan untuk membuat laporan kunjungan. /salesvisit tetap dapat digunakan.",
+            ]
           : []),
         "",
         statusMessage(response.data),
@@ -106,6 +113,7 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     // me() resolves demo before real authentication; status supplies the live
     // feature gate and selected role without modifying the session.
     const demo = await api.demoStatus(actor(ctx));
+    await syncCommandMenu(ctx, response.data, demo);
     await replyBlocks(ctx, helpSections(response.data, demo));
   });
   bot.command("me", async (ctx) => {

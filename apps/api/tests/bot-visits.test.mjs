@@ -36,7 +36,9 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
   const dir = await mkdtemp(join(tmpdir(), "visit-report-"));
   let mf,
     failedDelivery = false;
-  const sent = [];
+  const sent = [],
+    deliveries = [],
+    menus = [];
   async function boot() {
     mf = new Miniflare(
       convertV4MiniflareOptions({
@@ -89,6 +91,13 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
                   },
                 });
               const body = await req.json();
+              if (req.url.endsWith("/setMyCommands")) {
+                menus.push(body);
+                return Response.json({ ok: true, result: true });
+              }
+              if (req.url.endsWith("/answerCallbackQuery"))
+                return Response.json({ ok: true, result: true });
+              deliveries.push(body);
               assert.ok(body.text.length <= 4096);
               sent.push(body.text);
               if (failedDelivery)
@@ -213,6 +222,22 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       })
     ).json();
   }
+  async function press(data, id = 3, packet) {
+    const n = ++seq;
+    const body = packet ?? {
+      update_id: n,
+      callback_query: {
+        id: String(n),
+        from: { id, is_bot: false, first_name: "Test" },
+        chat_instance: "test",
+        data,
+        message: { message_id: n, date: 1, chat: { id, type: "private" } },
+      },
+    };
+    sent.length = 0;
+    assert.equal((await deliver(body)).status, 200);
+    return { body, text: sent.join("\n") };
+  }
   const draft = () =>
     db
       .prepare("SELECT * FROM telegram_visit_drafts WHERE user_id='u3'")
@@ -240,7 +265,15 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
         assert.equal((await rpc(id, { action: "start" })).ok, false);
       await command(3, "ordinary text");
       assert.equal(await draft(), null);
-      assert.match(await command(3, "/salesvisit"), /Masukkan ID Outlet/);
+      assert.match(
+        await command(3, "/buatlaporankunjungan"),
+        /Langkah 1\/18 — Masukkan ID Outlet/
+      );
+      for (const denied of [1, 2, 4, 5, 99])
+        assert.match(
+          await command(denied, "/buatlaporankunjungan"),
+          /Akses ditolak/
+        );
       for (const id of ["missing", "opaque"])
         assert.match(await command(3, id), /tidak ditemukan/);
       assert.match(
@@ -549,6 +582,90 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
         ).digipos_balance,
         null
       );
+    }
+  );
+  await t.test(
+    "new alias, inline choices, stale buttons, cancellation and duplicate confirmation share Web records",
+    async () => {
+      const before = await count();
+      const button = (label) => {
+        const data = deliveries
+          .at(-1)
+          ?.reply_markup?.inline_keyboard.flat()
+          .find((entry) => entry.text === label)?.callback_data;
+        assert.ok(data, label);
+        assert.ok(new TextEncoder().encode(data).length <= 64);
+        return data;
+      };
+      await command(3, "/buatlaporankunjungan");
+      const sharedKey = (await draft()).submission_key;
+      await command(3, "/salesvisit");
+      assert.equal((await draft()).submission_key, sharedKey);
+      await command(3, "000aBc");
+      const week = button("Minggu 2");
+      assert.match((await press(week, 1)).text, /Akses ditolak/);
+      await press(week);
+      const afterWeek = await draft();
+      assert.equal(JSON.parse(afterWeek.payload).reportingWeek, 2);
+      assert.match((await press(week)).text, /tombol lama/);
+      assert.equal((await draft()).revision, afterWeek.revision);
+      assert.equal(
+        JSON.parse((await draft()).payload).digiposBalance,
+        undefined
+      );
+      await command(3, "-1");
+      assert.equal((await draft()).revision, afterWeek.revision);
+      await command(3, "Rp 0");
+      for (const [field] of visitQuestions.slice(2, 11))
+        await command(3, String(visitReport[field]));
+      await press(button("Tidak"));
+      await press(button("Ya"));
+      await press(button("Tidak"));
+      await command(3, "Rp 1.234.000");
+      assert.equal((await draft()).step, "review");
+      assert.match(deliveries.at(-1).text, /Langkah 18\/18/);
+      const confirm = button("Konfirmasi dan Simpan");
+      const cancel = button("Batalkan");
+      const confirmed = await press(confirm);
+      assert.match(confirmed.text, /Tanggal:.*WIB/);
+      assert.match(confirmed.text, /ID Outlet: 000aBc/);
+      assert.match(confirmed.text, /Nama Outlet: ASDA CELL/);
+      assert.match(confirmed.text, /Periode: Minggu 2/);
+      assert.match(confirmed.text, /Total Belanja: Rp 1.234.000/);
+      await press(confirm, 3, confirmed.body);
+      assert.equal(await count(), before + 1);
+      const saved = await draft();
+      const token = "a".repeat(64);
+      const response = await createApp().request(
+        `/visits/${saved.visit_id}?include=references`,
+        { headers: { Authorization: `Bearer ${token}` } },
+        { DB: db }
+      );
+      assert.equal(response.status, 200);
+      const web = await response.json();
+      assert.equal(web.submissionChannel, "telegram");
+      assert.equal(web.reportingWeek, 2);
+      assert.equal(web.totalPurchase, 1234000);
+      assert.equal(web.outlet.businessId, "000aBc");
+      assert.equal(web.stockReports.length, 0);
+      await command(3, "/buatlaporankunjungan");
+      const newKey = (await draft()).submission_key;
+      await press(cancel);
+      assert.equal((await draft()).step, "outlet");
+      assert.equal((await draft()).submission_key, newKey);
+      await command(3, "/batal");
+      assert.equal((await draft()).step, "cancelled");
+      await command(3, "/salesvisit");
+      assert.equal((await draft()).step, "outlet");
+      await press(button("Batalkan"));
+      assert.equal((await draft()).step, "cancelled");
+      await command(3, "/help");
+      assert.ok(
+        menus
+          .at(-1)
+          .commands.some((entry) => entry.command === "buatlaporankunjungan")
+      );
+      assert.deepEqual(menus.at(-1).scope, { type: "chat", chat_id: 3 });
     }
   );
 });

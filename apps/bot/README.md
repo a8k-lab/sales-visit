@@ -166,6 +166,19 @@ Verify the intended active Admin, Telegram binding, null SF link, one active Adm
 and no foreign-key errors, as required by the procedure. Later accounts use
 `/register` and Admin approval; there is no development permission bypass.
 
+## Visit entry and Telegram command menu
+
+Sales Force users can send `/buatlaporankunjungan` (description: **Membuat laporan
+kunjungan outlet**) to start/resume the existing durable Visit wizard. `/salesvisit`
+is retained as an alias. Week and Ya/Tidak choices and final confirmation have
+inline buttons; `/batal`, text answers and `/konfirmasi` remain compatible.
+
+After deployment, send `/help` or `/start` in the private chat to synchronize its
+role-aware Telegram command menu. Repeat after changing role or demo persona.
+Demo menus omit write commands, and the API always refuses demo submissions.
+No BotFather/global command update or webhook rotation is required. See the
+[command reference](../../docs/telegram-bot-reference.md#telegram-command-menu-synchronization).
+
 ## Common commands and documentation
 
 ```sh

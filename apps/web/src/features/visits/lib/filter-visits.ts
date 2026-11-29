@@ -5,6 +5,8 @@ export type VisitFilters = {
   outlet: string;
   stock: string;
   date: string;
+  dateFrom: string;
+  dateTo: string;
   offset: string;
   reportingWeek: string;
   reportingMonth: string;
@@ -34,6 +36,10 @@ export function validateVisitSearch(
       : "",
     stock: ["with", "without"].includes(text("stock")) ? text("stock") : "",
     date: /^\d{4}-\d{2}-\d{2}$/.test(text("date")) ? text("date") : "",
+    dateFrom: /^\d{4}-\d{2}-\d{2}$/.test(text("dateFrom"))
+      ? text("dateFrom")
+      : "",
+    dateTo: /^\d{4}-\d{2}-\d{2}$/.test(text("dateTo")) ? text("dateTo") : "",
     offset:
       /^\d{1,6}$/.test(text("offset")) && Number(text("offset")) <= 100000
         ? text("offset")

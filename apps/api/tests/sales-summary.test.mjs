@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { summaryText } from "@sales-visit/contracts";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
+import { visitReport } from "../../../packages/contracts/tests/visit-fixture.mjs";
 import {
   fixtureState,
   snapshotQueries,
@@ -13,6 +14,16 @@ import {
 import { createApp } from "../src/index.ts";
 import { businessClock } from "../src/summary.ts";
 import { hashToken } from "../src/web-auth.ts";
+test("business clock crosses Jakarta day, week and month boundaries independently of host timezone", () => {
+  const before = businessClock(Date.parse("2026-11-30T16:59:59Z"));
+  const after = businessClock(Date.parse("2026-11-30T17:00:00Z"));
+  assert.equal(before.today, "2026-11-30");
+  assert.equal(after.today, "2026-12-01");
+  assert.equal(after.month, 12);
+  assert.equal(after.start, Date.parse("2026-11-30T17:00:00Z"));
+  assert.equal(businessClock(Date.parse("2026-11-29T17:00:00Z")).weekday, 1);
+});
+
 async function setup(t) {
   const mf = new Miniflare(
     convertV4MiniflareOptions({
@@ -122,6 +133,8 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
   assert.equal(sales.today.completed, 1);
   assert.equal(sales.today.remaining, 1);
   assert.equal(sales.today.percentage, 50);
+  assert.equal(sales.month.visits, 3);
+  assert.equal(sales.month.outlets, 1);
   assert.equal(sales.month.totalPurchase, 3000);
   assert.equal(sales.month.missingPurchaseReports, 1);
   assert.equal(sales.activity.cvm, 0);
@@ -168,6 +181,135 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
     false
   );
   assert.equal((await request("/schedules?salesForceId=sf2")).status, 403);
+  assert.equal(
+    schedules.items.find((r) => r.outletId === "a").completedVisitId,
+    "v2"
+  );
+  assert.equal(
+    schedules.items.find((r) => r.outletId === "a").applicableDate,
+    clock.today
+  );
+  assert.deepEqual(
+    (await (await request("/schedules?q=000B")).json()).items.map(
+      (r) => r.outletId
+    ),
+    ["b"]
+  );
+  // A recurring target never inherits completion from last week.
+  await db
+    .prepare(
+      "INSERT INTO visits(id,outlet_id,sales_force_id,visited_at,submission_channel) VALUES ('last-week','b','sf1',?,'telegram')"
+    )
+    .bind(clock.start - 7 * 86400000)
+    .run();
+  assert.equal(
+    (await (await request("/schedules")).json()).items.find(
+      (r) => r.outletId === "b"
+    ).completedVisitId,
+    null
+  );
+  const otherWeekday = clock.weekday === 1 ? 2 : 1;
+  const applicableStart =
+    clock.start + (otherWeekday - clock.weekday) * 86400000;
+  await db
+    .prepare(
+      "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('other-day','sf1','a',?)"
+    )
+    .bind(otherWeekday)
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO visits(id,outlet_id,sales_force_id,visited_at,submission_channel) VALUES ('other-day-visit','a','sf1',?,'web')"
+    )
+    .bind(applicableStart)
+    .run();
+  const otherSchedule = (
+    await (await request(`/schedules?weekday=${otherWeekday}`)).json()
+  ).items.find((r) => r.id === "other-day");
+  assert.equal(otherSchedule.completedVisitId, "other-day-visit");
+  assert.equal(otherSchedule.completedToday, false);
+  assert.equal(
+    otherSchedule.applicableDate,
+    new Date(applicableStart + 7 * 3600000).toISOString().slice(0, 10)
+  );
+  const history = await (
+    await request(
+      `/visits?view=page&q=000A&dateFrom=${clock.today}&dateTo=${clock.today}&limit=1`
+    )
+  ).json();
+  assert.equal(history.total, 2);
+  assert.equal(history.items[0].id, "v2");
+  assert.equal(history.items[0].outlet.businessId, "000A");
+  const next = await (
+    await request(
+      `/visits?view=page&q=000A&dateFrom=${clock.today}&dateTo=${clock.today}&limit=1&offset=1`
+    )
+  ).json();
+  assert.equal(next.items[0].id, "v1");
+  assert.equal((await request("/visits?dateFrom=2026-02-30")).status, 400);
+  assert.equal(
+    (await request("/visits?dateFrom=2026-12-02&dateTo=2026-12-01")).status,
+    400
+  );
+  assert.equal((await request("/visits/other")).status, 404);
+  assert.equal((await request("/visits/v1", "s2")).status, 404);
+  const legacyDetail = await (
+    await request("/visits/legacy?include=references")
+  ).json();
+  assert.equal(legacyDetail.totalPurchase, undefined);
+  assert.equal((await request("/visits?reportingWeek=5")).status, 400);
+  const payload = {
+    ...visitReport,
+    outletId: "b",
+    visitedAt: new Date(clock.start + 10000).toISOString(),
+    digiposBalance: 0,
+    totalPurchase: 0,
+  };
+  const visitKey = crypto.randomUUID();
+  const submitVisit = (body = payload, who = "s1", key = visitKey) =>
+    request("/visits", who, {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: JSON.stringify(body),
+    });
+  for (const invalid of [-1, 0.1, "0", Number.MAX_SAFE_INTEGER + 1])
+    assert.equal(
+      (
+        await submitVisit(
+          { ...payload, totalPurchase: invalid },
+          "s1",
+          crypto.randomUUID()
+        )
+      ).status,
+      400
+    );
+  assert.equal(
+    (await submitVisit({ ...payload, salesForceId: "sf2" })).status,
+    400
+  );
+  assert.equal((await submitVisit(payload, "demo-user")).status, 403);
+  assert.equal((await submitVisit(payload, "admin")).status, 403);
+  assert.equal((await submitVisit(payload, "super")).status, 403);
+  const persisted = await submitVisit();
+  assert.equal(persisted.status, 201);
+  const created = await persisted.json();
+  assert.equal(created.salesForceId, "sf1");
+  assert.equal(created.digiposBalance, 0);
+  assert.equal((await submitVisit()).status, 200);
+  assert.equal(
+    (await submitVisit({ ...payload, totalPurchase: 1 })).status,
+    409
+  );
+  assert.equal((await request(`/visits/${created.id}`, "s2")).status, 404);
+  const confirmed = await (
+    await request(`/visits/${created.id}?include=references`)
+  ).json();
+  assert.equal(confirmed.totalPurchase, 0);
+  assert.equal(confirmed.stockReports.length, 0);
+  assert.equal(
+    (await (await request("/dashboard/summary")).json()).today.completed,
+    2
+  );
   const ownOutlets = await (
     await request("/outlets?view=page&assigned=own", "s2")
   ).json();
@@ -285,4 +427,52 @@ test("refresh runs against isolated real D1 and populates an operational Sales d
   assert.ok(s.month.visits > 0);
   assert.ok(s.recentStock.length > 0);
   assert.ok(summaryText(s).length < 4096);
+  const app = createApp();
+  const request = (path, init = {}) =>
+    app.request(
+      path,
+      {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          ...init.headers,
+        },
+      },
+      { DB: db }
+    );
+  const schedules = await (await request("/schedules")).json();
+  assert.ok(schedules.items.length > 0);
+  assert.ok(
+    schedules.items.every((row) => row.salesForceId === s.salesForceId)
+  );
+  const history = await (await request("/visits?view=page&limit=2")).json();
+  assert.ok(history.items.length > 0);
+  for (const row of history.items) {
+    assert.equal(row.salesForceId, s.salesForceId);
+    const detailResponse = await request(
+      `/visits/${row.id}?include=references`
+    );
+    assert.equal(detailResponse.status, 200);
+    assert.equal((await detailResponse.json()).salesForceId, s.salesForceId);
+  }
+  assert.equal((await request("/visits/entry-permission")).status, 200);
+  assert.equal(
+    (await (await request("/visits/entry-permission")).json()).allowed,
+    false
+  );
+  assert.equal(
+    (
+      await request("/visits", {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({
+          ...visitReport,
+          outletId: schedules.items[0].outletId,
+          visitedAt: new Date().toISOString(),
+        }),
+      })
+    ).status,
+    403
+  );
 });

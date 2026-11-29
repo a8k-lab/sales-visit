@@ -15,6 +15,7 @@ import {
   finishLogin,
   restoreSession,
   safeReturn,
+  currentAccount,
 } from "../session";
 import { DemoLogin } from "./demo-login";
 
@@ -82,7 +83,9 @@ interface Ready {
   expiresAt: number;
 }
 const destination = () =>
-  safeReturn(new URLSearchParams(location.search).get("redirect"));
+  currentAccount()?.role === "sales_force"
+    ? "/workspace"
+    : safeReturn(new URLSearchParams(location.search).get("redirect"));
 export function LoginForm() {
   const [preparing, setPreparing] = useState(false);
   const [verifying, setVerifying] = useState(false);

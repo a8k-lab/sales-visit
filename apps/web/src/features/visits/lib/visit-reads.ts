@@ -22,6 +22,8 @@ export async function loadVisits(filters: VisitFilters) {
     outletId: filters.outlet,
     stock: filters.stock,
     date: filters.date,
+    dateFrom: filters.dateFrom,
+    dateTo: filters.dateTo,
     reportingWeek: filters.reportingWeek,
     reportingMonth: filters.reportingMonth,
     reportingYear: filters.reportingYear,

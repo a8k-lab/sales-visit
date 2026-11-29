@@ -5,6 +5,10 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import { helpSections } from "../../bot/src/registration/help.ts";
+import {
+  commandMenu,
+  syncCommandMenu,
+} from "../../bot/src/registration/menu.ts";
 const bundle = await build({
   entryPoints: [
     fileURLToPath(new URL("../../bot/src/commands.ts", import.meta.url)),
@@ -24,6 +28,7 @@ installCommands(
   {
     use() {},
     on() {},
+    callbackQuery() {},
     command(name) {
       handlers.add(name);
     },
@@ -61,7 +66,7 @@ const writes = [
   "assignsupervisor",
   "unassignsupervisor",
 ];
-const visit = ["salesvisit", "konfirmasi", "batal"];
+const visit = ["buatlaporankunjungan", "salesvisit", "konfirmasi", "batal"];
 const demoCommands = ["demo", "demo_login", "demo_status", "demo_logout"];
 const account = (role, status = "active") => ({
   id: "u",
@@ -84,6 +89,21 @@ function check(profile, demo, expected) {
   );
   assert.deepEqual(commands.toSorted(), expected.toSorted());
   for (const name of commands) assert.ok(handlers.has(name), name);
+  const menu = commandMenu(profile, demo ?? { ok: false, code: "disabled" });
+  assert.deepEqual(
+    menu.map((entry) => entry.command).toSorted(),
+    expected.toSorted()
+  );
+  assert.ok(
+    menu.every(
+      (entry) =>
+        /^[a-z0-9_]{1,32}$/.test(entry.command) &&
+        entry.description.length <= 256
+    )
+  );
+  const create = menu.find((entry) => entry.command === "buatlaporankunjungan");
+  if (create)
+    assert.equal(create.description, "Membuat laporan kunjungan outlet");
   assert.doesNotMatch(
     text,
     /^\/outletinternal —|Notasi|default:|Alternatif:|Format:|Contoh:|APP_ENV|DEMO_AUTH_ENABLED|hari=|after=|TELEGRAM_ID|KURSOR/
@@ -154,4 +174,44 @@ test("Demo role overrides real Admin and hides every write", () => {
     ...general,
     ...demoCommands,
   ]);
+});
+test("command menu synchronization is private-chat scoped, role-aware and nonfatal", async () => {
+  const calls = [];
+  const ctx = {
+    chat: { id: 900, type: "private" },
+    from: { id: 900 },
+    api: { setMyCommands: async (...args) => calls.push(args) },
+  };
+  await syncCommandMenu(ctx, account("sales_force"), {
+    ok: false,
+    code: "disabled",
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][1], { scope: { type: "chat", chat_id: 900 } });
+  assert.ok(
+    calls[0][0].some((entry) => entry.command === "buatlaporankunjungan")
+  );
+  assert.ok(calls[0][0].some((entry) => entry.command === "salesvisit"));
+  await syncCommandMenu(
+    { ...ctx, chat: { id: 900, type: "group" } },
+    account("sales_force"),
+    { ok: false, code: "disabled" }
+  );
+  await syncCommandMenu({ ...ctx, from: { id: 901 } }, account("sales_force"), {
+    ok: false,
+    code: "disabled",
+  });
+  assert.equal(calls.length, 1);
+  await syncCommandMenu(
+    {
+      ...ctx,
+      api: {
+        setMyCommands: async () => {
+          throw new Error("network");
+        },
+      },
+    },
+    account("sales_force"),
+    { ok: false, code: "disabled" }
+  );
 });

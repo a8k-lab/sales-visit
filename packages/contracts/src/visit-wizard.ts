@@ -4,12 +4,21 @@ import type { BotActor } from "./identity.ts";
 import { planningIdSchema } from "./planning.ts";
 import { createVisitSchema } from "./write.ts";
 
-export const visitWizardInputSchema = z.strictObject({
-  messageId: z.number().int().positive().safe(),
-  action: z.enum(["start", "cancel", "confirm", "answer", "peek"]),
-  field: z.enum(["outlet", "time", "notes", "followUp"]).optional(),
-  value: z.string().max(2000).optional(),
-});
+export const visitWizardInputSchema = z
+  .strictObject({
+    messageId: z.number().int().positive().safe(),
+    action: z.enum(["start", "cancel", "confirm", "answer", "peek"]),
+    field: z.enum(["outlet", "time", "notes", "followUp"]).optional(),
+    value: z.string().max(2000).optional(),
+    // Optional for backwards-compatible text entry; inline buttons must pin both.
+    draftKey: z.uuid().optional(),
+    revision: z.number().int().nonnegative().safe().optional(),
+  })
+  .refine(
+    (input) =>
+      (input.draftKey === undefined) === (input.revision === undefined),
+    "Draft key and revision must be supplied together"
+  );
 export type VisitWizardInput = z.infer<typeof visitWizardInputSchema>;
 export const visitDraftPayloadSchema = createVisitSchema
   .omit({ stockReport: true })
@@ -33,6 +42,8 @@ export type VisitDraftStep =
   | "cancelled"
   | "expired";
 export interface VisitDraftView {
+  draftKey: string;
+  revision: number;
   step: VisitDraftStep;
   payload: VisitDraftPayload;
   expiresAt: number;

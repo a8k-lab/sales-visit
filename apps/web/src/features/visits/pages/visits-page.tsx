@@ -45,6 +45,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useAccount } from "@/features/auth/session";
 import { FilterSelect } from "@/features/visits/components/filter-select";
 import type { VisitFilters } from "@/features/visits/lib/filter-visits";
 
@@ -61,6 +62,7 @@ function visitContext(visit: VisitListItem) {
 import { formatTime } from "@/lib/formatters";
 
 export function VisitsPage() {
+  const own = useAccount()?.role === "sales_force";
   const filters = useSearch({ from: "/dashboard/visits" });
   const navigate = useNavigate({ from: "/visits" });
   const data = useLoaderData({ from: "/dashboard/visits" });
@@ -92,8 +94,16 @@ export function VisitsPage() {
           Web dan Telegram Bot.
         </p>
       </div>
-      <div>
+      <div className="flex flex-wrap gap-2">
         <OperationalRefresh />
+        {own && (
+          <Button
+            nativeButton={false}
+            render={<Link to="/visits/new" search={{}} />}
+          >
+            Buat Laporan Kunjungan
+          </Button>
+        )}
       </div>
       <Card>
         <CardHeader>
@@ -114,7 +124,7 @@ export function VisitsPage() {
               <InputGroup>
                 <InputGroupInput
                   id="visit-search"
-                  placeholder="Cari Outlet, Sales Force, ID kunjungan, atau catatan…"
+                  placeholder="Cari ID / nama outlet, ID kunjungan, atau catatan…"
                   value={filters.q}
                   onChange={(event) => update("q", event.target.value)}
                 />
@@ -133,29 +143,31 @@ export function VisitsPage() {
                   },
                   { key: "outlet", title: "ID Outlet", page: data.outlets },
                 ] as const
-              ).map(({ key, title, page }) => (
-                <Field key={key}>
-                  <FieldLabel htmlFor={key}>{title}</FieldLabel>
-                  <Input
-                    id={key}
-                    list={`${key}-options`}
-                    value={filters[key]}
-                    onChange={(event) => update(key, event.target.value)}
-                    placeholder="Semua"
-                  />
-                  <datalist id={`${key}-options`}>
-                    {page.items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </datalist>
-                  <p className="text-muted-foreground text-xs">
-                    Saran {page.items.length} dari {page.total}. ID lain dapat
-                    diketik dari direktori.
-                  </p>
-                </Field>
-              ))}
+              )
+                .filter(({ key }) => !own || key !== "member")
+                .map(({ key, title, page }) => (
+                  <Field key={key}>
+                    <FieldLabel htmlFor={key}>{title}</FieldLabel>
+                    <Input
+                      id={key}
+                      list={`${key}-options`}
+                      value={filters[key]}
+                      onChange={(event) => update(key, event.target.value)}
+                      placeholder="Semua"
+                    />
+                    <datalist id={`${key}-options`}>
+                      {page.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </datalist>
+                    <p className="text-muted-foreground text-xs">
+                      Saran {page.items.length} dari {page.total}. ID lain dapat
+                      diketik dari direktori.
+                    </p>
+                  </Field>
+                ))}
               <FilterSelect
                 id="channel"
                 label="Kanal pelaporan"
@@ -214,6 +226,24 @@ export function VisitsPage() {
                   placeholder="Semua"
                 />
               </Field>
+              {(
+                [
+                  ["dateFrom", "Dari tanggal (WIB)"],
+                  ["dateTo", "Sampai tanggal (WIB)"],
+                ] as const
+              ).map(([key, label]) => (
+                <Field key={key}>
+                  <FieldLabel htmlFor={key}>{label}</FieldLabel>
+                  <Input
+                    id={key}
+                    type="date"
+                    value={filters[key]}
+                    min={key === "dateTo" ? filters.dateFrom : undefined}
+                    max={key === "dateFrom" ? filters.dateTo : undefined}
+                    onChange={(e) => update(key, e.target.value)}
+                  />
+                </Field>
+              ))}
               <Field className="sm:col-span-2 xl:col-span-1">
                 <FieldLabel htmlFor="date">Tanggal kunjungan (WIB)</FieldLabel>
                 <Input
@@ -242,7 +272,11 @@ export function VisitsPage() {
                 <EmptyMedia variant="icon">
                   <MagnifyingGlassIcon />
                 </EmptyMedia>
-                <EmptyTitle>Tidak ada kunjungan yang sesuai</EmptyTitle>
+                <EmptyTitle>
+                  {filtered
+                    ? "Tidak ada kunjungan yang sesuai"
+                    : "Belum ada laporan kunjungan"}
+                </EmptyTitle>
                 <EmptyDescription>
                   Coba kata kunci lain atau hapus filter untuk melihat semua
                   kunjungan.
@@ -323,7 +357,6 @@ export function VisitsPage() {
                             <Button
                               nativeButton={false}
                               variant="ghost"
-                              size="icon"
                               render={
                                 <Link
                                   to="/visits/$visitId"
@@ -333,7 +366,8 @@ export function VisitsPage() {
                                 />
                               }
                             >
-                              <ArrowRightIcon />
+                              Lihat Detail{" "}
+                              <ArrowRightIcon data-icon="inline-end" />
                             </Button>
                           </TableCell>
                         </TableRow>

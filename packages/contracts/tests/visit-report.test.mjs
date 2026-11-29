@@ -11,6 +11,7 @@ import {
   reportingCalendar,
   visitReportSummary,
   visitQuestions,
+  visitWizardInputSchema,
 } from "../src/index.ts";
 import { visitReport } from "./visit-fixture.mjs";
 
@@ -93,6 +94,26 @@ test("quantities, booleans and explicit required business periods", () => {
     reportingYear: 2026,
   });
 });
+test("inline wizard inputs require a valid paired draft key/revision without breaking text commands", () => {
+  const base = { action: "answer", messageId: 10, value: "0" };
+  assert.ok(visitWizardInputSchema.safeParse(base).success);
+  const draftKey = crypto.randomUUID();
+  assert.ok(
+    visitWizardInputSchema.safeParse({ ...base, draftKey, revision: 0 }).success
+  );
+  for (const extra of [
+    { draftKey },
+    { revision: 0 },
+    { draftKey: "bad", revision: 0 },
+    { draftKey, revision: -1 },
+    { draftKey, revision: 0.5 },
+  ])
+    assert.equal(
+      visitWizardInputSchema.safeParse({ ...base, ...extra }).success,
+      false
+    );
+});
+
 test("historical fields stay unavailable rather than zero", () => {
   const legacy = visitSchema.parse({
     id: "v",
@@ -104,5 +125,5 @@ test("historical fields stay unavailable rather than zero", () => {
   assert.equal(legacy.digiposBalance, undefined);
   assert.match(visitReportSummary(legacy), /Saldo Digipos: —/);
   assert.match(visitReportSummary(visitReport), /Stok: 0/);
-  assert.match(visitReportSummary(visitReport), /CVM: N/);
+  assert.match(visitReportSummary(visitReport), /CVM: Tidak/);
 });

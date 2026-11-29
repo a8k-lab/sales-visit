@@ -161,7 +161,13 @@ const indexRoute = createRoute({
 const workspaceRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/workspace",
-  loader: () => api<OperationalSummary>("/dashboard/summary"),
+  loader: async () => {
+    const summary = await api<OperationalSummary>("/dashboard/summary");
+    const schedules = await api<WebSchedulePage>(
+      `/schedules?weekday=${new Date(`${summary.period.today}T12:00:00+07:00`).getUTCDay() || 7}`
+    );
+    return { summary, schedules };
+  },
   pendingComponent: OperationalPending,
   errorComponent: OperationalError,
   component: WorkspacePage,
@@ -170,7 +176,7 @@ const schedulesRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/schedules",
   validateSearch: (
-    search: SearchSchemaInput & { weekday?: string; after?: string }
+    search: SearchSchemaInput & { weekday?: string; after?: string; q?: string }
   ) => ({
     weekday:
       typeof search.weekday === "string" &&
@@ -178,6 +184,7 @@ const schedulesRoute = createRoute({
         ? search.weekday
         : "today",
     after: typeof search.after === "string" ? search.after : "",
+    q: typeof search.q === "string" ? search.q.slice(0, 200) : "",
   }),
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => {
@@ -188,6 +195,7 @@ const schedulesRoute = createRoute({
     const q = new URLSearchParams({
       ...(weekday === "all" ? {} : { weekday }),
       ...(deps.after ? { after: deps.after } : {}),
+      ...(deps.q.trim() ? { q: deps.q.trim() } : {}),
     });
     return api<WebSchedulePage>(`/schedules?${q}`);
   },
@@ -239,13 +247,22 @@ const visitsRoute = createRoute({
 const newVisitRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/visits/new",
+  beforeLoad: () => {
+    if (currentAccount()?.role !== "sales_force")
+      throw redirect({ to: "/overview", replace: true });
+  },
   validateSearch: visitSearch,
   component: NewVisitPage,
 });
 const detailRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/visits/$visitId",
-  validateSearch: visitSearch,
+  validateSearch: (
+    search: SearchSchemaInput & Partial<VisitFilters> & { submitted?: boolean }
+  ) => ({
+    ...validateVisitSearch(search),
+    submitted: search.submitted === true,
+  }),
   loader: ({ params }) => orNotFound(loadVisit(params.visitId)),
   pendingComponent: OperationalPending,
   errorComponent: OperationalError,

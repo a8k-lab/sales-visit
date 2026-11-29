@@ -133,6 +133,8 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
                   username: "test_bot",
                 },
               });
+            if (req.url.endsWith("/setMyCommands"))
+              return Response.json({ ok: true, result: true });
             assert.ok(req.url.endsWith("/sendMessage"));
             const body = await req.json();
             assert.equal(body.parse_mode, undefined);

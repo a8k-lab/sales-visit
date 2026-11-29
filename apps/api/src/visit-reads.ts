@@ -19,13 +19,15 @@ export function validReadQuery(c: Context<WebEnv>) {
           "channel",
           "stock",
           "date",
+          "dateFrom",
+          "dateTo",
           "q",
           "reportingWeek",
           "reportingMonth",
           "reportingYear",
         ]
       : path === "/schedules"
-        ? ["weekday", "salesForceId", "after"]
+        ? ["weekday", "salesForceId", "after", "q"]
         : path === "/stock-reports"
           ? [...paging, "salesForceId", "reporterSalesForceId", "outletId"]
           : ["/sales-force", "/outlets", "/products"].includes(path)
@@ -76,15 +78,18 @@ export function validReadQuery(c: Context<WebEnv>) {
     return false;
   if (query.stock !== undefined && !["with", "without"].includes(query.stock))
     return false;
-  if (query.date !== undefined) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(query.date)) return false;
-    const timestamp = Date.parse(`${query.date}T00:00:00Z`);
+  for (const date of [query.date, query.dateFrom, query.dateTo]) {
+    if (date === undefined) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const timestamp = Date.parse(`${date}T00:00:00Z`);
     if (
       !Number.isFinite(timestamp) ||
-      new Date(timestamp).toISOString().slice(0, 10) !== query.date
+      new Date(timestamp).toISOString().slice(0, 10) !== date
     )
       return false;
   }
+  if (query.dateFrom && query.dateTo && query.dateFrom > query.dateTo)
+    return false;
   return true;
 }
 
@@ -117,10 +122,18 @@ export async function listVisits(c: Context<WebEnv>) {
       sql`${visits.visitedAt} >= ${start} and ${visits.visitedAt} < ${start + 86400000}`
     );
   }
+  if (q.dateFrom)
+    conditions.push(
+      sql`${visits.visitedAt} >= ${Date.parse(`${q.dateFrom}T00:00:00+07:00`)}`
+    );
+  if (q.dateTo)
+    conditions.push(
+      sql`${visits.visitedAt} < ${Date.parse(`${q.dateTo}T00:00:00+07:00`) + 86400000}`
+    );
   // instr treats %, _ and backslashes as literal text, not LIKE patterns.
   if (q.q)
     conditions.push(
-      sql`instr(lower(${visits.id} || ' ' || coalesce(${visits.notes}, '') || ' ' || coalesce((select name from outlets where id = ${visits.outletId}), '') || ' ' || coalesce((select name from sales_force where id = ${visits.salesForceId}), '')), lower(${q.q.trim()})) > 0`
+      sql`instr(lower(${visits.id} || ' ' || coalesce(${visits.notes}, '') || ' ' || coalesce((select business_id from outlets where id = ${visits.outletId}), '') || ' ' || coalesce((select name from outlets where id = ${visits.outletId}), '') || ' ' || coalesce((select name from sales_force where id = ${visits.salesForceId}), '')), lower(${q.q.trim()})) > 0`
     );
   const where = sql.join(conditions, sql` and `);
   const rowsQuery = db.query.visits.findMany({

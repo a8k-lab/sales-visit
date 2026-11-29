@@ -2,12 +2,11 @@ import {
   createVisitSchema,
   parseVisitAnswer,
   visitQuestions,
-  parseQuantity,
   type CreateVisit,
   type Visit,
   type OutletReadDetail,
 } from "@sales-visit/contracts";
-import { useSearch, Link } from "@tanstack/react-router";
+import { useSearch, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -21,11 +20,9 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api, useAccount, ApiError } from "@/features/auth/session";
-import { StockReportFields } from "@/features/stock-reports/components/stock-report-fields";
 
 import { EntrySelect } from "../components/entry-select";
 import { RupiahInput } from "../components/rupiah-input";
-import type { StockRow } from "../lib/visit-entry";
 
 type Outlet = Pick<OutletReadDetail, "id" | "name" | "businessId">;
 const sections = [
@@ -37,6 +34,11 @@ const sections = [
   "Total Belanja",
 ];
 export function NewVisitPage() {
+  const navigate = useNavigate(),
+    router = useRouter();
+  const [visitDate, setVisitDate] = useState(() =>
+    new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16)
+  );
   const account = useAccount(),
     initial = useSearch({ from: "/dashboard/visits/new" }).outlet;
   const [search, setSearch] = useState(""),
@@ -47,13 +49,7 @@ export function NewVisitPage() {
     [error, setError] = useState(""),
     [searchError, setSearchError] = useState("");
   const [allowed, setAllowed] = useState<boolean | null>(null),
-    [pending, setPending] = useState(false),
-    [saved, setSaved] = useState("");
-  const [includeStock, setIncludeStock] = useState(false),
-    [rows, setRows] = useState<StockRow[]>([]),
-    [catalog, setCatalog] = useState<{ id: string; name: string }[]>([]),
-    [productSearch, setProductSearch] = useState(""),
-    [productError, setProductError] = useState("");
+    [pending, setPending] = useState(false);
   const sending = useRef(false),
     key = useRef(crypto.randomUUID()),
     frozen = useRef<CreateVisit | null>(null);
@@ -117,41 +113,6 @@ export function NewVisitPage() {
       clearTimeout(timer);
     };
   }, [search]);
-  useEffect(() => {
-    if (!includeStock) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      const q = new URLSearchParams({
-        view: "page",
-        limit: "100",
-        ...(productSearch.trim() ? { q: productSearch.trim() } : {}),
-      });
-      void api<{ items: { id: string; name: string }[] }>(`/products?${q}`)
-        .then((r) => {
-          if (active) {
-            setCatalog((old) => [
-              ...old.filter(
-                (p) =>
-                  rows.some((row) => row.productId === p.id) &&
-                  !r.items.some((n) => n.id === p.id)
-              ),
-              ...r.items,
-            ]);
-            setProductError("");
-          }
-        })
-        .catch(() => {
-          if (active)
-            setProductError(
-              "Pencarian produk gagal. Ubah pencarian untuk mencoba lagi."
-            );
-        });
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [includeStock, productSearch, rows]);
   const update = (field: string, value: string) =>
     setValues((old) => ({ ...old, [field]: value }));
   const input = (question: (typeof visitQuestions)[number]) => {
@@ -172,8 +133,8 @@ export function NewVisitPage() {
                   label: `Minggu ke-${week}`,
                 }))
               : [
-                  { value: "Y", label: "Y" },
-                  { value: "N", label: "N" },
+                  { value: "Y", label: "Ya" },
+                  { value: "N", label: "Tidak" },
                 ]
           }
         />
@@ -208,39 +169,26 @@ export function NewVisitPage() {
   function validate(): CreateVisit | undefined {
     const data: Record<string, unknown> = {
       outletId: selected?.id,
-      visitedAt: new Date().toISOString(),
+      visitedAt: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(visitDate)
+        ? `${visitDate}:00+07:00`
+        : "",
     };
     for (const [field] of visitQuestions)
       data[field] = parseVisitAnswer(field, values[field] ?? "");
     const nextErrors: Record<string, string> = {};
-    if (includeStock) {
-      const seen = new Set<string>();
-      for (const row of rows) {
-        if (
-          !catalog.some((p) => p.id === row.productId) ||
-          seen.has(row.productId)
-        )
-          nextErrors[`${row.id}.product`] =
-            "Pilih produk yang berbeda untuk setiap baris.";
-        seen.add(row.productId);
-        if (parseQuantity(row.quantity) === undefined)
-          nextErrors[`${row.id}.quantity`] =
-            "Isi bilangan bulat nol atau lebih.";
-      }
-      if (!rows.length) nextErrors.rows = "Tambahkan minimal satu produk.";
-      data.stockReport = {
-        reportedAt: data.visitedAt,
-        items: rows.map((r) => ({
-          productId: r.productId,
-          quantity: parseQuantity(r.quantity),
-        })),
-      };
-    }
     const parsed = createVisitSchema.safeParse(data);
     if (!parsed.success)
       for (const issue of parsed.error.issues)
         nextErrors[String(issue.path[0])] =
-          "Wajib diisi dengan nilai yang valid.";
+          issue.path[0] === "outletId"
+            ? "Pilih outlet yang dapat Anda akses."
+            : issue.path[0] === "visitedAt"
+              ? "Isi tanggal kunjungan yang valid."
+              : String(issue.path[0]).startsWith("is")
+                ? "Pilih Ya atau Tidak."
+                : issue.path[0] === "reportingWeek"
+                  ? "Pilih Minggu 1 sampai Minggu 4."
+                  : "Isi bilangan bulat 0 sampai 9.007.199.254.740.991; pecahan dan nilai negatif tidak diperbolehkan.";
     setErrors(nextErrors);
     setError("");
     return !Object.keys(nextErrors).length && parsed.success
@@ -265,7 +213,15 @@ export function NewVisitPage() {
         headers: { "Idempotency-Key": key.current },
         body: JSON.stringify(data),
       });
-      setSaved(visit.id);
+      // Clear all router loader data, including previously visited dashboards,
+      // schedules, outlet details and history, only after confirmed persistence.
+      await router.invalidate();
+      await navigate({
+        to: "/visits/$visitId",
+        params: { visitId: visit.id },
+        search: { submitted: true },
+        replace: true,
+      });
     } catch (cause) {
       if (cause instanceof ApiError && [400, 403, 404].includes(cause.status)) {
         frozen.current = null;
@@ -286,40 +242,9 @@ export function NewVisitPage() {
     return <p>Pelaporan hanya tersedia untuk Sales Force.</p>;
   if (allowed === null)
     return <p role="status">{error || "Memeriksa izin pelaporan…"}</p>;
-  if (saved)
-    return (
-      <section className="flex flex-col gap-4">
-        <p role="status">Kunjungan berhasil disimpan. ID: {saved}</p>
-        <Button
-          nativeButton={false}
-          render={
-            <Link
-              to="/visits/$visitId"
-              params={{ visitId: saved }}
-              search={{}}
-            />
-          }
-        >
-          Lihat laporan
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => {
-            setSaved("");
-            setValues({});
-            setRows([]);
-            setIncludeStock(false);
-            frozen.current = null;
-            key.current = crypto.randomUUID();
-          }}
-        >
-          Laporan baru
-        </Button>
-      </section>
-    );
   return (
     <section className="flex max-w-3xl flex-col gap-5">
-      <h1 className="text-2xl font-semibold">Laporan kunjungan sales</h1>
+      <h1 className="text-2xl font-semibold">Buat Laporan Kunjungan</h1>
       {!allowed && (
         <p role="status">
           Demo Mode hanya baca. Anda dapat mencoba formulir tanpa menyimpan.
@@ -340,7 +265,10 @@ export function NewVisitPage() {
             className="flex min-w-0 flex-col gap-6"
           >
             <FieldSet>
-              <FieldLegend>Informasi Outlet</FieldLegend>
+              <FieldLegend>Informasi Kunjungan</FieldLegend>
+              <p className="text-muted-foreground text-sm">
+                Sales Force: {account.name} · {account.salesForceId}
+              </p>
               <Field>
                 <FieldLabel htmlFor="outlet-search">
                   Cari ID atau Nama Outlet
@@ -371,6 +299,26 @@ export function NewVisitPage() {
                 }))}
               />
               {input(visitQuestions[0])}
+              <Field data-invalid={!!errors.visitedAt}>
+                <FieldLabel htmlFor="visitedAt">
+                  Tanggal Kunjungan (tanggal dan waktu WIB, wajib)
+                </FieldLabel>
+                <Input
+                  id="visitedAt"
+                  type="datetime-local"
+                  value={visitDate}
+                  aria-invalid={!!errors.visitedAt}
+                  aria-describedby={
+                    errors.visitedAt ? "visitedAt-error" : undefined
+                  }
+                  onChange={(e) => setVisitDate(e.target.value)}
+                />
+                {errors.visitedAt && (
+                  <FieldError id="visitedAt-error">
+                    {errors.visitedAt}
+                  </FieldError>
+                )}
+              </Field>
             </FieldSet>
             {sections.map((section) => (
               <FieldSet key={section}>
@@ -384,27 +332,6 @@ export function NewVisitPage() {
                 </FieldGroup>
               </FieldSet>
             ))}
-            <StockReportFields
-              catalog={catalog}
-              enabled={includeStock}
-              rows={rows}
-              errors={errors}
-              onToggle={() => setIncludeStock((v) => !v)}
-              onChange={setRows}
-            />
-            {includeStock && (
-              <Field>
-                <FieldLabel htmlFor="product-search">
-                  Cari produk laporan stok (maksimal 100 hasil)
-                </FieldLabel>
-                <Input
-                  id="product-search"
-                  value={productSearch}
-                  onChange={(e) => setProductSearch(e.target.value)}
-                />
-                {productError && <FieldError>{productError}</FieldError>}
-              </Field>
-            )}
           </fieldset>
           <Button type="submit" disabled={pending}>
             {pending

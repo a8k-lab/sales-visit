@@ -106,7 +106,12 @@ async function setup(t) {
       assert.deepEqual(
         {
           items: web.items.map(
-            ({ completedToday: _completedToday, ...row }) => row
+            ({
+              completedToday: _completedToday,
+              applicableDate: _date,
+              completedVisitId: _visit,
+              ...row
+            }) => row
           ),
           next: web.next,
         },

@@ -115,7 +115,8 @@ export function helpSections(
     if (!readOnly)
       sections.push(
         section("📋 Kunjungan", [
-          "/salesvisit — Mulai atau lanjutkan draf Visit.",
+          "/buatlaporankunjungan — Membuat laporan kunjungan outlet",
+          "/salesvisit — Mulai atau lanjutkan draf Visit (perintah lama).",
           "/konfirmasi — Simpan Visit atau cek hasilnya.",
           "/batal — Batalkan draf Visit.",
         ])

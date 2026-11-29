@@ -1,6 +1,10 @@
 import type { ScheduleDetail } from "./planning.ts";
 export interface WebSchedulePage {
-  items: (ScheduleDetail & { completedToday: boolean })[];
+  items: (ScheduleDetail & {
+    completedToday: boolean;
+    applicableDate: string;
+    completedVisitId: string | null;
+  })[];
   next: string | null;
   today: string;
   weekday: number;

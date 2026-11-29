@@ -62,16 +62,21 @@ export class ScheduleOperations {
   }
 
   // Internal authenticated Web adapter; no new Bot RPC authority is accepted.
-  web(userId: string, input: unknown, own: boolean) {
-    return this.query(input, own, (policy, statements) =>
-      webPlanningBatch(this.db, userId, policy, statements)
+  web(userId: string, input: unknown, own: boolean, queryText = "") {
+    return this.query(
+      input,
+      own,
+      (policy, statements) =>
+        webPlanningBatch(this.db, userId, policy, statements),
+      queryText
     );
   }
 
   private async query(
     input: unknown,
     own: boolean,
-    batch: ScheduleBatch
+    batch: ScheduleBatch,
+    queryText = ""
   ): Promise<PlanningResult<PlanningPage<ScheduleDetail>>> {
     // Own filters cannot contain any selected SF/Telegram/User identity.
     const parsed = (
@@ -130,6 +135,7 @@ export class ScheduleOperations {
         JOIN sales_force sf ON sf.id = s.sales_force_id
         WHERE ${this.demo ? demoSchedulePredicate + " AND" : ""}
           ${guard} AND ${scope} AND (? IS NULL OR s.weekday = ?) AND s.id > ?
+          AND instr(lower(coalesce(o.business_id,'') || ' ' || o.name),lower(?)) > 0
         ORDER BY s.id LIMIT 51`,
         values: [
           ...(own
@@ -145,6 +151,7 @@ export class ScheduleOperations {
           filter.weekday ?? null,
           filter.weekday ?? null,
           filter.after ?? "",
+          queryText,
         ],
       },
       {

@@ -44,6 +44,8 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
     await next();
   });
   demoCommands(bot, api);
+  registerCommands(bot, api);
+  visitCommands(bot, api);
   bot.on("callback_query", async (ctx) => {
     await ctx
       .answerCallbackQuery({
@@ -51,8 +53,6 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
       })
       .catch(() => {});
   });
-  registerCommands(bot, api);
-  visitCommands(bot, api);
   // Planning deliveries are acknowledged even if a reply fails: Telegram must
   // not redeliver a non-idempotent create after an ambiguous API/delivery error.
   bot.use(async (_ctx, next) => {
@@ -67,7 +67,7 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
   businessCommands(bot, api);
   bot.on("message:text", (ctx) =>
     ctx.reply(
-      "Ketik /help untuk melihat perintah. Mulai laporan: /salesvisit. Jawab pertanyaan dengan teks biasa; /batal untuk membatalkan."
+      "Ketik /help untuk melihat perintah. Sales Force aktif dapat membuat laporan: /buatlaporankunjungan (atau /salesvisit). Jawab pertanyaan dengan teks biasa; /batal untuk membatalkan."
     )
   );
 }
