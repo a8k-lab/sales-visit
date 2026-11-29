@@ -8,7 +8,6 @@ import { formatRupiah, visitQuestions } from "@sales-visit/contracts";
 import { Link, useLoaderData, useSearch } from "@tanstack/react-router";
 
 import { ChannelBadge } from "@/components/channel-badge";
-import { OperationalRefresh } from "@/components/operational-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -65,9 +64,6 @@ export function VisitDetailPage() {
         <p className="text-muted-foreground text-sm">
           Dikunjungi oleh {member.name} · {formatTime(visit.visitedAt)} WIB
         </p>
-      </div>
-      <div>
-        <OperationalRefresh />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

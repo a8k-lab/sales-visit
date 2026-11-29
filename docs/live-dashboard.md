@@ -117,25 +117,23 @@ rendered error messages; sessionStorage remains vulnerable to XSS.
 ## Web behavior
 
 TanStack Router loaders own request/pending/error state and URL filter/pagination
-dependencies. No new Query library, frontend tests or frontend dependencies are
-added. Lists use 25-row pages; catalogs/Stock Reports are independently paginated.
+dependencies. No additional Query library or frontend dependencies are introduced. Lists use 25-row pages; catalogs/Stock Reports are independently paginated.
 Visit ID filters offer the first 100 authorized reference suggestions, explicitly
 labeled as suggestions, with arbitrary exact IDs accepted from searchable catalog
 pages. Suggestions do not restrict server-side filtering to those 100 records.
 
-Data refreshes on navigation, manual **Perbarui data**, window focus, and every
-60 seconds while the page is visible. There is no WebSocket/push guarantee.
+Data reloads on navigation and successful mutation/router invalidation. Standalone
+manual refresh controls have been removed; failed requests retain explicit retry
+actions. Normal browser reload remains available. There is no WebSocket/push guarantee.
 Inactive route cache retention and preloading are disabled. Loading, empty,
 retry and failure states are explicit; a failed API request never loads fixtures.
 Dates/numbers use `id-ID`, timestamps `Asia/Jakarta` (WIB).
 
-`/visits/new` is an unavailable notice; **Catat Kunjungan** actions and the
-localStorage Visit store are removed. Existing local records are ignored, not
-uploaded or silently deleted. Reusable entry controls/validation and their
-prototype fixtures remain isolated, unused by operational routes and excluded
-from the operational production bundle. Future Web submission must replace their
-fixture-dependent reference validation. Sales Force Web login is preserved but
-routes to `/workspace`, not an incomplete monitoring/submission workspace.
+`/visits/new` now submits actual authorized Sales Force reports using shared
+contracts and scoped API outlet options. All currently scheduled outlets across
+all weekdays are selectable, with safe schedule preselection and submission-time
+authorization on Web and Telegram. See [current implementation and regression report](visit-outlet-authorization.md).
+Sales Force login continues to route to `/workspace`.
 
 ## Verification evidence
 

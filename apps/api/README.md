@@ -39,7 +39,10 @@ HTTP Visit and Stock Report writes require an active Sales Force session and
 UUID `Idempotency-Key`, with transaction-time authority checks. Linked reports
 may also be submitted with a Visit. Eligible demo SF writes additionally require
 both demo flags, an approved environment and explicitly demo-owned operational
-parents. Demo Admin mutations remain denied pending safe target scoping.
+parents. Visit submissions also require a current schedule assigning the Outlet to
+that SF on any weekday, including Telegram confirmations. See
+[Visit outlet options and authorization](../../docs/visit-outlet-authorization.md).
+Demo Admin mutations remain denied pending safe target scoping.
 See [writable reporting status and runbook](../../docs/demo-writable-reporting.md).
 `GET /dashboard/summary` serves the same role-scoped aggregation to Web and Bot.
 See [Sales workspace, migration 0016 and demo refresh](../../docs/sales-workspace.md).

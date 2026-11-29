@@ -25,6 +25,7 @@ import { salesForceManagementRoutes } from "./sales-force-management.ts";
 import { operationalSummary } from "./summary.ts";
 import { supervisorAssignmentRoutes } from "./supervisor-assignments.ts";
 import { userImportRoutes } from "./user-import.ts";
+import { visitOutletOptions } from "./visit-outlet-options.ts";
 import { listVisits, validReadQuery, visitDetail } from "./visit-reads.ts";
 import {
   authRoutes,
@@ -246,6 +247,7 @@ export function createApp(
       demo: account.demo ?? null,
     });
   });
+  app.get("/visits/outlet-options", visitOutletOptions);
   app.get("/visits", listVisits);
   app.get("/visits/:id", visitDetail);
 

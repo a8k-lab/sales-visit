@@ -7,7 +7,6 @@ import {
 import { useState } from "react";
 
 import { ChannelBadge } from "@/components/channel-badge";
-import { OperationalRefresh } from "@/components/operational-state";
 import { ReadPagination } from "@/components/read-pagination";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,7 +45,6 @@ export function OutletDetailPage() {
         >
           Kembali ke Outlet
         </Button>
-        <OperationalRefresh />
       </div>
       <div className="flex flex-col gap-2">
         <p className="text-muted-foreground text-xs break-all">

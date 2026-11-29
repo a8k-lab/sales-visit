@@ -79,8 +79,8 @@ export function StockReportFields({
                   className="sm:max-w-40"
                   data-invalid={!!errors[`${row.id}.quantity`]}
                 >
-                  <FieldLabel htmlFor={`quantity-${row.id}`}>
-                    Jumlah (wajib)
+                  <FieldLabel htmlFor={`quantity-${row.id}`} required>
+                    Jumlah
                   </FieldLabel>
                   <Input
                     id={`quantity-${row.id}`}

@@ -18,6 +18,7 @@ import {
   planningBatch as scopedBatch,
   type PlanningStatement,
 } from "../planning-access.ts";
+import { visitOutletAssignment } from "../visit-outlet-scope.ts";
 import type { DemoVisitStore } from "./demo-store.ts";
 
 // Pin real-draft access at every D1 statement, not only the routing preflight.
@@ -347,7 +348,8 @@ export class VisitWizard {
         else {
           const result = await planningBatch(this.db, actor, "own", (guard) => [
             {
-              sql: `SELECT id, name, business_id AS businessId FROM outlets WHERE business_id = ? COLLATE NOCASE AND ${guard} LIMIT 2`,
+              sql: `SELECT id, name, business_id AS businessId FROM outlets WHERE business_id = ? COLLATE NOCASE
+                AND ${visitOutletAssignment("(SELECT salesForceId FROM actor)", "outlets.id", false)} AND ${guard} LIMIT 2`,
               values: [id.data!],
             },
           ]);
@@ -421,13 +423,21 @@ export class VisitWizard {
           })
         : null;
       if (!parsed?.success) return success(row, "invalid_input");
-      const latest = await this.demo.confirm(actor, row, parsed.data);
-      if (!latest) return { ok: false, code: "demo_expired" };
-      if (latest.key !== row.key) return success(latest, "stale");
-      return success(
-        latest,
-        latest.step === "submitted" ? undefined : "outlet_missing"
-      );
+      try {
+        const latest = await this.demo.confirm(actor, row, parsed.data);
+        if (!latest) return { ok: false, code: "demo_expired" };
+        if (latest.key !== row.key) return success(latest, "stale");
+        return success(
+          latest,
+          latest.step === "submitted" ? undefined : "outlet_missing"
+        );
+      } catch (error) {
+        if (error instanceof OperationError) {
+          if (error.status === 404) return success(row, "outlet_missing");
+          if (error.status === 401) return { ok: false, code: "demo_expired" };
+        }
+        throw error;
+      }
     }
     try {
       const report = visitReportSchema.safeParse(payload);

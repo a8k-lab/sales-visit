@@ -6,7 +6,6 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { OperationalRefresh } from "@/components/operational-state";
 import { ReadPagination } from "@/components/read-pagination";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -54,12 +53,11 @@ export function OutletsPage() {
             : "Master Outlet dan riwayat operasional sesuai akses Anda."}
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {account?.role === "admin" && <OutletEditor onMessage={setMessage} />}
-        <OperationalRefresh />
-      </div>
       {account?.role === "admin" && (
         <>
+          <div className="flex flex-wrap gap-2">
+            <OutletEditor onMessage={setMessage} />
+          </div>
           <p role="status" aria-live="polite">
             {message}
           </p>

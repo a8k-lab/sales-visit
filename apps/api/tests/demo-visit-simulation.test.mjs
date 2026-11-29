@@ -128,6 +128,17 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       "SELECT id,name,business_id FROM outlets WHERE demo_only=1 ORDER BY id LIMIT 1"
     )
     .first();
+  await execute(`UPDATE sales_force SET demo_only=1 WHERE id='custom-sf';
+    INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('real-plan','real-sf','real-outlet',1);`);
+  await db.batch(
+    ["demo-sf-01", "custom-sf"].map((sf) =>
+      db
+        .prepare(
+          "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES (?,?,?,1,1)"
+        )
+        .bind(`test-plan-${sf}`, sf, demoOutlet.id)
+    )
+  );
   const bot = await mf.getWorker("bot");
   const text = () =>
     deliveries.filter((d) => d.method === "sendMessage").at(-1)?.body.text ??

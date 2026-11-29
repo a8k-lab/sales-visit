@@ -88,7 +88,9 @@ resolved exclusively from the current demo credential, account and SF link; no
 synthetic `telegram_identities` record is created. Every Visit INSERT pins the
 Telegram demo session generation, expiry, persona, SF, draft key and frozen draft
 state in SQL. Web INSERTs pin the live session, active eligible account and SF.
-Both boundaries check that Outlet and SF are explicitly demo-owned; linked Stock
+Both boundaries check that Outlet and SF are explicitly demo-owned and that a current
+schedule assigns the Outlet to that SF on any weekday. See [Visit outlet authorization](visit-outlet-authorization.md).
+Linked Stock
 Reports must belong to the same SF and Outlet. Requests cannot supply attribution.
 
 Migration `0018_demo_reporting_audit.sql` is additive:
@@ -174,7 +176,7 @@ commands. See `docs/telegram-demo-mode.md` for test-bot transport setup.
 - [ ] Log into Web as `demo-sf-01`; create a Visit and independent/linked Stock Report.
 - [ ] Confirm real IDs in report detail/history and updated monthly/today metrics.
 - [ ] Use one Telegram sender: `/demo_login demo-sf-01`, `/help`, `/jadwal`.
-- [ ] Complete `/buatlaporankunjungan` with a marked demo Outlet's business code;
+- [ ] Complete `/buatlaporankunjungan` with an assigned demo Outlet's business code from `/jadwal`;
       confirm twice and verify only one operational Visit and one audit receipt.
 - [ ] `/demo_login demo-supervisor-01`; inspect that Visit and Stock Report.
 - [ ] Log into Web as the same Supervisor; confirm authorized reports are identical.

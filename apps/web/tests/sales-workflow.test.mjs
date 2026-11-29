@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -48,11 +49,25 @@ const state = (globalThis.salesWorkflow = {
 const outlet = { id: "outlet-a", businessId: "0000123", name: "Outlet A" };
 state.api = async (path, init) => {
   if (path === "/visits/entry-permission") return { allowed: state.allowed };
-  if (path.startsWith("/outlets/")) return outlet;
-  if (path.startsWith("/outlets?")) return { items: [outlet] };
+  if (path.startsWith("/visits/outlet-options")) {
+    state.optionRequests = (state.optionRequests ?? []).concat(path);
+    if (state.optionFailure) throw new Error("options unavailable");
+    if (state.optionWait) return state.optionWait();
+    const after = new URL(path, "http://localhost").searchParams.get("after");
+    return (
+      state.optionPages?.[after ?? "first"] ?? { items: [outlet], next: null }
+    );
+  }
   if (path === "/visits") {
     state.posts.push(init);
     return state.save();
+  }
+  if (path.startsWith("/outlets?")) return { items: [outlet] };
+  if (path.startsWith("/products?"))
+    return { items: [{ id: "product", name: "Product" }] };
+  if (path === "/stock-reports") {
+    state.stockPosts = (state.stockPosts ?? []).concat(init);
+    return { id: "saved-stock" };
   }
   throw new Error(`Unexpected request: ${path}`);
 };
@@ -90,7 +105,7 @@ async function component(path, name) {
               loader: "jsx",
               contents:
                 fixture === "session"
-                  ? `export const useAccount=()=>({role:globalThis.salesWorkflow.role??'sales_force',name:'Budi',salesForceId:'SF001'}); export const api=(...a)=>globalThis.salesWorkflow.api(...a); export class ApiError extends Error {}`
+                  ? `export const useAccount=()=>({role:globalThis.salesWorkflow.role??'sales_force',name:'Budi',salesForceId:'SF001'}); export const api=(...a)=>globalThis.salesWorkflow.api(...a); export const ApiError = globalThis.salesWorkflow.ApiError ??= class extends Error {constructor(status){super('API error');this.status=status}};`
                   : fixture === "router"
                     ? `import {createElement} from 'react'; export const useSearch=(o)=>o?.select?o.select(globalThis.salesWorkflow.search):globalThis.salesWorkflow.search; export const useLoaderData=()=>globalThis.salesWorkflow.data; export const useNavigate=()=>async(v)=>{globalThis.salesWorkflow.navigate.push(v)}; export const useRouter=()=>({invalidate:async()=>{globalThis.salesWorkflow.invalidations++}}); export const useRouterState=(o)=>o.select({location:globalThis.salesWorkflow.location}); export const Link=({to,search,params,children,...p})=>createElement('a',{...p,href:to.replace('$visitId',params?.visitId??'')+'?'+new URLSearchParams(search)},children);`
                     : `export function EntrySelect({id,label,value,onChange,options,error}) {return <label>{label}<select id={id} value={value} onChange={e=>onChange(e.target.value)}><option value="">Pilih</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>{error&&<span role="alert">{error}</span>}</label>}`,
@@ -120,6 +135,10 @@ const NewVisitPage = await component(
   "../src/features/visits/pages/new-visit-page.tsx",
   "NewVisitPage"
 );
+const StockEntryPage = await component(
+  "../src/features/stock-reports/pages/stock-entry-page.tsx",
+  "StockEntryPage"
+);
 const SchedulesPage = await component(
   "../src/features/visits/pages/schedules-page.tsx",
   "SchedulesPage"
@@ -139,6 +158,18 @@ const VisitDetailPage = await component(
 const validateVisitSearch = await component(
   "../src/features/visits/lib/filter-visits.ts",
   "validateVisitSearch"
+);
+const FieldLabel = await component(
+  "../src/components/ui/field.tsx",
+  "FieldLabel"
+);
+const ActualEntrySelect = await component(
+  "../src/features/visits/components/entry-select.tsx",
+  "EntrySelect"
+);
+const OperationalError = await component(
+  "../src/components/operational-state.tsx",
+  "OperationalError"
 );
 const RupiahInput = await component(
   "../src/features/visits/components/rupiah-input.tsx",
@@ -328,6 +359,14 @@ test("dedicated report form validates, retains failed input, retries the same id
   const view = await mount(NewVisitPage);
   await tick(300);
   assert.match(view.container.textContent, /0000123 — Outlet A/);
+  assert.equal(view.container.querySelector("#outlet-search"), null);
+  assert.doesNotMatch(
+    view.container.textContent,
+    /Cari ID atau Nama Outlet|\(wajib\)/
+  );
+  assert.equal(view.container.querySelector("#visitedAt").required, true);
+  assert.match(view.container.textContent, /Tanggal dan waktu dalam WIB/);
+  assert.equal(view.container.querySelector("#outlet").value, "outlet-a");
   assert.doesNotMatch(
     view.container.textContent,
     /produk laporan stok|Tambahkan produk/i
@@ -383,6 +422,183 @@ test("dedicated report form validates, retains failed input, retries the same id
   assert.equal(state.invalidations, 1);
   await view.dispose();
 });
+test("assigned outlet selector loads every page, keeps string IDs and refuses unauthorized schedule preselection", async () => {
+  state.allowed = true;
+  state.posts = [];
+  state.optionRequests = [];
+  const many = Array.from({ length: 125 }, (_, i) => ({
+    id: String(i + 1).padStart(5, "0"),
+    businessId: String(i + 1).padStart(7, "0"),
+    name: `Outlet ${i + 1}`,
+  }));
+  state.optionPages = {
+    first: { items: many.slice(0, 100), next: "00100" },
+    "00100": { items: [many[99], ...many.slice(100)], next: null },
+  };
+  state.search = { outlet: "00125" };
+  const view = await mount(NewVisitPage);
+  await tick();
+  const select = view.container.querySelector("#outlet");
+  assert.equal(select.options.length, 126); // placeholder + 125 unique options
+  assert.equal(select.value, "00125");
+  assert.match(select.textContent, /0000125 — Outlet 125/);
+  assert.deepEqual(state.optionRequests, [
+    "/visits/outlet-options",
+    "/visits/outlet-options?after=00100",
+  ]);
+  state.search = { outlet: "exclusive-to-another-sf" };
+  await view.rerender();
+  await tick();
+  assert.equal(select.value, "");
+  assert.doesNotMatch(select.textContent, /exclusive-to-another-sf/);
+  assert.match(view.container.textContent, /tidak lagi ditugaskan/);
+  assert.equal(
+    view.container.querySelector('button[type="submit"]').disabled,
+    true
+  );
+  await submit(view);
+  assert.equal(state.posts.length, 0);
+  await view.dispose();
+  state.optionPages = undefined;
+});
+
+test("outlet selector has loading, empty and recoverable error states without a standalone refresh", async () => {
+  state.allowed = true;
+  state.search = {};
+  let release;
+  state.optionWait = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  const view = await mount(NewVisitPage);
+  await tick();
+  assert.match(view.container.textContent, /Memuat outlet yang ditugaskan/);
+  assert.equal(
+    view.container.querySelector('button[type="submit"]').disabled,
+    true
+  );
+  await act(async () => release({ items: [], next: null }));
+  await tick();
+  state.optionWait = null;
+  assert.match(
+    view.container.textContent,
+    /Belum ada outlet yang ditugaskan kepada Anda/
+  );
+  assert.equal(
+    view.container.querySelector('button[type="submit"]').disabled,
+    true
+  );
+  await view.dispose();
+  state.optionFailure = true;
+  const failed = await mount(NewVisitPage);
+  await tick();
+  assert.match(
+    failed.container.textContent,
+    /Daftar outlet belum dapat dimuat/
+  );
+  state.optionFailure = false;
+  await act(async () =>
+    [...failed.container.querySelectorAll("button")]
+      .find((b) => b.textContent === "Coba lagi")
+      .click()
+  );
+  await tick();
+  assert.match(failed.container.textContent, /0000123 — Outlet A/);
+  assert.equal(failed.container.querySelector("#outlet").value, "");
+  await failed.dispose();
+  state.search = { outlet: "outlet-a" };
+  state.posts = [];
+  const revoked = await mount(NewVisitPage);
+  await tick();
+  await fill(revoked);
+  state.save = async () => {
+    state.optionPages = { first: { items: [], next: null } };
+    throw new state.ApiError(404);
+  };
+  await submit(revoked);
+  await tick();
+  assert.equal(state.posts.length, 1);
+  assert.match(revoked.container.textContent, /tidak lagi ditugaskan/);
+  assert.equal(revoked.container.querySelector("#totalPurchase").value, "0");
+  assert.equal(
+    revoked.container.querySelector('button[type="submit"]').disabled,
+    true
+  );
+  await revoked.dispose();
+  state.optionPages = undefined;
+});
+
+test("required labels use a semantic destructive asterisk; optional selects and request retry stay available", async () => {
+  const required = await mount(FieldLabel, {
+    children: "Outlet",
+    required: true,
+  });
+  assert.equal(required.container.textContent, "Outlet *");
+  assert.equal(
+    required.container.querySelector('[aria-hidden="true"]').textContent,
+    "*"
+  );
+  assert.ok(required.container.querySelector(".text-destructive"));
+  assert.ok(required.container.querySelector(".text-foreground"));
+  await required.dispose();
+  const optional = await mount(ActualEntrySelect, {
+    id: "optional",
+    label: "Tampilan jadwal",
+    required: false,
+    value: "",
+    options: [],
+    onChange: () => {},
+  });
+  assert.doesNotMatch(optional.container.textContent, /\*/);
+  assert.notEqual(
+    optional.container.querySelector("#optional").getAttribute("aria-required"),
+    "true"
+  );
+  await optional.dispose();
+  const requiredSelect = await mount(ActualEntrySelect, {
+    id: "required",
+    label: "Outlet",
+    value: "",
+    options: [],
+    onChange: () => {},
+  });
+  assert.match(requiredSelect.container.textContent, /Outlet \*/);
+  assert.equal(
+    requiredSelect.container
+      .querySelector("#required")
+      .getAttribute("aria-required"),
+    "true"
+  );
+  await requiredSelect.dispose();
+  const before = state.invalidations;
+  const retry = await mount(OperationalError);
+  await act(async () => retry.container.querySelector("button").click());
+  assert.equal(state.invalidations, before + 1);
+  await retry.dispose();
+  const files = readdirSync(new URL("../src/", import.meta.url), {
+    recursive: true,
+  }).filter((p) => /\.[tj]sx?$/.test(p));
+  for (const file of files)
+    assert.doesNotMatch(
+      readFileSync(
+        new URL(`../src/${file.replaceAll("\\", "/")}`, import.meta.url),
+        "utf8"
+      ),
+      /Perbarui data|OperationalRefresh|\(wajib\)/,
+      file
+    );
+  assert.match(
+    readFileSync(
+      new URL(
+        "../src/features/stock-reports/pages/stock-entry-page.tsx",
+        import.meta.url
+      ),
+      "utf8"
+    ),
+    /router\.invalidate\(\)/
+  );
+});
+
 test("demo form previews without POST or a false success", async () => {
   state.search = { outlet: "outlet-a" };
   state.allowed = false;
@@ -397,6 +613,36 @@ test("demo form previews without POST or a false success", async () => {
   assert.equal(state.navigate.length, 0);
   await view.dispose();
 });
+test("Stock Report creation keeps its linked Visit optional and invalidates dashboard/history data automatically", async () => {
+  state.allowed = true;
+  state.stockPosts = [];
+  const before = state.invalidations;
+  const view = await mount(StockEntryPage);
+  await tick(300);
+  assert.equal(view.container.querySelector("#stock-visit").required, false);
+  const linkedVisitLabel = view.container.querySelector(
+    'label[for="stock-visit"]'
+  );
+  assert.doesNotMatch(linkedVisitLabel.textContent, /\*/);
+  await input(view.container.querySelector("#stock-outlet"), "outlet-a");
+  await act(async () =>
+    [...view.container.querySelectorAll("button")]
+      .find((b) => /Tambah produk/.test(b.textContent))
+      .click()
+  );
+  await input(
+    view.container.querySelector('select[id^="product-"]'),
+    "product"
+  );
+  await input(view.container.querySelector('input[id^="quantity-"]'), "0");
+  await submit(view);
+  assert.equal(state.stockPosts.length, 1);
+  assert.equal(JSON.parse(state.stockPosts[0].body).visitId, undefined);
+  assert.equal(state.invalidations, before + 1);
+  assert.match(view.container.textContent, /Laporan stok berhasil disimpan/);
+  await view.dispose();
+});
+
 test("schedule actions preserve the opaque outlet key and link completed records to authorized details", async () => {
   state.search = { weekday: "today", q: "", after: "" };
   state.data = {

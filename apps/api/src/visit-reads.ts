@@ -37,9 +37,11 @@ export function validReadQuery(c: Context<WebEnv>) {
                   ? ["q", ...(path === "/outlets" ? ["assigned"] : [])]
                   : []),
               ]
-            : path.startsWith("/visits/")
-              ? ["include"]
-              : [];
+            : path === "/visits/outlet-options"
+              ? ["after"]
+              : path.startsWith("/visits/")
+                ? ["include"]
+                : [];
   if (query.assigned !== undefined && query.assigned !== "own") return false;
   for (const [key, max] of [
     ["reportingWeek", 4],

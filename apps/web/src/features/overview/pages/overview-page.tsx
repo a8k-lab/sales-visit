@@ -7,7 +7,6 @@ import {
 import { Link, useLoaderData } from "@tanstack/react-router";
 
 import { ChannelBadge } from "@/components/channel-badge";
-import { OperationalRefresh } from "@/components/operational-state";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -70,7 +69,6 @@ export function OverviewPage() {
         </p>
       </div>
       <nav aria-label="Aksi cepat" className="flex flex-wrap gap-2">
-        <OperationalRefresh />
         <Button
           nativeButton={false}
           variant="outline"

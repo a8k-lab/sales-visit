@@ -5,7 +5,6 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 
-import { OperationalRefresh } from "@/components/operational-state";
 import { ReadPagination } from "@/components/read-pagination";
 import { Button } from "@/components/ui/button";
 import {
@@ -110,7 +109,6 @@ export function DirectoryPage() {
             Input laporan stok
           </Button>
         )}
-        <OperationalRefresh />
       </nav>
       <Card>
         <CardHeader>

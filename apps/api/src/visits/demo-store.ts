@@ -3,6 +3,7 @@ import { createDb } from "@sales-visit/db";
 
 import { demoEligibility } from "../demo-auth.ts";
 import { createVisit } from "../operations.ts";
+import { visitOutletAssignment } from "../visit-outlet-scope.ts";
 import type { WizardRow } from "./wizard.ts";
 
 // Constructed only from a live D1 credential by the API's demo routing boundary.
@@ -116,8 +117,9 @@ export class DemoVisitStore {
     return (
       await this.db
         .prepare(`SELECT id,name,business_id AS businessId FROM outlets
-      WHERE business_id=? COLLATE NOCASE AND demo_only=1 AND ${this.guard} LIMIT 2`)
-        .bind(businessId, ...this.values(actor))
+      WHERE business_id=? COLLATE NOCASE
+        AND ${visitOutletAssignment("?", "outlets.id", true)} AND ${this.guard} LIMIT 2`)
+        .bind(businessId, this.session.salesForceId, ...this.values(actor))
         .all<{ id: string; name: string; businessId: string }>()
     ).results;
   }
@@ -179,13 +181,14 @@ export class DemoVisitStore {
       await this.db
         .prepare(`UPDATE telegram_demo_visit_drafts SET step='submitted',visit_id=?,revision=revision+1
         WHERE user_id=? AND session_key=? AND submission_key=? AND revision=? AND step='submitting'
-        AND EXISTS(SELECT 1 FROM outlets WHERE id=? AND demo_only=1) AND ${this.guard}`)
+        AND ${visitOutletAssignment("?", "?", true)} AND ${this.guard}`)
         .bind(
           visitId,
           actor.telegramUserId,
           this.session.key,
           row.key,
           row.revision,
+          this.session.salesForceId,
           input.outletId,
           ...this.values(actor)
         )

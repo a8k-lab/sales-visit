@@ -264,7 +264,9 @@ export function AccountAction({
         {needsRole && (
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor={fieldId + "-role"}>Role akun</FieldLabel>
+              <FieldLabel htmlFor={fieldId + "-role"} required>
+                Role akun
+              </FieldLabel>
               <Select
                 items={roles.map((value) => ({
                   value,
@@ -282,7 +284,7 @@ export function AccountAction({
                   }
                 }}
               >
-                <SelectTrigger id={fieldId + "-role"}>
+                <SelectTrigger id={fieldId + "-role"} aria-required="true">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -298,7 +300,7 @@ export function AccountAction({
             </Field>
             {role === "sales_force" && (
               <Field>
-                <FieldLabel htmlFor={fieldId + "-sf"}>
+                <FieldLabel htmlFor={fieldId + "-sf"} required>
                   Master Sales Force
                 </FieldLabel>
                 <Select
@@ -312,7 +314,7 @@ export function AccountAction({
                   }
                   onValueChange={(value) => setSalesForceId(value ?? "")}
                 >
-                  <SelectTrigger id={fieldId + "-sf"}>
+                  <SelectTrigger id={fieldId + "-sf"} aria-required="true">
                     <SelectValue placeholder="Pilih Sales Force" />
                   </SelectTrigger>
                   <SelectContent>

@@ -12,7 +12,6 @@ import {
 } from "@tanstack/react-router";
 
 import { ChannelBadge } from "@/components/channel-badge";
-import { OperationalRefresh } from "@/components/operational-state";
 import { ReadPagination } from "@/components/read-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -94,17 +93,16 @@ export function VisitsPage() {
           Web dan Telegram Bot.
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <OperationalRefresh />
-        {own && (
+      {own && (
+        <div className="flex flex-wrap gap-2">
           <Button
             nativeButton={false}
             render={<Link to="/visits/new" search={{}} />}
           >
             Buat Laporan Kunjungan
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">

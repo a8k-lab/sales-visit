@@ -6,7 +6,6 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { OperationalRefresh } from "@/components/operational-state";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -71,7 +70,6 @@ export function SalesForceManagementPage() {
         >
           Penugasan Supervisor
         </Button>
-        <OperationalRefresh />
       </div>
       <p role="status" aria-live="polite">
         {message}

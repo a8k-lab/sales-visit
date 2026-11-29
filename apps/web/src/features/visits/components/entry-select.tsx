@@ -14,6 +14,8 @@ export function EntrySelect({
   value,
   options,
   error,
+  required = true,
+  disabled = false,
   onChange,
 }: {
   id: string;
@@ -21,12 +23,18 @@ export function EntrySelect({
   value: string;
   options: { value: string; label: string; disabled?: boolean }[];
   error?: string;
+  required?: boolean;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <Field data-invalid={!!error}>
-      <FieldLabel htmlFor={id}>{label} (wajib)</FieldLabel>
+      <FieldLabel htmlFor={id} required={required}>
+        {label}
+      </FieldLabel>
       <Select
+        required={required}
+        disabled={disabled}
         items={options}
         value={value || null}
         onValueChange={(next) => onChange(next ?? "")}
@@ -34,7 +42,7 @@ export function EntrySelect({
         <SelectTrigger
           id={id}
           className="w-full"
-          aria-required="true"
+          aria-required={required || undefined}
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : undefined}
         >

@@ -19,6 +19,7 @@ import {
 
 import { demoEligibility } from "./demo-auth.ts";
 import { toStockReport, toVisit } from "./records.ts";
+import { visitOutletAssignment } from "./visit-outlet-scope.ts";
 
 // Only the private draft boundary constructs this additional atomic guard.
 export type TelegramVisitGuard = {
@@ -160,10 +161,15 @@ function webWriteGuard(identity: TrustedIdentity) {
     : undefined;
 }
 
-function boundaryGuard(identity: TrustedIdentity, outletId: string) {
+function boundaryGuard(
+  identity: TrustedIdentity,
+  outletId: string,
+  assigned = false
+) {
   const mode = identity.demo ? 1 : 0;
   return sql`EXISTS(SELECT 1 FROM sales_force sf JOIN outlets o ON o.id=${outletId}
-    WHERE sf.id=${identity.salesForceId} AND sf.demo_only=${mode} AND o.demo_only=${mode})`;
+    WHERE sf.id=${identity.salesForceId} AND sf.demo_only=${mode} AND o.demo_only=${mode}
+    AND ${assigned ? sql.raw(visitOutletAssignment("sf.id", "o.id", !!identity.demo)) : sql`1=1`})`;
 }
 
 function demoAudit(
@@ -269,7 +275,12 @@ export async function createVisit(
         : webWriteGuard(identity);
   if (identity.demo && !sessionGuard)
     throw new OperationError(401, "Unauthorized");
-  const guard = sql`${sessionGuard ?? sql`1=1`} AND ${boundaryGuard(identity, data.outletId)}`;
+  const outletGuard = boundaryGuard(identity, data.outletId, true);
+  const guard = sql`${sessionGuard ?? sql`1=1`} AND ${outletGuard}`;
+  const checkOutlet = async () => {
+    if (!(await db.get(sql`SELECT 1 WHERE ${outletGuard}`)))
+      throw new OperationError(404, "Outlet not found or not assigned");
+  };
   if (guard) {
     if (
       telegram &&
@@ -310,11 +321,13 @@ export async function createVisit(
     if (!row) return false;
     assertRetry(toVisit(row), visit);
     assertRetry(await readReport(db, `${id}-stock`), report);
+    await checkOutlet();
     return true;
   };
   // Check retries before references: changed payloads must still be conflicts.
   if (await retry()) return { data: result, replayed: true };
   await validateReferences(db, identity, data.outletId, data.stockReport);
+  await checkOutlet();
   try {
     // D1 batch is atomic; do not use unsupported interactive transactions.
     await db.batch([
@@ -342,7 +355,12 @@ export async function createVisit(
     if (await retry()) return { data: result, replayed: true };
     throw error;
   }
-  if (guard && !(await retry())) throw new OperationError(401, "Unauthorized");
+  if (!(await retry())) {
+    // Distinguish a revoked assignment from an expired/revoked credential. The
+    // INSERT and all attached Stock Report/audit writes use the same SQL guard.
+    await checkOutlet();
+    throw new OperationError(401, "Unauthorized");
+  }
   return { data: result, replayed: false };
 }
 

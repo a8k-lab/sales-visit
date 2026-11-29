@@ -86,6 +86,9 @@ async function setup(t) {
   await execute(
     "INSERT INTO outlets(id,business_id,name) VALUES ('real-outlet','REAL','Real Outlet')"
   );
+  await execute(
+    "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES ('report-plan','demo-sf-01','demo-out-01',1,1)"
+  );
   const env = {
     DB: db,
     APP_ENV: "local",

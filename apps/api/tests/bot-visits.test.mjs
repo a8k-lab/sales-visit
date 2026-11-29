@@ -146,7 +146,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
     );
   }
   await db.exec(
-    "INSERT INTO sales_force(id,name) VALUES ('sf','SF'),('other','Other'); INSERT INTO outlets(id,name,business_id) VALUES ('opaque','ASDA CELL','000aBc'),('second','Other','002'); INSERT INTO products(id,name) VALUES ('p','Product');"
+    "INSERT INTO sales_force(id,name) VALUES ('sf','SF'),('other','Other'); INSERT INTO outlets(id,name,business_id) VALUES ('opaque','ASDA CELL','000aBc'),('second','Other','002'); INSERT INTO products(id,name) VALUES ('p','Product'); INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('sf-plan','sf','opaque',1),('other-plan','other','opaque',7);"
   );
   for (const [id, role, status, sf] of [
     [1, "admin", "active", null],

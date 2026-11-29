@@ -4,7 +4,7 @@ import {
   visitQuestions,
   type CreateVisit,
   type Visit,
-  type OutletReadDetail,
+  type VisitOutletOption,
 } from "@sales-visit/contracts";
 import { useSearch, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldError,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldSet,
@@ -23,8 +24,7 @@ import { api, useAccount, ApiError } from "@/features/auth/session";
 
 import { EntrySelect } from "../components/entry-select";
 import { RupiahInput } from "../components/rupiah-input";
-
-type Outlet = Pick<OutletReadDetail, "id" | "name" | "businessId">;
+import { loadVisitOutletOptions } from "../lib/visit-outlet-options";
 const sections = [
   "Saldo Digipos",
   "Perdana SA",
@@ -41,13 +41,17 @@ export function NewVisitPage() {
   );
   const account = useAccount(),
     initial = useSearch({ from: "/dashboard/visits/new" }).outlet;
-  const [search, setSearch] = useState(""),
-    [options, setOptions] = useState<Outlet[]>([]),
-    [selected, setSelected] = useState<Outlet | null>(null);
+  const [options, setOptions] = useState<VisitOutletOption[]>([]),
+    [outletId, setOutletId] = useState(initial ?? ""),
+    [optionsLoading, setOptionsLoading] = useState(true),
+    [optionsError, setOptionsError] = useState(""),
+    [optionsRevision, setOptionsRevision] = useState(0);
+  const selected = options.find((option) => option.id === outletId) ?? null;
+  const selectionUnavailable =
+    !optionsLoading && !optionsError && !!outletId && !selected;
   const [values, setValues] = useState<Record<string, string>>({}),
     [errors, setErrors] = useState<Record<string, string>>({}),
-    [error, setError] = useState(""),
-    [searchError, setSearchError] = useState("");
+    [error, setError] = useState("");
   const [allowed, setAllowed] = useState<boolean | null>(null),
     [pending, setPending] = useState(false);
   const sending = useRef(false),
@@ -70,49 +74,31 @@ export function NewVisitPage() {
     };
   }, []);
   useEffect(() => {
-    if (!initial) return;
-    let active = true;
-    void api<OutletReadDetail>(`/outlets/${encodeURIComponent(initial)}`)
-      .then((r) => {
-        if (active) setSelected(r);
-      })
-      .catch(() => {
-        if (active)
-          setSearchError(
-            "Outlet dari jadwal tidak dapat diakses. Pilih Outlet lain."
-          );
-      });
-    return () => {
-      active = false;
-    };
-  }, [initial]);
+    setOutletId(initial ?? "");
+  }, [initial, account?.id]);
   useEffect(() => {
     let active = true;
-    const timer = setTimeout(() => {
-      const q = new URLSearchParams({
-        view: "page",
-        limit: "20",
-        ...(search.trim() ? { q: search.trim() } : {}),
+    setOptionsLoading(true);
+    setOptionsError("");
+    void loadVisitOutletOptions(() => active)
+      .then((items) => {
+        if (active) setOptions(items);
+      })
+      .catch(() => {
+        if (active) {
+          setOptions([]);
+          setOptionsError(
+            "Daftar outlet belum dapat dimuat. Periksa koneksi lalu coba lagi."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setOptionsLoading(false);
       });
-      void api<{ items: Outlet[] }>(`/outlets?${q}`)
-        .then((r) => {
-          if (active) {
-            setOptions(r.items);
-            setSearchError("");
-          }
-        })
-        .catch(() => {
-          if (active)
-            setSearchError(
-              "Pencarian Outlet gagal. Ubah pencarian untuk mencoba lagi."
-            );
-        });
-    }, 250);
     return () => {
       active = false;
-      clearTimeout(timer);
     };
-  }, [search]);
+  }, [account?.id, optionsRevision]);
   const update = (field: string, value: string) =>
     setValues((old) => ({ ...old, [field]: value }));
   const input = (question: (typeof visitQuestions)[number]) => {
@@ -141,13 +127,16 @@ export function NewVisitPage() {
       );
     const props = {
       id: field,
+      required: true,
       value: values[field] ?? "",
       "aria-invalid": !!errors[field],
       "aria-describedby": errors[field] ? `${field}-error` : undefined,
     };
     return (
       <Field key={field} data-invalid={!!errors[field]}>
-        <FieldLabel htmlFor={field}>{label} (wajib)</FieldLabel>
+        <FieldLabel htmlFor={field} required>
+          {label}
+        </FieldLabel>
         {kind === "currency" ? (
           <RupiahInput
             {...props}
@@ -226,6 +215,7 @@ export function NewVisitPage() {
       if (cause instanceof ApiError && [400, 403, 404].includes(cause.status)) {
         frozen.current = null;
         key.current = crypto.randomUUID();
+        if (cause.status === 404) setOptionsRevision((value) => value + 1);
         setError(
           "Data atau izin tidak valid. Jawaban tetap tersimpan; periksa lalu coba lagi."
         );
@@ -255,6 +245,13 @@ export function NewVisitPage() {
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
+          if (optionsLoading || optionsError || !selected) {
+            setErrors((old) => ({
+              ...old,
+              outletId: "Pilih outlet yang ditugaskan kepada Anda.",
+            }));
+            return;
+          }
           const data = frozen.current ?? validate();
           if (data) void submit(data);
         }}
@@ -269,50 +266,66 @@ export function NewVisitPage() {
               <p className="text-muted-foreground text-sm">
                 Sales Force: {account.name} · {account.salesForceId}
               </p>
-              <Field>
-                <FieldLabel htmlFor="outlet-search">
-                  Cari ID atau Nama Outlet
-                </FieldLabel>
-                <Input
-                  id="outlet-search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                {searchError && <FieldError>{searchError}</FieldError>}
-              </Field>
               <EntrySelect
                 id="outlet"
                 label="Outlet"
                 value={selected?.id ?? ""}
-                error={errors.outletId}
-                onChange={(id) =>
-                  setSelected(options.find((o) => o.id === id) ?? selected)
+                disabled={optionsLoading || !!optionsError || !options.length}
+                error={
+                  selectionUnavailable
+                    ? "Outlet yang dipilih tidak lagi ditugaskan kepada Anda. Pilih outlet lain."
+                    : errors.outletId
                 }
-                options={[
-                  ...(selected && !options.some((o) => o.id === selected.id)
-                    ? [selected]
-                    : []),
-                  ...options,
-                ].map((o) => ({
+                onChange={(id) => {
+                  setOutletId(options.some((o) => o.id === id) ? id : "");
+                  setErrors((old) => ({ ...old, outletId: "" }));
+                }}
+                options={options.map((o) => ({
                   value: o.id,
                   label: `${o.businessId ?? o.id} — ${o.name}`,
                 }))}
               />
+              {optionsLoading && (
+                <p role="status">Memuat outlet yang ditugaskan…</p>
+              )}
+              {!optionsLoading && !optionsError && !options.length && (
+                <p role="status">
+                  Belum ada outlet yang ditugaskan kepada Anda.
+                </p>
+              )}
+              {optionsError && (
+                <div>
+                  <p role="alert">{optionsError}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setOptionsRevision((value) => value + 1)}
+                  >
+                    Coba lagi
+                  </Button>
+                </div>
+              )}
               {input(visitQuestions[0])}
               <Field data-invalid={!!errors.visitedAt}>
-                <FieldLabel htmlFor="visitedAt">
-                  Tanggal Kunjungan (tanggal dan waktu WIB, wajib)
+                <FieldLabel htmlFor="visitedAt" required>
+                  Tanggal Kunjungan
                 </FieldLabel>
                 <Input
                   id="visitedAt"
                   type="datetime-local"
+                  required
                   value={visitDate}
                   aria-invalid={!!errors.visitedAt}
                   aria-describedby={
-                    errors.visitedAt ? "visitedAt-error" : undefined
+                    errors.visitedAt
+                      ? "visitedAt-help visitedAt-error"
+                      : "visitedAt-help"
                   }
                   onChange={(e) => setVisitDate(e.target.value)}
                 />
+                <FieldDescription id="visitedAt-help">
+                  Tanggal dan waktu dalam WIB.
+                </FieldDescription>
                 {errors.visitedAt && (
                   <FieldError id="visitedAt-error">
                     {errors.visitedAt}
@@ -333,7 +346,10 @@ export function NewVisitPage() {
               </FieldSet>
             ))}
           </fieldset>
-          <Button type="submit" disabled={pending}>
+          <Button
+            type="submit"
+            disabled={pending || optionsLoading || !!optionsError || !selected}
+          >
             {pending
               ? "Menyimpan…"
               : allowed

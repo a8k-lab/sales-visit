@@ -115,9 +115,12 @@ export function ImportUsersDialog() {
           Download Template Excel
         </Button>
         <Field>
-          <FieldLabel htmlFor="import-users-file">Berkas Excel</FieldLabel>
+          <FieldLabel htmlFor="import-users-file" required>
+            Berkas Excel
+          </FieldLabel>
           <Input
             id="import-users-file"
+            required
             type="file"
             accept=".xlsx"
             disabled={busy || uncertain}
@@ -188,13 +191,14 @@ export function ImportUsersDialog() {
               <Field orientation="horizontal">
                 <Input
                   id="confirm-import-admins"
+                  required
                   type="checkbox"
                   className="size-4"
                   checked={admins}
                   disabled={busy || uncertain}
                   onChange={(e) => setAdmins(e.target.checked)}
                 />
-                <FieldLabel htmlFor="confirm-import-admins">
+                <FieldLabel htmlFor="confirm-import-admins" required>
                   Saya mengonfirmasi pembuatan akun dengan akses Admin.
                 </FieldLabel>
               </Field>

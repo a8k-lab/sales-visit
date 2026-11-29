@@ -5,7 +5,7 @@ import {
   type CreateStockReport,
   type Reference,
 } from "@sales-visit/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import type { StockRow } from "@/features/visits/lib/visit-entry";
 import { StockReportFields } from "../components/stock-report-fields";
 
 export function StockEntryPage() {
+  const router = useRouter();
   const [allowed, setAllowed] = useState<boolean | null>(null),
     [q, setQ] = useState(""),
     [productQ, setProductQ] = useState(""),
@@ -141,6 +142,7 @@ export function StockEntryPage() {
         headers: { "Idempotency-Key": key.current },
         body: JSON.stringify(data),
       });
+      await router.invalidate();
       setSaved(result.id);
     } catch (cause) {
       if (cause instanceof ApiError && [400, 403, 404].includes(cause.status)) {

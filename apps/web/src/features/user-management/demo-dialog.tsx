@@ -205,7 +205,9 @@ export function DemoAccountDialog({
         >
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="demo-name">Nama tampilan</FieldLabel>
+              <FieldLabel htmlFor="demo-name" required>
+                Nama tampilan
+              </FieldLabel>
               <Input
                 id="demo-name"
                 required
@@ -216,7 +218,9 @@ export function DemoAccountDialog({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="demo-role">Role</FieldLabel>
+              <FieldLabel htmlFor="demo-role" required>
+                Role
+              </FieldLabel>
               <Select
                 value={role}
                 disabled={busy}
@@ -232,7 +236,7 @@ export function DemoAccountDialog({
                   setError("");
                 }}
               >
-                <SelectTrigger id="demo-role">
+                <SelectTrigger id="demo-role" aria-required="true">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -248,7 +252,7 @@ export function DemoAccountDialog({
             </Field>
             {role === "sales_force" && (
               <Field>
-                <FieldLabel htmlFor="demo-sf">
+                <FieldLabel htmlFor="demo-sf" required>
                   Sales Force tanpa pemilik
                 </FieldLabel>
                 <Select
@@ -260,7 +264,7 @@ export function DemoAccountDialog({
                   }))}
                   onValueChange={(value) => setSf(value ?? "")}
                 >
-                  <SelectTrigger id="demo-sf">
+                  <SelectTrigger id="demo-sf" aria-required="true">
                     <SelectValue placeholder="Pilih Sales Force" />
                   </SelectTrigger>
                   <SelectContent>
