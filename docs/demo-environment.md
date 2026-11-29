@@ -1,5 +1,9 @@
 # T1 — Demo authentication and test environments
 
+Writable Sales Force reporting is available behind `DEMO_WRITE_ENABLED=true`.
+Admin sandbox parity remains unfinished and demo management is denied. See the
+[current status, architecture, limitations and runbook](demo-writable-reporting.md).
+
 ## Local Web + API, without Telegram
 
 From the repository root (Node 24, pnpm 10):
@@ -16,7 +20,8 @@ pnpm dev:web
 ```
 
 For existing private local vars, add `APP_ENV="local"`,
-`DEMO_AUTH_ENABLED="true"`, `WEB_ORIGINS="http://localhost:5173"` and leave
+`DEMO_AUTH_ENABLED="true"`, `DEMO_WRITE_ENABLED="true"`,
+`WEB_ORIGINS="http://localhost:5173"` and leave
 `TELEGRAM_CLIENT_ID=""`. Restart Wrangler after changes. Open
 `http://localhost:5173/login`. Choose a named account under **Demo Login**.
 No Bot startup, token, webhook, tunnel, BotFather configuration or Telegram SDK
@@ -43,7 +48,7 @@ Wrangler tracks applied migrations; running local migration apply again is safe.
 - Sessions remain random opaque tokens, SHA-256 hashes in `web_sessions`,
   60-minute absolute expiry, live status/role/association checks, existing logout.
   No password, JWT application session, fake authorization or second database.
-- An active authenticated Admin can `POST /admin/users/demo` with
+- An active **real Telegram-backed Admin** can `POST /admin/users/demo` with
   `{ displayName, role, salesForceId?, operationId }`. SF requires an existing
   unclaimed master; other roles forbid an association input. Names are trimmed,
   1–256 characters, without control characters. Invalid input is 400, missing or
@@ -63,7 +68,9 @@ Wrangler tracks applied migrations; running local migration apply again is safe.
 - Web management has nullable Telegram fields plus `displayName`. Telegram Bot
   Demo Mode now selects the same eligible accounts through a separate D1 credential;
   demo accounts never acquire a Telegram identity. See [Telegram Demo Mode](telegram-demo-mode.md).
-- Business write policy is unchanged: public Visit/Stock Report POSTs stay denied.
+- Visit/Stock Report POSTs permit eligible demo SF sessions only when both demo
+  flags and the environment gate pass, and both operational parents are explicitly
+  demo-owned. Otherwise demo submission is denied; real SF behavior is preserved.
 
 ## Deterministic data
 

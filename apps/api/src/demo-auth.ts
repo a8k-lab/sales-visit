@@ -1,12 +1,19 @@
 export const demoAccountQuery = `SELECT u.id, trim(u.display_name) AS name,
   u.role, u.sales_force_id AS salesForceId FROM users u`;
 
-export const demoEnabled = (env: {
+export type DemoEnvironment = {
   DEMO_AUTH_ENABLED?: string;
+  DEMO_WRITE_ENABLED?: string;
   APP_ENV?: string;
-}) =>
+};
+
+export const demoEnabled = (env: DemoEnvironment) =>
   env.DEMO_AUTH_ENABLED === "true" &&
   ["local", "staging"].includes(env.APP_ENV ?? "");
+
+// Exact values only: production and unknown environments cannot opt in.
+export const demoWriteEnabled = (env: DemoEnvironment) =>
+  demoEnabled(env) && env.DEMO_WRITE_ENABLED === "true";
 
 export const demoEligibility = `u.status = 'active'
   AND u.role IN ('admin','supervisor','sales_force')

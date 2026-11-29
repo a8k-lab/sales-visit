@@ -11,6 +11,7 @@
   "vars": {
     "APP_ENV": "staging",
     "DEMO_AUTH_ENABLED": "true",
+    "DEMO_WRITE_ENABLED": "false",
     "TELEGRAM_CLIENT_ID": "",
     "WEB_ORIGINS": "https://staging.example.invalid",
   },

@@ -3,6 +3,7 @@
 WEB_ORIGINS="http://localhost:5173"
 APP_ENV="local"
 DEMO_AUTH_ENABLED="true"
+DEMO_WRITE_ENABLED="true"
 
 # Optional for Web login: your separate test bot's BotFather OIDC Client ID.
 # Empty disables Telegram Login only. Demo Login needs neither OIDC nor Bot startup.

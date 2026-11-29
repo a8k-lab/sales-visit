@@ -35,7 +35,9 @@ export function supervisorAssignmentRoutes() {
     "/supervisor-assignment-groups",
   ]) {
     app.use(path, async (c, next) => {
-      const account = await sessionAccount(c.req.raw, c.env.DB);
+      const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
+      // Demo administrative target scoping is not implemented here yet.
+      if (account?.demo) return c.json({ error: "Forbidden" }, 403);
       if (!account) return c.json({ error: "Unauthorized" }, 401);
       if (account.role !== "admin") return c.json({ error: "Forbidden" }, 403);
       c.set("account", account);

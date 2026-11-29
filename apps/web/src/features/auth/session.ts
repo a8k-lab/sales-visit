@@ -5,6 +5,7 @@ export interface Account {
   name: string;
   role: "admin" | "supervisor" | "sales_force";
   salesForceId: string | null;
+  demo?: { environment: string; writable: boolean };
 }
 const key = "sales-visit.web-session";
 let account: Account | null = null;

@@ -93,8 +93,11 @@ test("demo sessions persist, take precedence, switch accounts, expire and logout
     )
     .bind(expiredAt - 3600000, expiredAt)
     .run();
+  assert.equal((await f.api.me(f.actor)).data, null);
+  assert.equal((await f.api.demoStatus(f.actor)).code, "expired");
+  assert.equal((await f.api.disable(f.actor, {})).code, "forbidden");
+  await f.api.demoLogout(f.actor);
   assert.equal((await f.api.me(f.actor)).data.id, real.id);
-  assert.equal((await f.api.demoStatus(f.actor)).data, null);
   assert.deepEqual(
     (await f.db.prepare("SELECT * FROM telegram_identities").all()).results,
     before.results
@@ -271,6 +274,7 @@ test("gate defaults off and always rejects production; existing credentials cann
     { DEMO_AUTH_ENABLED: "TRUE" },
     { DEMO_AUTH_ENABLED: "false" },
   ]) {
+    await f.login("demo-admin-01");
     const api = botService({ ...f.env, ...config });
     assert.equal((await api.demoAccounts(f.actor)).ok, false);
     assert.equal(
@@ -278,8 +282,9 @@ test("gate defaults off and always rejects production; existing credentials cann
       "disabled"
     );
     assert.equal((await api.demoStatus(f.actor)).code, "disabled");
-    assert.equal((await api.demoLogout(f.actor)).code, "disabled");
-    assert.equal((await api.me(f.actor)).data, null);
+    assert.equal((await api.me(f.actor)).code, "forbidden");
+    // Explicit logout is always permitted to clear the fail-closed tombstone.
+    assert.equal((await api.demoLogout(f.actor)).ok, true);
   }
   assert.equal(
     (await botService({ ...f.env, APP_ENV: "staging" }).demoStatus(f.actor)).ok,

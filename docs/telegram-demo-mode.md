@@ -1,5 +1,9 @@
 # Telegram Bot Demo Mode
 
+See [writable reporting status and limitations](demo-writable-reporting.md): eligible
+Demo SF sessions can persist real Visits when writes are enabled. Admin sandbox
+management is still denied; this is not full writable role parity.
+
 ## Local setup (no deployment or webhook changes)
 
 Use Node 24 and pnpm 10. From the repository root:
@@ -15,6 +19,7 @@ In the ignored `apps/api/.dev.vars`, explicitly set:
 ```dotenv
 APP_ENV="local"
 DEMO_AUTH_ENABLED="true"
+DEMO_WRITE_ENABLED="true"
 ```
 
 Restart API and Bot in separate terminals with `pnpm dev:api` and `pnpm dev:bot`.
@@ -37,12 +42,14 @@ With an already configured **dedicated test bot**, in private chat:
    Supervisor schedule queries retain current team-assignment scope.
 4. Sales Force: `/jadwal semua` reads only its own synthetic schedules;
    monitoring/Admin commands remain forbidden. `/buatlaporankunjungan` and
-   `/salesvisit` run the complete Visit wizard as an isolated simulation; use
-   `/konfirmasi` or inline buttons to simulate confirmation and `/batal` to cancel.
+   `/salesvisit` run the complete Visit wizard; `/konfirmasi` or inline buttons
+   persist a real demo Visit when writes are enabled. With writes disabled, the
+   same wizard remains an isolated simulation. `/batal` cancels the draft.
 5. `/demo_login account_id` switches accounts and starts a new one-hour session.
    Invalid/ineligible account selections leave the existing session unchanged.
 6. `/demo_logout` deletes the demo credential; the original Telegram
-   registration/role returns unchanged. Expiry also restores normal authentication.
+   registration/role returns unchanged. Expiry requires re-login or explicit logout;
+   an expired demo credential never silently restores real-account authority.
 
 Demo **operational data remains read-only**: registration, user administration,
 Outlet/schedule changes and real Visit/Stock Report submissions remain forbidden.

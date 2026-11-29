@@ -53,7 +53,14 @@ export function DashboardLayout() {
             tabIndex={-1}
             className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-4 outline-none md:p-6 lg:p-8"
           >
-            <Outlet />
+            {account?.demo && (
+              <p role="status" className="text-muted-foreground text-sm">
+                {account.demo.writable
+                  ? "🧪 Demo Mode — Laporan kunjungan dan stok tersimpan di database Development. Pengelolaan Admin belum tersedia."
+                  : "🧪 Demo Mode — Hanya baca; laporan Telegram berupa simulasi."}
+              </p>
+            )}
+            <Outlet key={account?.id} />
           </div>
           <footer className="text-muted-foreground px-4 py-4 text-xs md:px-8">
             Sales Visit · Data sesuai hak akses · Waktu dalam WIB.

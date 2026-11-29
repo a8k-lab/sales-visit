@@ -107,23 +107,24 @@ export function helpSections(
     );
   }
   if (role === "sales_force") {
+    const simulation = readOnly && !(demo.ok && demo.data?.writable);
     sections.push(
       section("📅 Monitoring", [
         "/jadwal — Lihat jadwal dan detail Outlet kunjungan sendiri.",
       ])
     );
     sections.push(
-      section(readOnly ? "🧪 Simulasi Kunjungan" : "📋 Kunjungan", [
-        readOnly
+      section(simulation ? "🧪 Simulasi Kunjungan" : "📋 Kunjungan", [
+        simulation
           ? "/buatlaporankunjungan — Simulasi laporan kunjungan outlet"
           : "/buatlaporankunjungan — Membuat laporan kunjungan outlet",
-        readOnly
+        simulation
           ? "/salesvisit — Mulai atau lanjutkan simulasi kunjungan."
           : "/salesvisit — Mulai atau lanjutkan draf Visit (perintah lama).",
-        readOnly
+        simulation
           ? "/konfirmasi — Konfirmasi simulasi; bukan data operasional."
           : "/konfirmasi — Simpan Visit atau cek hasilnya.",
-        readOnly
+        simulation
           ? "/batal — Batalkan draf simulasi."
           : "/batal — Batalkan draf Visit.",
       ])
@@ -133,7 +134,7 @@ export function helpSections(
     sections.push(
       section("🧪 Demo Mode", [
         "/demo — Daftar akun demo.",
-        "/demo_login account_id — Pilih atau ganti akun demo (hanya baca).",
+        "/demo_login account_id — Pilih atau ganti akun demo.",
         "/demo_status — Lihat akun demo dan sisa sesi.",
         "/demo_logout — Keluar demo dan pulihkan akses Telegram.",
         ...(role === "admin" && !readOnly

@@ -35,10 +35,10 @@
     "build:web:local": "VITE_API_URL=http://localhost:8788 node scripts/build-web-dev.mjs",
     "preview:web:local": "pnpm build:web:local && pnpm --filter @sales-visit/web exec wrangler dev --config wrangler.dev.jsonc --port 8787",
     "deploy:web:dev": "pnpm build:web:dev && cd apps/web && pnpm exec wrangler deploy --config wrangler.dev.jsonc",
-    "deploy:api:dev": "cd apps/api && pnpm exec wrangler deploy --config wrangler.dev.jsonc",
-    "deploy:bot:dev": "cd apps/bot && pnpm exec wrangler deploy --config wrangler.dev.jsonc",
-    "db:migrate:dev": "pnpm --filter @sales-visit/api exec wrangler d1 migrations apply DB --remote --config wrangler.dev.jsonc",
-    "db:seed:demo:dev": "pnpm --filter @sales-visit/api exec wrangler d1 execute DB --remote --config wrangler.dev.jsonc --file seeds/demo.sql"
+    "deploy:api:dev": "node scripts/dev-sandbox-config.mjs && cd apps/api && pnpm exec wrangler deploy --config wrangler.dev.jsonc",
+    "deploy:bot:dev": "node scripts/dev-sandbox-config.mjs && cd apps/bot && pnpm exec wrangler deploy --config wrangler.dev.jsonc",
+    "db:migrate:dev": "node scripts/dev-sandbox-config.mjs && pnpm --filter @sales-visit/api exec wrangler d1 migrations apply DB --remote --config wrangler.dev.jsonc",
+    "db:seed:demo:dev": "node scripts/dev-sandbox-config.mjs && pnpm --filter @sales-visit/api exec wrangler d1 execute DB --remote --config wrangler.dev.jsonc --file seeds/demo.sql"
   },
   "devDependencies": {
     "jsonc-parser": "3.3.1",

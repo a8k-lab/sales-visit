@@ -1,6 +1,7 @@
 import type { BotActor, BotIdentityService } from "@sales-visit/contracts";
 
 import { botBusiness } from "./bot-business.ts";
+import { demoEnabled, demoWriteEnabled } from "./demo-auth.ts";
 import { IdentityOperations } from "./identity.ts";
 import { OutletOperations } from "./outlets.ts";
 import { ScheduleOperations } from "./schedules.ts";
@@ -10,8 +11,8 @@ import { VisitWizard } from "./visits/wizard.ts";
 
 type Env = ApiBindings;
 // Sole RPC actor routing point. No caller-supplied demo account, role or mode.
-// Operational mutations remain forbidden in Demo Mode. The Visit wizard alone
-// may write isolated simulation state, never via real identity/write operations.
+// Administrative mutations stay denied until target-level sandbox scoping exists.
+// The shared Visit operation supports explicitly authorized development writes.
 export function botService(env: Env): BotIdentityService {
   const demo = new TelegramDemo(env);
   const identity = new IdentityOperations(env.DB);
@@ -22,7 +23,9 @@ export function botService(env: Env): BotIdentityService {
     real: () => Promise<T>,
     selected: () => Promise<T>
   ) {
-    return (await demo.active(actor)) ? selected() : real();
+    if (!(await demo.active(actor))) return real();
+    if (!demoEnabled(env)) return { ok: false, code: "forbidden" } as const;
+    return selected();
   }
   async function write<T>(actor: BotActor, real: () => Promise<T>) {
     return (await demo.active(actor))
@@ -105,7 +108,10 @@ export function botService(env: Env): BotIdentityService {
         }
         return new VisitWizard(
           env.DB,
-          new DemoVisitStore(env.DB, selected)
+          new DemoVisitStore(env.DB, selected, {
+            writable: demoWriteEnabled(env),
+            environment: env.APP_ENV!,
+          })
         ).handle(actor, input);
       } catch {
         return { ok: false, code: "unavailable" };

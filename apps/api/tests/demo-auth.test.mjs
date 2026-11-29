@@ -74,6 +74,24 @@ async function setup(t) {
   return { db, seed, request, post, login, authed, operation, count };
 }
 
+// Management regressions exercise a real Admin, not an unrestricted demo credential.
+async function realAdmin(f) {
+  await f.db
+    .prepare(
+      "INSERT INTO telegram_identities(user_id,telegram_user_id,first_name) VALUES ('demo-admin-01','700','Real Admin')"
+    )
+    .run();
+  const token = "a".repeat(64),
+    now = Date.now();
+  await f.db
+    .prepare(
+      "INSERT INTO web_sessions(token_hash,user_id,created_at,expires_at) VALUES (?,'demo-admin-01',?,?)"
+    )
+    .bind(await hashToken(token), now, now + 3600000)
+    .run();
+  return { token };
+}
+
 test("demo is explicitly local/staging only, independent of Telegram configuration", async (t) => {
   const f = await setup(t);
   for (const APP_ENV of ["local", "staging"]) {
@@ -172,10 +190,8 @@ test("disabled, malformed, unassociated, and Telegram-linked users cannot demo l
     .prepare("UPDATE web_sessions SET user_id='demo-sf-04' WHERE token_hash=?")
     .bind(await hashToken(session.token))
     .run();
-  assert.equal(
-    (await (await f.authed("/auth/me", session.token)).json()).account.name,
-    "Profil Telegram"
-  );
+  // A demo credential must not inherit real-account authority after linking.
+  assert.equal((await f.authed("/auth/me", session.token)).status, 401);
   const bot = await new IdentityOperations(f.db).me({
     telegramUserId: "123456",
   });
@@ -197,7 +213,11 @@ test("opaque D1 sessions enforce live roles, disabling, expiry and logout", asyn
   await f.db
     .prepare("UPDATE users SET role='admin' WHERE id='demo-supervisor-01'")
     .run();
-  assert.equal((await f.authed("/admin/users", token)).status, 200);
+  assert.equal((await f.authed("/admin/users", token)).status, 403);
+  assert.equal(
+    (await (await f.authed("/auth/me", token)).json()).account.role,
+    "admin"
+  );
   await f.db
     .prepare("UPDATE users SET status='disabled' WHERE id='demo-supervisor-01'")
     .run();
@@ -215,9 +235,9 @@ test("opaque D1 sessions enforce live roles, disabling, expiry and logout", asyn
   assert.equal((await f.authed("/auth/me", second.token)).status, 401);
 });
 
-test("Admin demo creation is audited, guarded, atomic and association-exclusive", async (t) => {
+test("real Admin demo creation is audited, guarded, atomic and association-exclusive", async (t) => {
   const f = await setup(t);
-  const admin = await f.login();
+  const admin = await realAdmin(f);
   const supervisor = await f.login("demo-supervisor-01");
   const input = {
     displayName: "  Wulan Safitri  ",
@@ -241,7 +261,7 @@ test("Admin demo creation is audited, guarded, atomic and association-exclusive"
   assert.equal(response.status, 201);
   const { id } = await response.json();
   assert.equal((await f.login(id)).account.name, "Wulan Safitri");
-  assert.equal(await f.count("telegram_identities"), 0);
+  assert.equal(await f.count("telegram_identities"), 1);
   const audit = await f.db
     .prepare("SELECT * FROM access_audit WHERE target_user_id=?")
     .bind(id)
@@ -348,7 +368,7 @@ test("Admin demo creation is audited, guarded, atomic and association-exclusive"
 
 test("creation rechecks live Admin authority in the transaction", async (t) => {
   const f = await setup(t);
-  const admin = await f.login();
+  const admin = await realAdmin(f);
   const before = await f.count("users");
   for (const [change, expected] of [
     ["role='supervisor'", 403],
@@ -385,9 +405,9 @@ test("creation rechecks live Admin authority in the transaction", async (t) => {
   }
 });
 
-test("demo lifecycle mutations preserve Admin protection and Sales Force ownership", async (t) => {
+test("real Admin demo lifecycle mutations preserve Admin protection and Sales Force ownership", async (t) => {
   const f = await setup(t);
-  const admin = await f.login();
+  const admin = await realAdmin(f);
   const sf = await f.login("demo-sf-01");
   const mutate = (action, userId, rest = {}) =>
     f.post(
@@ -488,10 +508,8 @@ test("deterministic seeds preserve existing data and real role-based monitoring 
     telegramUserId: "123",
   });
   assert.equal(botUsers.code, "forbidden");
-  const supervisors = await (
-    await f.authed("/supervisors", admin.token)
-  ).json();
-  assert.equal(supervisors.items[0].name, "Agus Setiawan");
+  // Until sandbox target scoping exists, demo Admin cannot enumerate this directory.
+  assert.equal((await f.authed("/supervisors", admin.token)).status, 403);
 });
 
 test("demo schedule seed preserves edits on primary-key and assignment conflicts", async (t) => {

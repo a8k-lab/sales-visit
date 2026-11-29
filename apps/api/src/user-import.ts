@@ -202,7 +202,7 @@ export async function validateImport(db: D1Database, rows: ImportRow[]) {
 export function userImportRoutes() {
   const app = new Hono<WebEnv>();
   app.use("*", async (c, next) => {
-    const account = await sessionAccount(c.req.raw, c.env.DB);
+    const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
     // Real Telegram-backed Admin only: demo accounts cannot import real users.
     const real = await c.env.DB.prepare(

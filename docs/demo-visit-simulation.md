@@ -1,4 +1,8 @@
-# Sales Force demo Visit simulation
+# Sales Force demo Visit simulation (read-only fallback)
+
+This document describes the `DEMO_WRITE_ENABLED` missing/false fallback and its
+original implementation. With authorized `DEMO_WRITE_ENABLED=true`, demo SF reports
+persist real Visits instead. See [current reporting architecture and limitations](demo-writable-reporting.md).
 
 Implemented on clean `main` at `78e5892`. No deployment, remote migration, demo
 refresh, commit or push was performed.

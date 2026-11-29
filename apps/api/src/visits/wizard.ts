@@ -40,6 +40,7 @@ const TTL = 24 * 3600000;
 const active = new Set(["outlet", "time", "notes", "followUp", "review"]);
 export type WizardRow = {
   simulation?: true;
+  demo?: true;
   userId: string;
   currentSf: string;
   key: string | null;
@@ -63,6 +64,7 @@ const view = (row: Row): VisitDraftView | null =>
   row.key
     ? {
         ...(row.simulation ? { simulation: true as const } : {}),
+        ...(row.demo ? { demo: true as const } : {}),
         draftKey: row.key,
         revision: row.revision,
         step: row.step,
@@ -231,15 +233,21 @@ export class VisitWizard {
     if (row.step === "submitting") {
       if (action !== "cancel") return success(row, "busy");
       if (this.demo) {
-        await this.change(
+        const id = await submissionId(
+          { salesForceId: row.salesForceId, submissionChannel: "telegram" },
+          row.key,
+          "visit"
+        );
+        const latest = await this.demo.cancelSubmitting(
           actor,
           row,
           messageId,
-          "step='cancelled',payload='{}'",
-          []
+          id
         );
-        const latest = await this.read(actor);
-        return latest ? success(latest) : { ok: false, code: "demo_expired" };
+        if (!latest) return { ok: false, code: "demo_expired" };
+        return latest.step === "submitting"
+          ? this.submit(actor, latest)
+          : success(latest);
       }
       const id = await submissionId(
         { salesForceId: row.salesForceId, submissionChannel: "telegram" },
@@ -400,8 +408,8 @@ export class VisitWizard {
     if (row.step === "submitted" && row.visitId) return success(row);
     const payload = readPayload(row.payload);
     if (this.demo) {
-      // Same report and timestamp contract as real writes, but a dedicated
-      // ephemeral receipt. Never call createVisit or construct an operational ID.
+      // The adapter retains simulation fallback, or invokes the same guarded
+      // createVisit operation as Web when writable development is authorized.
       const report = visitReportSchema.safeParse(payload);
       const parsed = report.success
         ? createVisitSchema.safeParse({
@@ -413,7 +421,7 @@ export class VisitWizard {
           })
         : null;
       if (!parsed?.success) return success(row, "invalid_input");
-      const latest = await this.demo.confirm(actor, row, parsed.data.outletId);
+      const latest = await this.demo.confirm(actor, row, parsed.data);
       if (!latest) return { ok: false, code: "demo_expired" };
       if (latest.key !== row.key) return success(latest, "stale");
       return success(

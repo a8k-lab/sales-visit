@@ -41,9 +41,10 @@ const denied = async (request: Request, db: D1Database) =>
 export function outletManagementRoutes() {
   const app = new Hono<WebEnv>();
   app.use("*", async (c, next) => {
-    const account = await sessionAccount(c.req.raw, c.env.DB);
+    const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
-    if (account.role !== "admin") return c.json({ error: "Forbidden" }, 403);
+    if (account.demo || account.role !== "admin")
+      return c.json({ error: "Forbidden" }, 403);
     await next();
   });
   app.use(

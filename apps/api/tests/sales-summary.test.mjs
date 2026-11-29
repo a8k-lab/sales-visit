@@ -114,7 +114,7 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
       .bind(id, outlet, sf, time, clock.month, clock.year, money, cvm, cvm, cvm)
       .run();
   const app = createApp(),
-    env = { DB: db };
+    env = { DB: db, APP_ENV: "local", DEMO_AUTH_ENABLED: "true" };
   const request = (path, who = "s1", init = {}) =>
     app.request(
       path,
@@ -416,7 +416,7 @@ test("refresh runs against isolated real D1 and populates an operational Sales d
   const response = await createApp().request(
     "/dashboard/summary",
     { headers: { Authorization: `Bearer ${token}` } },
-    { DB: db }
+    { DB: db, APP_ENV: "local", DEMO_AUTH_ENABLED: "true" }
   );
   assert.equal(response.status, 200);
   const s = await response.json();
@@ -439,7 +439,7 @@ test("refresh runs against isolated real D1 and populates an operational Sales d
           ...init.headers,
         },
       },
-      { DB: db }
+      { DB: db, APP_ENV: "local", DEMO_AUTH_ENABLED: "true" }
     );
   const schedules = await (await request("/schedules")).json();
   assert.ok(schedules.items.length > 0);

@@ -7,10 +7,16 @@ import {
   type Account,
 } from "@sales-visit/contracts";
 
-import { demoEnabled, demoEligibility, demoAccountQuery } from "./demo-auth.ts";
+import {
+  demoEnabled,
+  demoWriteEnabled,
+  demoEligibility,
+  demoAccountQuery,
+  type DemoEnvironment,
+} from "./demo-auth.ts";
 import type { DemoVisitSession } from "./visits/demo-store.ts";
 
-type DemoEnv = { DB: D1Database; APP_ENV?: string; DEMO_AUTH_ENABLED?: string };
+type DemoEnv = DemoEnvironment & { DB: D1Database };
 export const demoActorCte = `WITH actor AS (
   SELECT u.id AS userId, u.role, u.sales_force_id AS salesForceId FROM users u
   JOIN telegram_demo_sessions session ON session.user_id = u.id
@@ -29,10 +35,10 @@ export class TelegramDemo {
   // A live credential takes precedence even when its account becomes ineligible:
   // fail closed, never silently execute a command as the real Admin underneath.
   async active(actor: BotActor) {
-    if (!this.valid(actor)) return false;
+    if (!botActorSchema.safeParse(actor).success) return false;
     return !!(await this.env.DB.prepare(`SELECT 1 FROM telegram_demo_sessions
-      WHERE telegram_user_id = ? AND expires_at > ?`)
-      .bind(actor.telegramUserId, Date.now())
+      WHERE telegram_user_id = ?`)
+      .bind(actor.telegramUserId)
       .first());
   }
   async accounts(actor: BotActor) {
@@ -127,10 +133,18 @@ export class TelegramDemo {
         ? { ok: false, code: "expired" }
         : { ok: true, data: null };
     const { expiresAt, ...account } = row;
-    return { ok: true, data: { account, expiresAt } };
+    return {
+      ok: true,
+      data: {
+        account,
+        expiresAt,
+        ...(demoWriteEnabled(this.env) ? { writable: true } : {}),
+      },
+    };
   }
   async logout(actor: BotActor): Promise<BotDemoResult> {
-    if (!this.valid(actor)) return { ok: false, code: "disabled" };
+    if (!botActorSchema.safeParse(actor).success)
+      return { ok: false, code: "invalid" };
     await this.env.DB.prepare(
       "DELETE FROM telegram_demo_sessions WHERE telegram_user_id = ?"
     )

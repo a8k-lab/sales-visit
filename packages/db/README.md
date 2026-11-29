@@ -4,13 +4,21 @@ Private ESM workspace package owning Drizzle schemas, relations, and versioned
 SQLite migrations for Cloudflare D1. Domain: [`CONTEXT.md`](../../CONTEXT.md)
 and ADRs 0002–0005. No API, auth, frontend, or Telegram dependencies.
 
-## Demo Visit simulation migration
+## Writable demo reporting migration
+
+`0018_demo_reporting_audit.sql` adds the demo write audit ledger, persisted Visit
+receipt on isolated demo drafts, and explicit Web credential provenance. No
+business rows or fixture receipts are removed/rebuilt. Apply before deploying
+writable reporting. See [status and limitations](../../docs/demo-writable-reporting.md).
+
+## Demo Visit simulation migration (historical)
 
 `0017_demo_visit_simulation.sql` is deliberately additive, following the existing
 hand-authored 0015/0016 migrations: a `session_key` generation on Telegram demo
 credentials and an ephemeral `telegram_demo_visit_drafts` table. It neither rebuilds
 operational tables nor changes fixture/provenance records. Drafts reference only
-their owning demo credential (delete cascade), never operational Visit/Stock IDs.
+their owning demo credential (delete cascade). Migration 0018 subsequently adds
+an optional operational Visit receipt with a restrictive foreign key.
 Existing credentials preserve read access and acquire a generation on re-login.
 Apply through the existing Wrangler migration runner before the new API/Bot rollout;
 no remote migration runs automatically. See [simulation safety and deployment](../../docs/demo-visit-simulation.md).

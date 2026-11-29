@@ -2,7 +2,7 @@ import { completion, type OperationalSummary } from "@sales-visit/contracts";
 import { createDb, salesForce, sql } from "@sales-visit/db";
 import type { Context } from "hono";
 
-import { demoEligibility } from "./demo-auth.ts";
+import { demoEligibility, demoWriteEnabled } from "./demo-auth.ts";
 import { isDemoAccount } from "./demo-data.ts";
 import { operationalScope } from "./read-scope.ts";
 import { toVisit } from "./records.ts";
@@ -86,7 +86,8 @@ export async function operationalSummary(c: Context<WebEnv>) {
   );
   const result: OperationalSummary = {
     role: account.role,
-    readOnly: demo,
+    readOnly:
+      demo && (account.role !== "sales_force" || !demoWriteEnabled(c.env)),
     name: account.name,
     salesForceId: account.role === "sales_force" ? account.salesForceId : null,
     period: {

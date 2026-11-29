@@ -2,7 +2,13 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 
-import { demoEnabled, demoEligibility, demoAccountQuery } from "./demo-auth.ts";
+import {
+  demoEnabled,
+  demoWriteEnabled,
+  demoEligibility,
+  demoAccountQuery,
+  type DemoEnvironment,
+} from "./demo-auth.ts";
 export { demoEnabled, demoEligibility } from "./demo-auth.ts";
 
 const telegramKeys = createRemoteJWKSet(
@@ -24,6 +30,7 @@ export interface WebAccount {
   role: "admin" | "supervisor" | "sales_force";
   salesForceId: string | null;
   name: string;
+  demo?: { environment: string; writable: boolean };
 }
 export type WebEnv = {
   Bindings: ApiBindings;
@@ -75,17 +82,37 @@ export async function verifyTelegram(
 async function issueSession(
   db: D1Database,
   account: WebAccount,
-  demoOnly = false
+  demoOnly = false,
+  replacedDemoHash?: string
 ) {
   const token = random(),
     now = Date.now(),
     expiresAt = now + 3600000;
   // Recheck demo eligibility in the write itself, not just a preflight read.
-  const issued = await db
-    .prepare(`INSERT INTO web_sessions (token_hash, user_id, created_at, expires_at)
-    SELECT ?, u.id, ?, ? FROM users u WHERE u.id = ? AND (? = 0 OR (${demoEligibility})) RETURNING token_hash`)
-    .bind(await hashToken(token), now, expiresAt, account.id, demoOnly ? 1 : 0)
-    .first();
+  const newHash = await hashToken(token);
+  const insert = db
+    .prepare(`INSERT INTO web_sessions (token_hash, user_id, created_at, expires_at, demo_mode)
+    SELECT ?, u.id, ?, ?, ? FROM users u WHERE u.id = ? AND (? = 0 OR (${demoEligibility})) RETURNING token_hash`)
+    .bind(
+      newHash,
+      now,
+      expiresAt,
+      demoOnly ? 1 : 0,
+      account.id,
+      demoOnly ? 1 : 0
+    );
+  const issued =
+    demoOnly && replacedDemoHash
+      ? (
+          await db.batch([
+            insert,
+            db
+              .prepare(`UPDATE web_sessions SET revoked_at=? WHERE token_hash=? AND demo_mode=1
+          AND EXISTS(SELECT 1 FROM web_sessions WHERE token_hash=?)`)
+              .bind(now, replacedDemoHash, newHash),
+          ])
+        )[0]?.results[0]
+      : await insert.first();
   return issued ? { token, expiresAt, account } : null;
 }
 
@@ -113,18 +140,34 @@ export async function liveAccount(
   }
   return row;
 }
-export async function sessionAccount(request: Request, db: D1Database) {
+export async function sessionAccount(
+  request: Request,
+  db: D1Database,
+  env: DemoEnvironment = {}
+) {
   const match = /^Bearer ([a-f0-9]{64})$/.exec(
     request.headers.get("Authorization") ?? ""
   );
   if (!match) return null;
   const hash = await hashToken(match[1]!);
   const session = await db
-    .prepare(`SELECT user_id AS userId FROM web_sessions
+    .prepare(`SELECT user_id AS userId, demo_mode AS demoMode FROM web_sessions
     WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`)
     .bind(hash, Date.now())
-    .first<{ userId: string }>();
-  return session ? liveAccount(db, session.userId) : null;
+    .first<{ userId: string; demoMode: number }>();
+  const account = session ? await liveAccount(db, session.userId) : null;
+  if (!account) return null;
+  const real = await db
+    .prepare("SELECT 1 FROM telegram_identities WHERE user_id=?")
+    .bind(account.id)
+    .first();
+  // A demo credential cannot become a real credential after account linking.
+  if (real) return session!.demoMode ? null : account;
+  if (!demoEnabled(env)) return null;
+  return {
+    ...account,
+    demo: { environment: env.APP_ENV!, writable: demoWriteEnabled(env) },
+  };
 }
 export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
   const app = new Hono<WebEnv>();
@@ -200,7 +243,19 @@ export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
       .first();
     const account = eligible && (await liveAccount(c.env.DB, input.userId));
     if (!account) return c.json({ error: "Login failed" }, 401);
-    const session = await issueSession(c.env.DB, account, true);
+    account.demo = {
+      environment: c.env.APP_ENV!,
+      writable: demoWriteEnabled(c.env),
+    };
+    const previous = /^Bearer ([a-f0-9]{64})$/.exec(
+      c.req.header("Authorization") ?? ""
+    );
+    const session = await issueSession(
+      c.env.DB,
+      account,
+      true,
+      previous ? await hashToken(previous[1]!) : undefined
+    );
     return session ? c.json(session) : c.json({ error: "Login failed" }, 401);
   });
   app.get("/config", (c) =>
@@ -292,7 +347,7 @@ export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
     return c.json({ ok: true });
   });
   app.use("*", async (c, next) => {
-    const account = await sessionAccount(c.req.raw, c.env.DB);
+    const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
     c.set("account", account);
     await next();

@@ -360,7 +360,10 @@ test("authenticated text login reaches real D1; help follows demo role and old c
     .bind(expired - 3600000, expired)
     .run();
   await command("/demo_status");
-  assert.match(lastText(), /tidak aktif/);
+  assert.match(lastText(), /tidak lagi tersedia/);
+  await command("/help");
+  assert.doesNotMatch(lastText(), /\/approve —/);
+  await command("/demo_logout");
   await command("/help");
   assert.match(lastText(), /\/approve —/);
   assert.deepEqual(

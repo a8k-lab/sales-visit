@@ -28,8 +28,9 @@ export const webAccountQuery = `SELECT u.id, u.display_name AS displayName,
 const adminGuard = `EXISTS (SELECT 1 FROM users a JOIN telegram_identities ai ON ai.user_id = a.id
   WHERE ai.telegram_user_id = ? AND a.status = 'active' AND a.role = 'admin')`;
 export const webAdminGuard = `EXISTS (SELECT 1 FROM web_sessions session JOIN users a ON a.id = session.user_id
-  WHERE session.token_hash = ? AND session.revoked_at IS NULL
-    AND session.expires_at > unixepoch('subsec') * 1000 AND a.status = 'active' AND a.role = 'admin')`;
+  WHERE session.token_hash = ? AND session.demo_mode=0 AND session.revoked_at IS NULL
+    AND session.expires_at > unixepoch('subsec') * 1000 AND a.status = 'active' AND a.role = 'admin'
+    AND EXISTS(SELECT 1 FROM telegram_identities real_actor WHERE real_actor.user_id=a.id))`;
 type Authority = BotActor | { sessionHash: string; operationId: string };
 function authority(actor: Authority) {
   if ("sessionHash" in actor) {

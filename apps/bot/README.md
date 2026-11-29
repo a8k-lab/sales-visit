@@ -173,15 +173,17 @@ kunjungan outlet**) to start/resume the existing durable Visit wizard. `/salesvi
 is retained as an alias. Week and Ya/Tidak choices and final confirmation have
 inline buttons; `/batal`, text answers and `/konfirmasi` remain compatible.
 
-Sales Force demo accounts can now complete the same wizard as an isolated
-simulation: no operational report ID or operational data writes. Apply additive
-migration 0017 before API/Bot rollout, then re-login existing demo sessions once.
-See [demo simulation and tests](../../docs/demo-visit-simulation.md).
+With both demo flags enabled in an approved development environment, demo Sales
+Force accounts persist real Visits through the shared operation and return actual
+report IDs. With writes disabled, the wizard remains an isolated simulation.
+Apply migrations through 0018 before API/Bot rollout, then re-login existing demo
+sessions. See [writable reporting status and limitations](../../docs/demo-writable-reporting.md).
 
 After deployment, send `/help` or `/start` in the private chat to synchronize its
 role-aware Telegram command menu. Demo login/switch/logout also synchronizes it.
-Demo SF menus label the four Visit commands as simulation; Admin/Supervisor demo
-menus omit them. All operational demo mutations remain forbidden. No BotFather/global
+Demo SF menus use normal reporting labels when writable, simulation labels otherwise;
+Admin/Supervisor demo menus omit SF entry. Administrative demo mutations remain
+forbidden pending safe target scoping. No BotFather/global
 command update or webhook rotation is required. See the
 [command reference](../../docs/telegram-bot-reference.md#telegram-command-menu-synchronization).
 

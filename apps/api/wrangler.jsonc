@@ -7,6 +7,7 @@
   "vars": {
     "APP_ENV": "production",
     "DEMO_AUTH_ENABLED": "false",
+    "DEMO_WRITE_ENABLED": "false",
     "TELEGRAM_CLIENT_ID": "9213768100",
     "WEB_ORIGINS": "https://sales-visit.up2dul.workers.dev"
   },

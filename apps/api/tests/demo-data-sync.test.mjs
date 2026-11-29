@@ -343,7 +343,7 @@ test("real and mixed-provenance records stay hidden in BOTH demo channels; norma
     )
     .bind(expired - 3600000, expired)
     .run();
-  assert.equal((await f.api.demoStatus(f.actor)).data, null);
+  assert.equal((await f.api.demoStatus(f.actor)).code, "expired");
   assert.equal((await f.api.ownSchedule(f.actor)).code, "forbidden");
   assert.equal(
     (

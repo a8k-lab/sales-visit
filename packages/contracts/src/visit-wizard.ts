@@ -45,6 +45,7 @@ export type VisitDraftStep =
   | "expired";
 export interface VisitDraftView {
   simulation?: true;
+  demo?: true;
   draftKey: string;
   revision: number;
   step: VisitDraftStep;

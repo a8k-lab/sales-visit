@@ -10,6 +10,7 @@ import type { JWTVerifyGetKey } from "jose";
 import { adminUserRoutes } from "./admin-users.ts";
 import { catalogPage, outletDetail } from "./catalog-reads.ts";
 import { dashboardOverview } from "./dashboard.ts";
+import { demoWriteEnabled } from "./demo-auth.ts";
 import { demoOutletPredicate, webDemoCatalogScope } from "./demo-data.ts";
 import {
   createVisit,
@@ -96,22 +97,32 @@ export function createApp(
       try {
         let identity = await resolveIdentity(c.req.raw, c.env);
         if (!identity) {
-          const account = await sessionAccount(c.req.raw, c.env.DB);
+          const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
           if (!account) return c.json({ error: "Unauthorized" }, 401);
-          // Demo personas have no Telegram identity and remain read-only.
-          const real = await c.env.DB.prepare(
-            "SELECT 1 FROM telegram_identities WHERE user_id = ?"
+          if (
+            account.role !== "sales_force" ||
+            !account.salesForceId ||
+            (account.demo && !demoWriteEnabled(c.env))
           )
-            .bind(account.id)
-            .first();
-          if (account.role !== "sales_force" || !account.salesForceId || !real)
             return c.json({ error: "Forbidden" }, 403);
+          const sessionHash = await hashToken(
+            c.req.header("Authorization")!.slice(7)
+          );
+          const sessionId = await hashToken(`demo-audit:${sessionHash}`);
           identity = {
             salesForceId: account.salesForceId,
             submissionChannel: "web",
-            sessionHash: await hashToken(
-              c.req.header("Authorization")!.slice(7)
-            ),
+            sessionHash,
+            ...(account.demo
+              ? {
+                  demo: {
+                    userId: account.id,
+                    actorId: `browser:${sessionId}`,
+                    sessionId,
+                    environment: c.env.APP_ENV!,
+                  },
+                }
+              : {}),
           };
         }
         if (!identity) return c.json({ error: "Unauthorized" }, 401);
@@ -147,7 +158,7 @@ export function createApp(
       )
     )
       return next();
-    const account = await sessionAccount(c.req.raw, c.env.DB);
+    const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
     c.set("account", account);
     if (
@@ -227,14 +238,12 @@ export function createApp(
 
   app.get("/visits/entry-permission", async (c) => {
     const account = c.get("account");
-    const real = await c.env.DB.prepare(
-      "SELECT 1 FROM telegram_identities WHERE user_id = ?"
-    )
-      .bind(account.id)
-      .first();
     return c.json({
       allowed:
-        account.role === "sales_force" && !!account.salesForceId && !!real,
+        account.role === "sales_force" &&
+        !!account.salesForceId &&
+        (!account.demo || demoWriteEnabled(c.env)),
+      demo: account.demo ?? null,
     });
   });
   app.get("/visits", listVisits);

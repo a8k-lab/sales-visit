@@ -48,7 +48,14 @@ export interface DemoAccount {
 }
 export type BotDemoResult =
   | { ok: false; code: "disabled" | "invalid" | "expired" | "unavailable" }
-  | { ok: true; data: { account: DemoAccount; expiresAt: number } | null };
+  | {
+      ok: true;
+      data: {
+        account: DemoAccount;
+        expiresAt: number;
+        writable?: boolean;
+      } | null;
+    };
 export interface BotIdentityService
   extends BotPlanningService, BotVisitService {
   business(

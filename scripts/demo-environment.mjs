@@ -77,9 +77,10 @@ export function validateStaging(api, web, production, env) {
     api.main !== "src/worker.ts" ||
     api.vars?.APP_ENV !== "staging" ||
     api.vars.DEMO_AUTH_ENABLED !== "true" ||
+    api.vars.DEMO_WRITE_ENABLED !== "false" ||
     api.vars.WEB_ORIGINS !== webOrigin.origin ||
     api.vars.TELEGRAM_CLIENT_ID !== "" ||
-    Object.keys(api.vars).length !== 4 ||
+    Object.keys(api.vars).length !== 5 ||
     Object.keys(db).length !== 4 ||
     web.d1_databases ||
     web.assets?.directory !== "./dist" ||

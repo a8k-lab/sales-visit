@@ -113,7 +113,7 @@ export const telegramDemoSessions = sqliteTable(
   ]
 );
 
-// Session-scoped simulation state, never an operational Visit or fixture receipt.
+// Session-scoped demo draft state, separate from real-account drafts and receipts.
 export const telegramDemoVisitDrafts = sqliteTable(
   "telegram_demo_visit_drafts",
   {
@@ -124,6 +124,9 @@ export const telegramDemoVisitDrafts = sqliteTable(
         onDelete: "cascade",
       }),
     sessionKey: text("session_key").notNull(),
+    visitId: text("visit_id").references(() => visits.id, {
+      onDelete: "restrict",
+    }),
     submissionKey: text("submission_key").notNull(),
     salesForceId: text("sales_force_id").notNull(),
     step: text("step").notNull(),
@@ -150,6 +153,35 @@ export const telegramDemoVisitDrafts = sqliteTable(
       "demo_visit_keys",
       sql`length(${t.sessionKey})>0 AND length(${t.submissionKey})>0`
     ),
+  ]
+);
+
+export const demoWriteAudit = sqliteTable(
+  "demo_write_audit",
+  {
+    id: id(),
+    actorId: text("actor_id").notNull(),
+    effectiveUserId: text("effective_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    effectiveRole: text("effective_role").notNull(),
+    operation: text("operation").notNull(),
+    targetId: text("target_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    environment: text("environment").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("demo_write_audit_target").on(t.targetId),
+    check(
+      "demo_write_role",
+      sql`${t.effectiveRole} IN ('admin','supervisor','sales_force')`
+    ),
+    check(
+      "demo_write_environment",
+      sql`${t.environment} IN ('local','staging')`
+    ),
+    check("demo_write_time", sql`typeof(${t.createdAt})='integer'`),
   ]
 );
 
@@ -309,6 +341,7 @@ export const webSessions = sqliteTable(
   "web_sessions",
   {
     tokenHash: text("token_hash").primaryKey().notNull(),
+    demoMode: integer("demo_mode").notNull().default(0),
     userId: text("user_id")
       .notNull()
       .references(() => users.id, {
@@ -325,6 +358,7 @@ export const webSessions = sqliteTable(
       sql`length(${table.tokenHash}) = 64 and ${table.tokenHash} not glob '*[^0-9a-f]*'`
     ),
     check("web_session_expiry", sql`${table.expiresAt} > ${table.createdAt}`),
+    check("web_session_demo_mode", sql`${table.demoMode} IN (0,1)`),
     index("web_session_user_idx").on(table.userId),
     index("web_session_expiry_idx").on(table.expiresAt),
   ]

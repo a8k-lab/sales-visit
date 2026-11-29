@@ -109,7 +109,7 @@ test("demo uses grouped text IDs and explicit login; malformed commands, old cal
   );
   assert.match(
     last(),
-    /\/demo_login account_id[\s\S]*60 menit[\s\S]*hanya baca/
+    /\/demo_login account_id[\s\S]*60 menit[\s\S]*konfigurasi Development/
   );
   assert.ok(deliveries.every((d) => !d.payload.reply_markup));
   const before = calls.length;

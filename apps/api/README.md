@@ -21,7 +21,8 @@ curl --fail http://localhost:8787/health
 ```
 
 The example sets `WEB_ORIGINS=http://localhost:5173` for local Web CORS only.
-The example enables Demo Login with `APP_ENV=local` and `DEMO_AUTH_ENABLED=true`.
+The example enables Demo Login with `APP_ENV=local`, `DEMO_AUTH_ENABLED=true`
+and persisted SF reporting with `DEMO_WRITE_ENABLED=true`.
 Run `pnpm db:migrate:local` and `pnpm db:seed:demo:local`, then start Web; no Bot
 or Telegram configuration is needed. Set `TELEGRAM_CLIENT_ID` only if testing
 Telegram Login; otherwise leave it empty (only Telegram Login fails closed). Restart
@@ -30,14 +31,16 @@ local setup or broaden the allowlist to `*`.
 
 Dev, root migration/seed commands and local Admin bootstrap all use
 `apps/api/.wrangler/state`. The database package's own sandbox is separate.
-Seeding is idempotent and does not reset data. To start fresh, stop the Workers,
-remove only `apps/api/.wrangler/state`, then rerun local migrations and seed.
-Never add `--remote` to local commands.
+Seeding is idempotent and does not reset data. Preserve existing local state;
+there is no guarded reset command. Never add `--remote` to local commands.
 
 `/health` is liveness only. Business reads require a valid Web session; public
-HTTP Visit and Stock Report writes require a real active Sales Force session and
+HTTP Visit and Stock Report writes require an active Sales Force session and
 UUID `Idempotency-Key`, with transaction-time authority checks. Linked reports
-may also be submitted with a Visit. Demo accounts remain read-only.
+may also be submitted with a Visit. Eligible demo SF writes additionally require
+both demo flags, an approved environment and explicitly demo-owned operational
+parents. Demo Admin mutations remain denied pending safe target scoping.
+See [writable reporting status and runbook](../../docs/demo-writable-reporting.md).
 `GET /dashboard/summary` serves the same role-scoped aggregation to Web and Bot.
 See [Sales workspace, migration 0016 and demo refresh](../../docs/sales-workspace.md).
 See [demo/staging setup](../../docs/demo-environment.md) or

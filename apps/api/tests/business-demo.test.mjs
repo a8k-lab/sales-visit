@@ -80,8 +80,6 @@ test("new business reads isolate Demo Admin from real data, and all writes fail 
     "/sales-force?view=page",
     "/visits?view=page",
     "/stock-reports?view=page",
-    "/supervisors",
-    "/supervisor-assignments",
   ]) {
     const result = await service.business(actor, { path });
     assert.ok(result.ok, path);
@@ -95,6 +93,8 @@ test("new business reads isolate Demo Admin from real data, and all writes fail 
     false
   );
   for (const [path, method] of [
+    ["/supervisors", "GET"],
+    ["/supervisor-assignments", "GET"],
     ["/admin/user-import/template", "GET"],
     ["/admin/user-import/preview", "POST"],
     ["/admin/user-import/commit", "POST"],

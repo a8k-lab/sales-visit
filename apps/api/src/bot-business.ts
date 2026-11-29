@@ -67,6 +67,8 @@ export async function botBusiness(
   )
     return { ok: false, error: "Parameter tidak valid." };
   const reading = method === "GET";
+  if (reading && body !== undefined)
+    return { ok: false, error: "Parameter tidak valid." };
   if (
     !(reading
       ? reads.has(url.pathname) ||
@@ -96,8 +98,8 @@ export async function botBusiness(
   // Recheck identity and demo eligibility in the session INSERT itself. The Web
   // session and every route guard still recheck the live role/status at use time.
   const issued =
-    await env.DB.prepare(`INSERT INTO web_sessions (token_hash, user_id, created_at, expires_at)
-    SELECT ?, u.id, ?, ? FROM users u WHERE u.status = 'active' AND
+    await env.DB.prepare(`INSERT INTO web_sessions (token_hash, user_id, created_at, expires_at, demo_mode)
+    SELECT ?, u.id, ?, ?, ${inDemo ? 1 : 0} FROM users u WHERE u.status = 'active' AND
     ${inDemo ? `u.id = ? AND ${demoEligibility} AND EXISTS (SELECT 1 FROM telegram_demo_sessions WHERE telegram_user_id = ? AND user_id = u.id AND expires_at > ?)` : `EXISTS (SELECT 1 FROM telegram_identities WHERE user_id = u.id AND telegram_user_id = ?)`}
     RETURNING user_id`)
       .bind(
