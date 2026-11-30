@@ -11,7 +11,7 @@ export function validReadQuery(c: Context<WebEnv>) {
   const path = c.req.path;
   const paging = ["view", "limit", "offset"];
   const allowed =
-    path === "/visits"
+    path === "/visits" || path === "/visits/export.xlsx"
       ? [
           ...paging,
           "salesForceId",
@@ -95,15 +95,19 @@ export function validReadQuery(c: Context<WebEnv>) {
   return true;
 }
 
-export async function listVisits(c: Context<WebEnv>) {
-  const db = createDb(c.env.DB);
-  const user = c.get("account").id;
-  const q = c.req.query();
+export function visitQueryScope(
+  user: string,
+  q: Record<string, string | undefined>
+) {
   // Raw subquery identifiers prevent Drizzle's relational alias remapper from
   // rewriting reporter columns as Visit columns. Never interpolate user SQL.
   const reportScope = sql`report_scope.visit_id = ${visits.id} and ${operationalScope(user, sql`report_scope.reporter_sales_force_id`)}`;
   const hasReports = sql`exists (select 1 from stock_reports report_scope where ${reportScope})`;
-  const conditions = [operationalScope(user, visits.salesForceId)];
+  const conditions = [
+    operationalScope(user, visits.salesForceId),
+    sql`EXISTS(SELECT 1 FROM outlets boundary_outlet WHERE boundary_outlet.id=${visits.outletId}
+      AND boundary_outlet.demo_only=CASE WHEN EXISTS(SELECT 1 FROM telegram_identities boundary_identity WHERE boundary_identity.user_id=${user}) THEN 0 ELSE 1 END)`,
+  ];
   for (const key of [
     "reportingWeek",
     "reportingMonth",
@@ -138,6 +142,13 @@ export async function listVisits(c: Context<WebEnv>) {
       sql`instr(lower(${visits.id} || ' ' || coalesce(${visits.notes}, '') || ' ' || coalesce((select business_id from outlets where id = ${visits.outletId}), '') || ' ' || coalesce((select name from outlets where id = ${visits.outletId}), '') || ' ' || coalesce((select name from sales_force where id = ${visits.salesForceId}), '')), lower(${q.q.trim()})) > 0`
     );
   const where = sql.join(conditions, sql` and `);
+  return { where, reportScope };
+}
+
+export async function listVisits(c: Context<WebEnv>) {
+  const db = createDb(c.env.DB);
+  const q = c.req.query();
+  const { where, reportScope } = visitQueryScope(c.get("account").id, q);
   const rowsQuery = db.query.visits.findMany({
     where,
     limit: Number(q.limit ?? 100),

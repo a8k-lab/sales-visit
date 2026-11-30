@@ -139,6 +139,7 @@ export interface WebUserAccount extends Omit<Account, "telegramUserId"> {
   displayName: string | null;
 }
 export interface ManagedAccount extends WebUserAccount {
+  sandboxIdentity?: string | null;
   salesForceName: string | null;
 }
 export const demoAccountCreateSchema = z
@@ -157,12 +158,15 @@ export const demoAccountCreateSchema = z
     role: z.enum(["admin", "supervisor", "sales_force"]),
     salesForceId: z.string().min(1).max(256).optional(),
     operationId: webOperationIdSchema,
+    pending: z.boolean().optional(),
   })
   .strict()
   .refine((input) =>
-    input.role === "sales_force"
-      ? !!input.salesForceId
-      : input.salesForceId === undefined
+    input.pending
+      ? input.salesForceId === undefined
+      : input.role === "sales_force"
+        ? !!input.salesForceId
+        : input.salesForceId === undefined
   );
 export interface UserPage {
   items: ManagedAccount[];

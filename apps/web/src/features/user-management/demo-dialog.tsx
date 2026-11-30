@@ -1,3 +1,4 @@
+import { UserPlusIcon } from "@phosphor-icons/react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -54,6 +55,7 @@ export function DemoAccountDialog({
   const [name, setName] = useState("");
   const [role, setRole] = useState<Account["role"]>("supervisor");
   const [sf, setSf] = useState("");
+  const [registration, setRegistration] = useState(false);
   const [options, setOptions] = useState<SalesForceOptions>({
     items: [],
     next: null,
@@ -74,7 +76,7 @@ export function DemoAccountDialog({
     const generation = ++optionGeneration.current;
     const current = () => generation === optionGeneration.current;
     setLoading(true);
-    void api<SalesForceOptions>("/admin/users/sales-force-options")
+    void api<SalesForceOptions>("/admin/users/sales-force-options?sandbox=demo")
       .then((result) => {
         if (current()) setOptions(result);
       })
@@ -98,7 +100,7 @@ export function DemoAccountDialog({
     setLoading(true);
     try {
       const result = await api<SalesForceOptions>(
-        `/admin/users/sales-force-options?after=${encodeURIComponent(options.next)}`
+        `/admin/users/sales-force-options?sandbox=demo&after=${encodeURIComponent(options.next)}`
       );
       if (current())
         setOptions((prev) => ({
@@ -128,6 +130,7 @@ export function DemoAccountDialog({
         body: JSON.stringify({
           displayName: name,
           role,
+          ...(registration ? { pending: true } : {}),
           ...(role === "sales_force" ? { salesForceId: sf } : {}),
           operationId,
         }),
@@ -137,6 +140,7 @@ export function DemoAccountDialog({
       setName("");
       setSf("");
       setRole("supervisor");
+      setRegistration(false);
       onMessage("Akun demo berhasil dibuat.");
       try {
         await router.invalidate();
@@ -187,13 +191,18 @@ export function DemoAccountDialog({
         }
       }}
     >
-      <DialogTrigger render={<Button />}>Tambah Akun Demo</DialogTrigger>
+      <DialogTrigger render={<Button />}>
+        <UserPlusIcon data-icon="inline-start" />
+        Tambah Akun Demo
+      </DialogTrigger>
       <DialogContent showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>Tambah Akun Demo</DialogTitle>
           <DialogDescription>
-            Akun aktif tanpa Telegram, hanya untuk lingkungan non-produksi.
-            Admin baru dilindungi dari penonaktifan dan penurunan role.
+            Akun sandbox tanpa Telegram. Buat akun aktif atau permintaan
+            registrasi yang memerlukan persetujuan, hanya di lingkungan
+            non-produksi. Admin baru dilindungi dari penonaktifan dan penurunan
+            role.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -204,6 +213,24 @@ export function DemoAccountDialog({
           className="flex flex-col gap-4"
         >
           <FieldGroup>
+            <Field orientation="horizontal">
+              <Input
+                id="demo-registration"
+                className="size-4"
+                type="checkbox"
+                checked={registration}
+                onChange={(e) => {
+                  setRegistration(e.target.checked);
+                  setRole("supervisor");
+                  setSf("");
+                }}
+                disabled={busy}
+              />
+              <FieldLabel htmlFor="demo-registration">
+                Permintaan registrasi sandbox (menunggu persetujuan, tanpa
+                identitas Telegram)
+              </FieldLabel>
+            </Field>
             <Field>
               <FieldLabel htmlFor="demo-name" required>
                 Nama tampilan
@@ -217,40 +244,42 @@ export function DemoAccountDialog({
                 onChange={(event) => setName(event.target.value)}
               />
             </Field>
-            <Field>
-              <FieldLabel htmlFor="demo-role" required>
-                Role
-              </FieldLabel>
-              <Select
-                value={role}
-                disabled={busy}
-                items={roles.map((value) => ({
-                  value,
-                  label: roleLabel(value),
-                }))}
-                onValueChange={(value) => {
-                  invalidateOptions();
-                  setOptions({ items: [], next: null });
-                  if (value) setRole(value);
-                  setSf("");
-                  setError("");
-                }}
-              >
-                <SelectTrigger id="demo-role" aria-required="true">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {roles.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {roleLabel(value)}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
-            {role === "sales_force" && (
+            {!registration && (
+              <Field>
+                <FieldLabel htmlFor="demo-role" required>
+                  Role
+                </FieldLabel>
+                <Select
+                  value={role}
+                  disabled={busy}
+                  items={roles.map((value) => ({
+                    value,
+                    label: roleLabel(value),
+                  }))}
+                  onValueChange={(value) => {
+                    invalidateOptions();
+                    setOptions({ items: [], next: null });
+                    if (value) setRole(value);
+                    setSf("");
+                    setError("");
+                  }}
+                >
+                  <SelectTrigger id="demo-role" aria-required="true">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {roles.map((value) => (
+                        <SelectItem key={value} value={value}>
+                          {roleLabel(value)}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            {!registration && role === "sales_force" && (
               <Field>
                 <FieldLabel htmlFor="demo-sf" required>
                   Sales Force tanpa pemilik

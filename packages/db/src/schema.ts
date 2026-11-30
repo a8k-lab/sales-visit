@@ -6,6 +6,7 @@ import {
   integer,
   primaryKey,
   sqliteTable,
+  sqliteView,
   text,
   unique,
 } from "drizzle-orm/sqlite-core";
@@ -92,6 +93,32 @@ export const users = sqliteTable(
     index("users_sales_force_idx").on(table.salesForceId),
   ]
 );
+
+export const demoUserOwnership = sqliteTable("demo_user_ownership", {
+  userId: text("user_id")
+    .primaryKey()
+    .notNull()
+    .references(() => users.id, { onDelete: "restrict" }),
+  sandboxIdentity: text("sandbox_identity").unique(),
+  createdAt: createdAt(),
+});
+
+// The definition is hand-authored in 0019; UNION isolates bounded ownership
+// evidence from D1's expression-depth limit in administrative predicates.
+export const demoOwnedUserIds = sqliteView("demo_owned_user_ids", {
+  userId: text("user_id"),
+}).existing();
+export const managementUserScopeView = sqliteView("management_user_scope", {
+  userId: text("user_id"),
+  demoMode: integer("demo_mode"),
+}).existing();
+export const managementSalesForceScopeView = sqliteView(
+  "management_sales_force_scope",
+  {
+    salesForceId: text("sales_force_id"),
+    demoMode: integer("demo_mode"),
+  }
+).existing();
 
 // Demo credentials never create or replace Telegram identity associations.
 export const telegramDemoSessions = sqliteTable(

@@ -4,6 +4,16 @@ Private ESM workspace package owning Drizzle schemas, relations, and versioned
 SQLite migrations for Cloudflare D1. Domain: [`CONTEXT.md`](../../CONTEXT.md)
 and ADRs 0002–0005. No API, auth, frontend, or Telegram dependencies.
 
+## Demo User management ownership migration
+
+`0019_demo_user_ownership.sql` adds a separate ownership/isolated identity table
+and read-only `demo_owned_user_ids`, `management_user_scope` and
+`management_sales_force_scope` authorization views. It enrolls verified existing
+demo identities without changing users, real Telegram links or fixture receipts.
+The views support freshly seeded baseline users and avoid D1's expression
+depth limit in transactional management guards. Apply before the scoped Admin API.
+See [migration evidence, capabilities and deployment](../../docs/demo-admin-and-visit-export.md).
+
 ## Writable demo reporting migration
 
 `0018_demo_reporting_audit.sql` adds the demo write audit ledger, persisted Visit

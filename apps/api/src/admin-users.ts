@@ -17,9 +17,17 @@ import {
   operationWriteBindings,
 } from "./admin-operation.ts";
 import {
+  managementGuard,
+  managementOutcome,
+  managementUserScope,
+  managementSfScope,
+  sandboxAudit,
+  managementDenied,
+} from "./admin-sandbox.ts";
+import { demoWriteEnabled } from "./demo-auth.ts";
+import {
   webAccountQuery as accountQuery,
   IdentityOperations,
-  webAdminGuard,
 } from "./identity.ts";
 import {
   demoEnabled,
@@ -30,15 +38,17 @@ import {
 
 // A failed in-transaction guard may mean logout, expiry, disabling, or demotion
 // since middleware. Reclassify without disclosing target records.
-const denied = async (request: Request, db: D1Database) =>
-  (await sessionAccount(request, db)) ? (403 as const) : (401 as const);
+const denied = managementDenied;
 
 export function adminUserRoutes() {
   const app = new Hono<WebEnv>();
   app.use("*", async (c, next) => {
     const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
-    if (account.demo || account.role !== "admin")
+    if (
+      account.role !== "admin" ||
+      (account.demo && c.req.method === "POST" && !demoWriteEnabled(c.env))
+    )
       return c.json({ error: "Forbidden" }, 403);
     c.set("account", account);
     await next();
@@ -54,6 +64,7 @@ export function adminUserRoutes() {
   // A primary read after the cutoff fences out a delayed POST: either its
   // serialized batch already committed an audit, or its write guard must fail.
   app.get("/operations/new", async (c) => {
+    const webAdminGuard = managementGuard(c.env, !!c.get("account").demo, true);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
     const row = await c.env.DB.withSession("first-primary")
       .prepare(
@@ -71,38 +82,47 @@ export function adminUserRoutes() {
     });
   });
   app.get("/operations/:operationId", async (c) => {
+    const demo = !!c.get("account").demo;
+    const webAdminGuard = managementGuard(c.env, demo);
     const parsed = webOperationIdSchema.safeParse(c.req.param("operationId"));
     if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
     // One primary statement observes both the audit and database clock. Never
     // infer non-commit from a possibly stale replica or a pre-request timestamp.
     const outcome = await c.env.DB.withSession("first-primary")
-      .prepare(`SELECT CASE
-      WHEN EXISTS (SELECT 1 FROM access_audit WHERE id > ? AND id < ?) THEN 'committed'
-      WHEN unixepoch('subsec') * 1000 >= ? THEN 'not_committed'
-      ELSE 'pending' END AS status WHERE ${webAdminGuard}`)
+      .prepare(
+        `SELECT ${managementOutcome("access_audit", demo)} AS status WHERE ${webAdminGuard}`
+      )
       .bind(
         ...operationRange(parsed.data),
+        ...operationRange(parsed.data),
+        hash,
         webOperationDeadline(parsed.data),
         hash
       )
-      .first<WebOperationOutcome>();
+      .first<WebOperationOutcome | { status: "forbidden" }>();
     if (!outcome)
       return c.json(
         { error: "Access denied" },
         await denied(c.req.raw, c.env.DB)
       );
+    if (outcome.status === "forbidden")
+      return c.json({ error: "Access denied" }, 403);
     return c.json(outcome);
   });
 
   app.get("/sales-force-options", async (c) => {
+    const demo = !!c.get("account").demo;
+    const webAdminGuard = managementGuard(c.env, demo);
+    const optionDemo = demo || c.req.query("sandbox") === "demo";
+    if (optionDemo && !demoEnabled(c.env)) return c.notFound();
     const after = c.req.query("after") ?? "";
     if (after.length > 256) return c.json({ error: "Invalid request" }, 400);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
     const [permission, rows] = await c.env.DB.batch([
       c.env.DB.prepare(`SELECT 1 WHERE ${webAdminGuard}`).bind(hash),
       c.env.DB.prepare(`SELECT sf.id, sf.name FROM sales_force sf
-        WHERE sf.id > ? AND NOT EXISTS (SELECT 1 FROM users u WHERE u.sales_force_id = sf.id)
+        WHERE sf.id > ? AND ${managementSfScope("sf", optionDemo)} AND NOT EXISTS (SELECT 1 FROM users u WHERE u.sales_force_id = sf.id)
         AND ${webAdminGuard} ORDER BY sf.id LIMIT 51`).bind(after, hash),
     ]);
     if (!permission!.results.length)
@@ -118,6 +138,10 @@ export function adminUserRoutes() {
   });
 
   app.get("/", async (c) => {
+    const demo = !!c.get("account").demo;
+    const webAdminGuard = managementGuard(c.env, demo);
+    const q = c.req.query("q") ?? "";
+    if (q.length > 200) return c.json({ error: "Invalid request" }, 400);
     const after = c.req.query("after") ?? "";
     const status = c.req.query("status") ?? "";
     const telegramId = c.req.query("telegramId") ?? "";
@@ -137,8 +161,9 @@ export function adminUserRoutes() {
       c.env.DB.prepare(`SELECT 1 WHERE ${webAdminGuard}`).bind(hash),
       c.env.DB.prepare(`SELECT accounts.*, sf.name AS salesForceName FROM (${accountQuery}) accounts
         LEFT JOIN sales_force sf ON sf.id = accounts.salesForceId
-        WHERE accounts.id > ? AND (? = '' OR accounts.status = ?) AND (? = '' OR accounts.telegramUserId = ?) AND ${webAdminGuard}
+        WHERE EXISTS(SELECT 1 FROM users scoped_user WHERE scoped_user.id=accounts.id AND ${managementUserScope("scoped_user", demo)}) AND instr(lower(coalesce(accounts.displayName,'') || ' ' || accounts.id),lower(?))>0 AND accounts.id > ? AND (? = '' OR accounts.status = ?) AND (? = '' OR ${demo ? "accounts.sandboxIdentity" : "accounts.telegramUserId"} = ?) AND ${webAdminGuard}
         ORDER BY accounts.id LIMIT ?`).bind(
+        q.trim(),
         after,
         status,
         status,
@@ -165,6 +190,8 @@ export function adminUserRoutes() {
   });
 
   app.post("/demo", async (c) => {
+    const demo = !!c.get("account").demo;
+    const webAdminGuard = managementGuard(c.env, demo, true);
     if (!demoEnabled(c.env)) return c.notFound();
     let input: unknown;
     try {
@@ -175,6 +202,7 @@ export function adminUserRoutes() {
     const parsed = demoAccountCreateSchema.safeParse(input);
     if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
     const { displayName, role, salesForceId, operationId } = parsed.data;
+    const pending = parsed.data.pending === true;
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
     const id = crypto.randomUUID(),
       eventId = operationId + ":" + crypto.randomUUID();
@@ -182,23 +210,29 @@ export function adminUserRoutes() {
     // makes the actor, ownership, operation deadline and audit atomic with creation.
     const [created] = await c.env.DB.batch([
       c.env.DB.prepare(`INSERT INTO users (id, display_name, status, role, sales_force_id)
-        SELECT ?, ?, 'active', ?, ? WHERE ${webAdminGuard} AND ${operationWriteGuard}
-        AND (? IS NULL OR (EXISTS (SELECT 1 FROM sales_force WHERE id = ?)
+        SELECT ?, ?, '${pending ? "pending" : "active"}', ?, ? WHERE ${webAdminGuard} AND ${operationWriteGuard}
+        AND (? IS NULL OR (EXISTS (SELECT 1 FROM sales_force WHERE id = ? AND ${managementSfScope("sales_force", true)})
           AND NOT EXISTS (SELECT 1 FROM users WHERE sales_force_id = ?))) RETURNING id`).bind(
         id,
         displayName,
-        role,
-        salesForceId ?? null,
+        pending ? null : role,
+        pending ? null : (salesForceId ?? null),
         hash,
         ...operationWriteBindings(operationId),
         salesForceId ?? null,
         salesForceId ?? null,
         salesForceId ?? null
       ),
+      c.env.DB.prepare(
+        `INSERT INTO demo_user_ownership(user_id) SELECT id FROM users WHERE id=? ON CONFLICT(user_id) DO NOTHING`
+      ).bind(id),
       c.env.DB.prepare(`INSERT INTO access_audit (id, actor_user_id, target_user_id, action, before_state, after_state)
         SELECT ?, (SELECT user_id FROM web_sessions WHERE token_hash = ?), u.id, 'register', 'null',
         json_object('status', u.status, 'role', u.role, 'salesForceId', u.sales_force_id, 'displayName', u.display_name)
         FROM users u WHERE u.id = ?`).bind(eventId, hash, id),
+      ...(demo
+        ? [await sandboxAudit(c.env.DB, hash, [eventId], c.env, "access_audit")]
+        : []),
     ]);
     if (created!.results.length) return c.json({ id }, 201);
     const permitted = await c.env.DB.prepare(`SELECT 1 WHERE ${webAdminGuard}`)
@@ -217,6 +251,8 @@ export function adminUserRoutes() {
 
   // Current account state is informational, not proof of a mutation's outcome.
   app.get("/:id", async (c) => {
+    const demo = !!c.get("account").demo;
+    const webAdminGuard = managementGuard(c.env, demo);
     const id = c.req.param("id");
     if (!id || id.length > 256)
       return c.json({ error: "Invalid request" }, 400);
@@ -224,7 +260,7 @@ export function adminUserRoutes() {
     const [permission, rows] = await c.env.DB.batch([
       c.env.DB.prepare(`SELECT 1 WHERE ${webAdminGuard}`).bind(hash),
       c.env.DB.prepare(
-        `${accountQuery} WHERE u.id = ? AND ${webAdminGuard}`
+        `${accountQuery} WHERE u.id = ? AND ${managementUserScope("u", demo)} AND ${webAdminGuard}`
       ).bind(id, hash),
     ]);
     if (!permission!.results.length)
@@ -264,7 +300,8 @@ export function adminUserRoutes() {
         action === "role" ? "setrole" : action,
         roleInput?.role ?? null,
         roleInput?.salesForceId ?? null,
-        data.operationId
+        data.operationId,
+        { env: c.env, demo: !!c.get("account").demo }
       );
       if (result.ok) return c.json(result.data);
       if (result.code === "forbidden")

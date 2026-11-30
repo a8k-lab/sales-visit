@@ -1,15 +1,4 @@
-import {
-  ChartBarIcon,
-  ClipboardTextIcon,
-  MapPinIcon,
-  StorefrontIcon,
-  PackageIcon,
-  UsersIcon,
-  UserGearIcon,
-  TreeStructureIcon,
-  NotebookIcon,
-  SignOutIcon,
-} from "@phosphor-icons/react";
+import { MapPinIcon, UserGearIcon, SignOutIcon } from "@phosphor-icons/react";
 import { Link, useRouterState, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -37,89 +26,7 @@ import {
 } from "@/components/ui/sidebar";
 import { logout, useAccount, roleLabel } from "@/features/auth/session";
 
-const navigation = [
-  {
-    title: "Dashboard",
-    to: "/workspace",
-    icon: ChartBarIcon,
-    group: "Ruang kerja",
-  },
-  {
-    title: "Jadwal Kunjungan",
-    to: "/schedules",
-    icon: ClipboardTextIcon,
-    group: "Ruang kerja",
-  },
-  {
-    title: "Buat Laporan Kunjungan",
-    to: "/visits/new",
-    icon: ClipboardTextIcon,
-    group: "Ruang kerja",
-  },
-  {
-    title: "Buat Laporan Stok",
-    to: "/stock-reports/new",
-    icon: NotebookIcon,
-    group: "Ruang kerja",
-  },
-  {
-    title: "Dashboard",
-    to: "/overview",
-    icon: ChartBarIcon,
-    group: "Monitoring",
-  },
-  {
-    title: "Daftar Kunjungan",
-    to: "/visits",
-    icon: ClipboardTextIcon,
-    group: "Monitoring",
-  },
-  {
-    title: "Daftar Laporan Stok",
-    to: "/directory",
-    kind: "stock-reports",
-    icon: NotebookIcon,
-    group: "Monitoring",
-  },
-  {
-    title: "Daftar Outlet",
-    to: "/outlets",
-    icon: StorefrontIcon,
-    group: "Data / Referensi",
-  },
-  {
-    title: "Sales Force",
-    to: "/directory",
-    kind: "sales-force",
-    icon: UsersIcon,
-    group: "Data / Referensi",
-  },
-  {
-    title: "Produk",
-    to: "/directory",
-    kind: "products",
-    icon: PackageIcon,
-    group: "Data / Referensi",
-  },
-  {
-    title: "Kelola Sales Force",
-    to: "/master/sales-force",
-    icon: UsersIcon,
-    group: "Administrasi",
-  },
-  {
-    title: "Pengguna & Akses",
-    to: "/users",
-    icon: UserGearIcon,
-    group: "Administrasi",
-  },
-  {
-    title: "Penugasan Supervisor",
-    to: "/supervisor-assignments",
-    icon: TreeStructureIcon,
-    group: "Administrasi",
-  },
-] as const;
+import { navigationFor, navigationActive } from "./navigation";
 
 // Adapted from the official shadcn/ui sidebar-07 block (Base UI / nova).
 export function AppSidebar() {
@@ -134,23 +41,7 @@ export function AppSidebar() {
   const { setOpenMobile } = useSidebar();
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
-  const items = navigation.filter((item) =>
-    account?.role === "sales_force"
-      ? item.to === "/workspace" ||
-        item.to === "/schedules" ||
-        item.to === "/visits/new" ||
-        item.to === "/stock-reports/new" ||
-        item.to === "/visits" ||
-        item.to === "/outlets" ||
-        ("kind" in item && item.kind !== "sales-force")
-      : ![
-          "/workspace",
-          "/schedules",
-          "/visits/new",
-          "/stock-reports/new",
-        ].includes(item.to) &&
-        (item.group !== "Administrasi" || account?.role === "admin")
-  );
+  const items = navigationFor(account?.role);
   return (
     <Sidebar collapsible="icon" variant="inset">
       <SidebarHeader>
@@ -187,15 +78,11 @@ export function AppSidebar() {
                   .filter((item) => item.group === group)
                   .map((item) => {
                     const kind = "kind" in item ? item.kind : undefined;
-                    const active = kind
-                      ? location.pathname === "/directory" &&
-                        directoryKind === kind
-                      : location.pathname === item.to ||
-                        (location.pathname.startsWith(`${item.to}/`) &&
-                          !(
-                            item.to === "/visits" &&
-                            location.pathname === "/visits/new"
-                          ));
+                    const active = navigationActive(
+                      item,
+                      location.pathname,
+                      directoryKind
+                    );
                     return (
                       <SidebarMenuItem key={item.title}>
                         <SidebarMenuButton

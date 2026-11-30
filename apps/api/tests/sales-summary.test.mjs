@@ -318,7 +318,12 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
     ["a"]
   );
   const outlet = await (await request("/outlets/a")).json();
-  assert.equal(outlet.activity.cvm, false);
+  // Monday's other-day fixture is future Tuesday and therefore the latest
+  // report, with unknown activity flags. Other weekdays retain v2's known false.
+  assert.equal(
+    outlet.activity.cvm,
+    applicableStart > clock.start + 1 ? null : false
+  );
   assert.ok(outlet.scheduleWeekdays.includes(clock.weekday));
   const data = {
       outletId: "a",

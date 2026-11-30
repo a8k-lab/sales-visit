@@ -229,7 +229,7 @@ test("demo Web visit and stock writes persist, are audited and synchronize with 
     );
   }
   const admin = await f.login("demo-admin-01");
-  assert.equal((await f.request("/admin/users", admin)).status, 403);
+  assert.equal((await f.request("/admin/users", admin)).status, 200);
   assert.equal(
     (await f.request("/admin/outlets/create", admin, {})).status,
     403

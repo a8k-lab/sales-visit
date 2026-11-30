@@ -42,7 +42,11 @@ both demo flags, an approved environment and explicitly demo-owned operational
 parents. Visit submissions also require a current schedule assigning the Outlet to
 that SF on any weekday, including Telegram confirmations. See
 [Visit outlet options and authorization](../../docs/visit-outlet-authorization.md).
-Demo Admin mutations remain denied pending safe target scoping.
+Demo Admin User/SF management is scoped to owned sandbox records, writable only
+behind the existing demo-write gate. Apply additive migration 0019 before API
+rollout. Other demo Admin modules remain restricted. Visit history supports real
+XLSX export at `GET /visits/export.xlsx` (2,000-match maximum, all active filters).
+See [management, identity safety and export runbook](../../docs/demo-admin-and-visit-export.md).
 See [writable reporting status and runbook](../../docs/demo-writable-reporting.md).
 `GET /dashboard/summary` serves the same role-scoped aggregation to Web and Bot.
 See [Sales workspace, migration 0016 and demo refresh](../../docs/sales-workspace.md).

@@ -21,6 +21,7 @@ for (const key of [
   "MutationObserver",
   "ResizeObserver",
   "HTMLInputElement",
+  "sessionStorage",
 ])
   Object.defineProperty(globalThis, key, {
     configurable: true,
@@ -62,6 +63,12 @@ state.api = async (path, init) => {
     state.posts.push(init);
     return state.save();
   }
+  if (path === "/auth/demo/accounts")
+    return { environment: "local", items: [] };
+  if (path.startsWith("/visits/export.xlsx")) {
+    state.exports = (state.exports ?? []).concat(path);
+    return state.exportSave();
+  }
   if (path.startsWith("/outlets?")) return { items: [outlet] };
   if (path.startsWith("/products?"))
     return { items: [{ id: "product", name: "Product" }] };
@@ -85,10 +92,13 @@ async function component(path, name) {
       {
         name: "boundaries",
         setup(b) {
-          b.onResolve({ filter: /^@\/features\/auth\/session$/ }, () => ({
-            path: "session",
-            namespace: "fixture",
-          }));
+          b.onResolve(
+            { filter: /^(?:@\/features\/auth\/session|\.\.\/session)$/ },
+            () => ({
+              path: "session",
+              namespace: "fixture",
+            })
+          );
           b.onResolve({ filter: /^@tanstack\/react-router$/ }, () => ({
             path: "router",
             namespace: "fixture",
@@ -105,7 +115,7 @@ async function component(path, name) {
               loader: "jsx",
               contents:
                 fixture === "session"
-                  ? `export const useAccount=()=>({role:globalThis.salesWorkflow.role??'sales_force',name:'Budi',salesForceId:'SF001'}); export const api=(...a)=>globalThis.salesWorkflow.api(...a); export const ApiError = globalThis.salesWorkflow.ApiError ??= class extends Error {constructor(status){super('API error');this.status=status}};`
+                  ? `export const useAccount=()=>({role:globalThis.salesWorkflow.role??'sales_force',demo:globalThis.salesWorkflow.demo,name:'Budi',salesForceId:'SF001'}); export const currentAccount=useAccount; export class SessionExpiredError extends Error {} export const roleLabel=(r)=>({admin:'Admin',supervisor:'Supervisor',sales_force:'Sales Force'}[r]); export const api=(...a)=>globalThis.salesWorkflow.api(...a); export const ApiError = globalThis.salesWorkflow.ApiError ??= class extends Error {constructor(status,details){super('API error');this.status=status;this.details=details}};`
                   : fixture === "router"
                     ? `import {createElement} from 'react'; export const useSearch=(o)=>o?.select?o.select(globalThis.salesWorkflow.search):globalThis.salesWorkflow.search; export const useLoaderData=()=>globalThis.salesWorkflow.data; export const useNavigate=()=>async(v)=>{globalThis.salesWorkflow.navigate.push(v)}; export const useRouter=()=>({invalidate:async()=>{globalThis.salesWorkflow.invalidations++}}); export const useRouterState=(o)=>o.select({location:globalThis.salesWorkflow.location}); export const Link=({to,search,params,children,...p})=>createElement('a',{...p,href:to.replace('$visitId',params?.visitId??'')+'?'+new URLSearchParams(search)},children);`
                     : `export function EntrySelect({id,label,value,onChange,options,error}) {return <label>{label}<select id={id} value={value} onChange={e=>onChange(e.target.value)}><option value="">Pilih</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>{error&&<span role="alert">{error}</span>}</label>}`,
@@ -123,6 +133,18 @@ async function component(path, name) {
   );
   return module.exports[name];
 }
+const navigationFor = await component(
+  "../src/app/components/navigation.ts",
+  "navigationFor"
+);
+const UserManagementPage = await component(
+  "../src/features/user-management/page.tsx",
+  "UserManagementPage"
+);
+const DirectoryPage = await component(
+  "../src/features/directory/pages/directory-page.tsx",
+  "DirectoryPage"
+);
 const dashboardBreadcrumb = await component(
   "../src/app/components/breadcrumb-config.ts",
   "dashboardBreadcrumb"
@@ -195,58 +217,45 @@ async function mount(Component, props = {}) {
   };
 }
 test("central breadcrumb labels cover every dashboard route and enforce role-specific destinations", () => {
-  const rows = [
-    ["/workspace", "sales_force", undefined, "Dashboard"],
-    ["/overview", "admin", undefined, "Dashboard"],
-    ["/overview", "supervisor", undefined, "Dashboard"],
-    ["/schedules", "sales_force", "Kunjungan", "Jadwal Kunjungan"],
-    ["/schedules", "admin", "Kunjungan", "Jadwal Kunjungan"],
-    ["/schedules", "supervisor", "Kunjungan", "Jadwal Kunjungan"],
-    ["/visits/new", "sales_force", "Kunjungan", "Buat Laporan Kunjungan"],
-    ["/visits", "sales_force", "Kunjungan", "Daftar Kunjungan"],
-    ["/visits/private-uuid", "sales_force", "Kunjungan", "Detail Kunjungan"],
-    ["/outlets", "admin", "Outlet", "Daftar Outlet"],
-    ["/outlets/private-uuid/", "supervisor", "Outlet", "Detail Outlet"],
-    ["/stock-reports/new", "sales_force", "Stok", "Buat Laporan Stok"],
+  const rows = ["admin", "supervisor", "sales_force"].flatMap((role) =>
+    navigationFor(role).map((item) => [
+      item.to,
+      role,
+      item.group,
+      item.title,
+      item.kind,
+    ])
+  );
+  rows.push(
+    ["/visits/private-uuid", "sales_force", "Monitoring", "Detail Kunjungan"],
+    ["/outlets/private-uuid/", "supervisor", "Data/Referensi", "Detail Outlet"],
     [
       "/stock-reports/private-uuid",
-      "sales_force",
-      "Stok",
+      "admin",
+      "Monitoring",
       "Detail Laporan Stok",
-    ],
-    [
-      "/directory",
-      "sales_force",
-      "Stok",
-      "Daftar Laporan Stok",
-      "stock-reports",
-    ],
-    ["/directory", "admin", "Sales Force", "Daftar Sales Force", "sales-force"],
-    ["/directory", "supervisor", "Produk", "Daftar Produk", "products"],
-    ["/users", "admin", "Manajemen Pengguna", "Daftar Pengguna"],
-    [
-      "/master/sales-force",
-      "admin",
-      "Manajemen Sales Force",
-      "Daftar Sales Force",
-    ],
-    [
-      "/supervisor-assignments",
-      "admin",
-      "Manajemen Supervisor",
-      "Penugasan Supervisor",
-    ],
-  ];
+    ]
+  );
+  assert.equal(
+    dashboardBreadcrumb("/visits", "admin").parent.title,
+    "Monitoring"
+  );
+  assert.equal(
+    dashboardBreadcrumb("/directory", "admin", "stock-reports").parent.title,
+    "Monitoring"
+  );
+  assert.equal(
+    dashboardBreadcrumb("/outlets", "sales_force").parent.title,
+    "Data/Referensi"
+  );
   for (const [path, role, parent, title, kind] of rows) {
     const page = dashboardBreadcrumb(path, role, kind);
     assert.equal(page?.title, title, path);
     assert.equal(page?.parent?.title, parent, path);
     assert.doesNotMatch(page.title, /private-uuid/);
-    if (page.parent)
-      assert.ok(
-        dashboardBreadcrumb(page.parent.to, role, page.parent.kind),
-        `${role} may open ${page.parent.to}`
-      );
+    assert.equal(page.parent.to, undefined); // groups have no arbitrary destination
+    if (page.list)
+      assert.ok(dashboardBreadcrumb(page.list.to, role, page.list.kind));
   }
   for (const role of ["admin", "supervisor", "sales_force"]) {
     for (const path of [
@@ -285,7 +294,10 @@ test("breadcrumb UI follows navigation, preserves visit filters and links stock 
     search: { q: "00012", offset: "25" },
   };
   const view = await mount(DashboardBreadcrumbs);
-  assert.match(view.container.textContent, /KunjunganDetail Kunjungan/);
+  assert.match(
+    view.container.textContent,
+    /MonitoringDaftar KunjunganDetail Kunjungan/
+  );
   assert.equal(
     view.container.querySelector('[aria-current="page"]').textContent,
     "Detail Kunjungan"
@@ -303,16 +315,28 @@ test("breadcrumb UI follows navigation, preserves visit filters and links stock 
     search: {},
   };
   await view.rerender();
-  assert.match(view.container.textContent, /StokDetail Laporan Stok/);
+  assert.match(
+    view.container.textContent,
+    /MonitoringDaftar Laporan StokDetail Laporan Stok/
+  );
   assert.equal(
     view.container.querySelector("a").getAttribute("href"),
     "/directory?kind=stock-reports"
   );
   state.location = { pathname: "/workspace", search: {} };
   await view.rerender();
-  assert.equal(view.container.textContent, "Dashboard");
+  assert.equal(view.container.textContent, "Ruang kerjaDashboard");
   assert.equal(view.container.querySelector("a"), null);
   state.location = { pathname: "/users", search: {} };
+  await view.rerender();
+  assert.equal(view.container.textContent, "");
+  state.role = "admin";
+  state.demo = { environment: "local", writable: true };
+  await view.rerender();
+  assert.equal(view.container.textContent, "AdministrasiPengguna & Akses");
+  assert.equal(view.container.querySelector("a"), null);
+  state.role = "sales_force";
+  state.demo = undefined;
   await view.rerender();
   assert.equal(view.container.textContent, "");
   await view.dispose();
@@ -764,6 +788,153 @@ test("history retains range filters through pagination and offers a clear reset;
   assert.match(detail.container.textContent, /0000123/);
   await detail.dispose();
 });
+test("user management actions share a horizontal capability-aware row and directory navigation remains in the sidebar", async () => {
+  state.role = "admin";
+  state.demo = { environment: "local", writable: true };
+  state.search = { after: "", pendingAfter: "", status: "" };
+  state.data = {
+    pending: { items: [], next: null },
+    users: { items: [], next: null },
+  };
+  const users = await mount(UserManagementPage);
+  await tick();
+  const actions = users.container.querySelector('[data-slot="user-actions"]');
+  assert.ok(actions);
+  assert.ok(actions.classList.contains("flex"));
+  assert.ok(actions.classList.contains("flex-wrap"));
+  assert.deepEqual(
+    [...actions.querySelectorAll("button")].map((b) => b.textContent),
+    ["Import Pengguna", "Tambah Akun Demo"]
+  );
+  state.demo = { environment: "local", writable: false };
+  await users.rerender();
+  assert.equal(
+    users.container.querySelector('[data-slot="user-actions"]'),
+    null
+  );
+  assert.ok(users.container.querySelector("#user-status"));
+  await users.dispose();
+  state.demo = undefined;
+  state.search = { kind: "products", q: "", offset: 0 };
+  state.data = {
+    references: { items: [{ id: "p", name: "Produk" }], total: 1 },
+    records: null,
+  };
+  const directory = await mount(DirectoryPage);
+  assert.equal(
+    directory.container.querySelector('nav[aria-label="Jenis data"]'),
+    null
+  );
+  assert.ok(directory.container.querySelector("#directory-search"));
+  assert.ok(navigationFor("admin").some((i) => i.kind === "products"));
+  state.role = "sales_force";
+  state.search = { kind: "stock-reports", q: "", offset: 0 };
+  state.data = { references: null, records: { items: [], total: 0 } };
+  await directory.rerender();
+  assert.match(directory.container.textContent, /Buat Laporan Stok/);
+  assert.equal(
+    directory.container.querySelector('nav[aria-label="Jenis data"]'),
+    null
+  );
+  await directory.dispose();
+});
+
+test("Excel export preserves all active filters, excludes pagination, prevents concurrent requests and handles errors/empty results", async () => {
+  state.role = "sales_force";
+  state.demo = { environment: "local", writable: false };
+  state.exports = [];
+  state.navigate = [];
+  state.search = validateVisitSearch({
+    q: "Rupiah",
+    member: "SF001",
+    outlet: "outlet-a",
+    channel: "web",
+    stock: "with",
+    date: "2026-11-11",
+    dateFrom: "2026-11-01",
+    dateTo: "2026-11-30",
+    reportingWeek: "2",
+    reportingMonth: "11",
+    reportingYear: "2026",
+    offset: "25",
+  });
+  state.data = {
+    items: [],
+    total: 30,
+    members: { items: [{ id: "SF001", name: "Budi" }], total: 1 },
+    outlets: { items: [outlet], total: 1 },
+  };
+  let release;
+  state.exportSave = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  const oldCreate = URL.createObjectURL,
+    oldClick = window.HTMLAnchorElement.prototype.click;
+  const downloads = [];
+  URL.createObjectURL = () => "blob:export-test";
+  window.HTMLAnchorElement.prototype.click = function () {
+    downloads.push(this.download);
+  };
+  const view = await mount(VisitsPage);
+  const button = () =>
+    [...view.container.querySelectorAll("button")].find((b) =>
+      /Export Excel|Mengekspor/.test(b.textContent)
+    );
+  await act(async () => button().click());
+  assert.equal(button().disabled, true);
+  await act(async () => button().click());
+  assert.equal(state.exports.length, 1);
+  const query = new URL(state.exports[0], "https://example.test").searchParams;
+  assert.equal(query.get("offset"), null);
+  assert.equal(query.get("limit"), null);
+  assert.equal(query.get("view"), null);
+  for (const [key, value] of Object.entries({
+    q: "Rupiah",
+    salesForceId: "SF001",
+    outletId: "outlet-a",
+    channel: "web",
+    stock: "with",
+    date: "2026-11-11",
+    dateFrom: "2026-11-01",
+    dateTo: "2026-11-30",
+    reportingWeek: "2",
+    reportingMonth: "11",
+    reportingYear: "2026",
+  }))
+    assert.equal(query.get(key), value);
+  await act(async () =>
+    release({
+      blob: new Blob(["synthetic fixture"], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+      filename: "laporan-kunjungan-2026-11.xlsx",
+    })
+  );
+  await tick();
+  assert.deepEqual(downloads, ["laporan-kunjungan-2026-11.xlsx"]);
+  assert.match(view.container.textContent, /berhasil diekspor/);
+  assert.equal(state.navigate.length, 0);
+  state.exportSave = async () => {
+    throw new state.ApiError(413, {
+      error: "Persempit filter untuk mengekspor.",
+    });
+  };
+  await act(async () => button().click());
+  await tick();
+  assert.match(view.container.textContent, /Persempit filter/);
+  const count = state.exports.length;
+  state.data = { ...state.data, total: 0 };
+  await view.rerender();
+  await act(async () => button().click());
+  assert.equal(state.exports.length, count);
+  assert.match(view.container.textContent, /Tidak ada laporan kunjungan/);
+  await view.dispose();
+  URL.createObjectURL = oldCreate;
+  window.HTMLAnchorElement.prototype.click = oldClick;
+  state.demo = undefined;
+});
+
 test("Rupiah input formats zero and grouped amounts but does not repair malformed or fractional pastes", async () => {
   let value = "";
   const view = await mount(RupiahInput, {

@@ -1,7 +1,8 @@
 # T1 — Demo authentication and test environments
 
 Writable Sales Force reporting is available behind `DEMO_WRITE_ENABLED=true`.
-Admin sandbox parity remains unfinished and demo management is denied. See the
+Demo Admin User/SF management now has scoped read/write support (migration 0019);
+other Admin modules remain restricted. See [management and export details](demo-admin-and-visit-export.md) and the
 [current status, architecture, limitations and runbook](demo-writable-reporting.md).
 
 ## Local Web + API, without Telegram

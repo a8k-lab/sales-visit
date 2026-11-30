@@ -20,7 +20,7 @@ export function validateDevSandbox(api, bot, web, production) {
     api.main !== "src/worker.ts" ||
     api.vars?.APP_ENV !== "staging" ||
     api.vars.DEMO_AUTH_ENABLED !== "true" ||
-    api.vars.DEMO_WRITE_ENABLED !== "true" ||
+    !["true", "false"].includes(api.vars.DEMO_WRITE_ENABLED) ||
     api.d1_databases?.length !== 1 ||
     database?.binding !== "DB" ||
     database.database_name !== "sales-visit-dev" ||

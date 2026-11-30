@@ -1,10 +1,5 @@
 import type { ManagedAccount, UserPage } from "@sales-visit/contracts";
-import {
-  Link,
-  useLoaderData,
-  useNavigate,
-  useSearch,
-} from "@tanstack/react-router";
+import { useLoaderData, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -47,15 +42,18 @@ function UserTable({
   page: UserPage;
   onMessage: (message: string) => void;
 }) {
+  const account = useAccount();
   if (!page.items.length)
     return (
       <Empty>
         <EmptyHeader>
           <EmptyTitle>Tidak ada pengguna pada daftar ini</EmptyTitle>
           <EmptyDescription>
-            Periksa filter status atau halaman daftar. Anggota tim mendaftar
-            sendiri melalui Telegram Bot; setelah itu Admin dapat menyetujui
-            akun dan menentukan perannya di sini.
+            {account?.demo
+              ? account.demo.writable
+                ? "Periksa filter status atau buat permintaan registrasi sandbox melalui Tambah Akun Demo."
+                : "Periksa filter status atau halaman daftar sandbox."
+              : "Periksa filter status atau halaman daftar. Anggota tim mendaftar sendiri melalui Telegram Bot; setelah itu Admin dapat menyetujui akun dan menentukan perannya di sini."}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -64,7 +62,9 @@ function UserTable({
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Nama / Telegram</TableHead>
+          <TableHead>
+            {account?.demo ? "Nama / ID Sandbox" : "Nama / Telegram"}
+          </TableHead>
           <TableHead>Role</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Sales Force</TableHead>
@@ -87,13 +87,18 @@ function UserRow({
   row: ManagedAccount;
   onMessage: (message: string) => void;
 }) {
+  const account = useAccount();
+  const canWrite = !account?.demo || account.demo.writable;
   return (
     <TableRow>
       <TableCell>
         <p>{accountName(row)}</p>
         <p className="text-muted-foreground text-xs">
           {row.username ? "@" + row.username + " · " : ""}
-          {row.telegramUserId ?? "Akun demo · tanpa Telegram"}
+          {row.telegramUserId ??
+            (row.sandboxIdentity
+              ? `ID Sandbox: ${row.sandboxIdentity}`
+              : "Akun demo · tanpa Telegram")}
         </p>
       </TableCell>
       <TableCell>
@@ -113,33 +118,49 @@ function UserRow({
         })}
       </TableCell>
       <TableCell>
-        <div className="flex flex-wrap gap-2">
-          {row.status === "active" && row.role !== "admin" && (
-            <>
-              <AccountAction row={row} action="role" onMessage={onMessage} />
-              <AccountAction row={row} action="disable" onMessage={onMessage} />
-            </>
-          )}
-          {row.status === "active" && row.role === "admin" && (
-            <span className="text-muted-foreground text-xs">
-              Admin dilindungi
-            </span>
-          )}
-          {row.status === "disabled" && (
-            <AccountAction row={row} action="enable" onMessage={onMessage} />
-          )}
-          {row.status === "rejected" && (
-            <span className="text-muted-foreground text-xs">
-              Keputusan final
-            </span>
-          )}
-          {row.status === "pending" && (
-            <>
-              <AccountAction row={row} action="approve" onMessage={onMessage} />
-              <AccountAction row={row} action="reject" onMessage={onMessage} />
-            </>
-          )}
-        </div>
+        {canWrite ? (
+          <div className="flex flex-wrap gap-2">
+            {row.status === "active" && row.role !== "admin" && (
+              <>
+                <AccountAction row={row} action="role" onMessage={onMessage} />
+                <AccountAction
+                  row={row}
+                  action="disable"
+                  onMessage={onMessage}
+                />
+              </>
+            )}
+            {row.status === "active" && row.role === "admin" && (
+              <span className="text-muted-foreground text-xs">
+                Admin dilindungi
+              </span>
+            )}
+            {row.status === "disabled" && (
+              <AccountAction row={row} action="enable" onMessage={onMessage} />
+            )}
+            {row.status === "rejected" && (
+              <span className="text-muted-foreground text-xs">
+                Keputusan final
+              </span>
+            )}
+            {row.status === "pending" && (
+              <>
+                <AccountAction
+                  row={row}
+                  action="approve"
+                  onMessage={onMessage}
+                />
+                <AccountAction
+                  row={row}
+                  action="reject"
+                  onMessage={onMessage}
+                />
+              </>
+            )}
+          </div>
+        ) : (
+          <span className="text-muted-foreground text-xs">Hanya baca</span>
+        )}
       </TableCell>
     </TableRow>
   );
@@ -183,18 +204,25 @@ export function UserManagementPage() {
           Pengguna &amp; Akses
         </h1>
         <p className="text-muted-foreground text-sm">
-          Tinjau registrasi Telegram, impor pengguna aktif, dan kelola akses
-          akun. Identitas akun yang sudah ada tidak dapat diganti.
+          {account?.demo
+            ? "Kelola registrasi dan ID uji sandbox. Identitas Telegram nyata tidak ditautkan atau diubah."
+            : "Tinjau registrasi Telegram, impor pengguna aktif, dan kelola akses akun. Identitas akun yang sudah ada tidak dapat diganti."}
         </p>
-        <Link to="/supervisor-assignments" className="text-sm underline">
-          Kelola Penugasan Supervisor
-        </Link>
       </div>
       <p role="status" aria-live="polite">
         {message}
       </p>
-      <ImportUsersDialog />
-      <DemoAccountDialog onMessage={setMessage} />
+      {(!account.demo || account.demo.writable) && (
+        <>
+          <div
+            className="flex flex-wrap items-center gap-2"
+            data-slot="user-actions"
+          >
+            <ImportUsersDialog />
+            <DemoAccountDialog onMessage={setMessage} />
+          </div>
+        </>
+      )}
       <OperationOutcome onMessage={setMessage} />
       <section className="flex flex-col gap-4" aria-labelledby="pending-title">
         <h2 id="pending-title" className="text-lg font-semibold">

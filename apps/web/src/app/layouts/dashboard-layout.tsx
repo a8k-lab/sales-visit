@@ -56,7 +56,9 @@ export function DashboardLayout() {
             {account?.demo && (
               <p role="status" className="text-muted-foreground text-sm">
                 {account.demo.writable
-                  ? "🧪 Demo Mode — Laporan kunjungan dan stok tersimpan di database Development. Pengelolaan Admin belum tersedia."
+                  ? account.role === "admin"
+                    ? "🧪 Demo Mode — Pengguna dan Sales Force dikelola dalam sandbox Development. Pengelolaan Outlet dan penugasan belum tersedia."
+                    : "🧪 Demo Mode — Laporan kunjungan dan stok tersimpan di database Development."
                   : "🧪 Demo Mode — Hanya baca; laporan Telegram berupa simulasi."}
               </p>
             )}

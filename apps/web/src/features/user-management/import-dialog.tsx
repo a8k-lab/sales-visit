@@ -1,3 +1,4 @@
+import { UploadSimpleIcon } from "@phosphor-icons/react";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -20,7 +21,7 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
-import { api, ApiError } from "@/features/auth/session";
+import { api, ApiError, useAccount } from "@/features/auth/session";
 
 type Preview = {
   total: number;
@@ -51,6 +52,7 @@ async function download() {
 }
 export function ImportUsersDialog() {
   const router = useRouter();
+  const demo = !!useAccount()?.demo;
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false);
   const [file, setFile] = useState<{
@@ -92,6 +94,7 @@ export function ImportUsersDialog() {
       }}
     >
       <DialogTrigger render={<Button variant="outline" />}>
+        <UploadSimpleIcon data-icon="inline-start" />
         Import Pengguna
       </DialogTrigger>
       <DialogContent
@@ -105,6 +108,8 @@ export function ImportUsersDialog() {
             baris). ID harus teks. Semua baris harus valid; akun dibuat aktif
             tanpa persetujuan Telegram tambahan. Contoh hanya ada di lembar
             Petunjuk.
+            {demo &&
+              " Dalam sandbox, telegram_id hanya ID uji lokal; tidak ditautkan ke akun Telegram nyata dan tidak diperiksa terhadap identitas nyata."}
           </DialogDescription>
         </DialogHeader>
         <Button

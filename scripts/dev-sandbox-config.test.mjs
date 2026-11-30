@@ -16,6 +16,9 @@ const fixtures = () => [
 ];
 test("development sandbox pins the isolated D1 and bot service target", () => {
   assert.doesNotThrow(() => validateDevSandbox(...fixtures()));
+  const readOnly = fixtures();
+  readOnly[0].vars.DEMO_WRITE_ENABLED = "false";
+  assert.doesNotThrow(() => validateDevSandbox(...readOnly));
   for (const mutate of [
     ([a]) => {
       delete a.vars.DEMO_WRITE_ENABLED;

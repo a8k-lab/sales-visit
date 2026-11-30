@@ -182,8 +182,8 @@ sessions. See [writable reporting status and limitations](../../docs/demo-writab
 After deployment, send `/help` or `/start` in the private chat to synchronize its
 role-aware Telegram command menu. Demo login/switch/logout also synchronizes it.
 Demo SF menus use normal reporting labels when writable, simulation labels otherwise;
-Admin/Supervisor demo menus omit SF entry. Administrative demo mutations remain
-forbidden pending safe target scoping. No BotFather/global
+Admin/Supervisor demo menus omit SF entry. Telegram Admin identity mutations remain denied. Web Demo Admin User/SF management
+now supports owned sandbox records; see [capabilities and identity-safe equivalents](../../docs/demo-admin-and-visit-export.md). No BotFather/global
 command update or webhook rotation is required. See the
 [command reference](../../docs/telegram-bot-reference.md#telegram-command-menu-synchronization).
 

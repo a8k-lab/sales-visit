@@ -49,7 +49,15 @@ export class ApiError extends Error {
   }
 }
 const base = import.meta.env.VITE_API_URL as string | undefined;
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export interface DownloadFile {
+  blob: Blob;
+  filename: string;
+}
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  format: "json" | "download" = "json"
+): Promise<T> {
   if (
     !base ||
     (!base.startsWith("https://") &&
@@ -85,6 +93,14 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(response.status, details);
   }
+  if (format === "download")
+    return {
+      blob: await response.blob(),
+      filename:
+        /filename="([^"/\\]+)"/.exec(
+          response.headers.get("Content-Disposition") ?? ""
+        )?.[1] ?? "laporan-kunjungan.xlsx",
+    } as T;
   return response.json() as Promise<T>;
 }
 export async function restoreSession() {

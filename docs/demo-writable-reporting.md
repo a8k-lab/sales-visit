@@ -2,10 +2,11 @@
 
 ## Status: partial delivery, not full sandbox parity
 
-This change implements actual development Sales Force reporting, not the complete
-writable Admin sandbox requested. **Do not treat it as completion of Admin CRUD,
-identity-safe registration/import, or scenarios A/B in their entirety.** Those
-mutations are deliberately denied rather than exposing non-demo development data.
+This document retains the original reporting delivery findings/results. Subsequent
+work adds scoped Web Demo Admin User/SF management, sandbox registration/import
+and XLSX export through migration 0019. See the [current management/export runbook](demo-admin-and-visit-export.md).
+This is still **not** full Admin parity: Demo Outlet/schedule/assignment mutations
+and Telegram Admin identity commands remain unavailable.
 
 Reviewed local `main` at `661e180`; upstream `main` at `1bd66af` has an identical
 source tree (the latter adds a merge commit). Nothing was deployed, remotely
@@ -26,7 +27,7 @@ migrated/seeded/refreshed/reset, committed or pushed.
 - Web Admin's SQL guard previously accepted demo Admin credentials with no target
   ownership predicate. Several existing tests explicitly exercised this unrestricted
   path. It is now closed. Real Admin regressions use a real authenticated Admin;
-  demo tests assert denial until safe target-scoped management is implemented.
+  subsequent scoped User/SF management now uses explicit ownership (migration 0019).
 - Expired Telegram demo sessions previously fell back to the real account for
   non-wizard operations. They now remain fail-closed tombstones until explicit
   logout or a new login.
@@ -46,8 +47,10 @@ migrated/seeded/refreshed/reset, committed or pushed.
 Exact strings only. Missing/invalid values fail closed. Production/unknown
 `APP_ENV` cannot authenticate demo accounts or enable writes even with both flags
 set to `true`. The Bot has no independent flag: API authorization is authoritative.
-Read-only authentication and Telegram simulation remain available with auth enabled
-and writes disabled.
+Read-only authentication, reporting/management reads, Excel export and Telegram
+simulation remain available with auth enabled and writes disabled. The development
+target validator now accepts explicit `false` for read-only operation; missing or
+invalid flag values remain rejected.
 
 `node scripts/dev-sandbox-config.mjs` validates the dedicated API/Bot/Web Worker
 names, exact development D1 UUID, migration path, absence of alternate environments,
@@ -71,14 +74,15 @@ development Worker to production. No secret/credential belongs in these flags.
   Stock Report entry; Web entry is available.
 - Demo Supervisor: existing assigned-SF monitoring scopes show these persisted
   reports; unassigned supervisors cannot enumerate their details.
-- Demo Admin: operational reporting reads show the shared demo dataset. Management
-  routes, identity mutations, imports, outlet/SF/schedule/assignment CRUD remain
-  blocked. No additional Supervisor/SF administrative permissions are granted.
+- Demo Admin: operational reads show the shared demo dataset. Scoped Web User/SF
+  management, pending sandbox registrations and isolated imports are now supported.
+  Outlet/schedule/assignment mutations and Telegram Admin identity commands remain
+  denied. Supervisor/SF administrative permissions are not expanded.
 - Menus/help/start use backend `writable` information to label SF reporting
   normally; login, switch, logout, `/start` and `/help` continue menu synchronization.
 - Web entry permission is calculated by the backend, not a frontend flag. The
   existing forms now submit real demo data when authorized. The layout shows a
-  persistent indicator and explicitly discloses unavailable Admin management.
+  persistent indicator and discloses both the supported and restricted Admin modules.
   Route content remounts on persona ID changes, discarding old in-memory forms.
 
 ## Identity, isolation and audit
@@ -106,9 +110,9 @@ Migration `0018_demo_reporting_audit.sql` is additive:
 Interactive demo-created reports are distinguishable from managed fixtures by
 these audit entries and inherit the explicitly marked operational parents. No ID
 prefix is an ownership check. Real-account operational report reads now exclude
-`demo_only=1` SF owners. This does **not** introduce complete per-user/master-record
-sandbox ownership: user isolation and safe Admin target scopes remain unfinished.
-Products remain the existing shared read-only catalog.
+`demo_only=1` SF owners. Migration 0019 subsequently adds user ownership and isolated
+identity metadata plus scoped User/SF administrative guards. Other Admin master
+modules are still restricted. Products remain the existing shared read-only catalog.
 
 The browser demo login is anonymous development persona selection, not real-person
 authentication. Its audit actor is an opaque browser-session reference derived
@@ -135,15 +139,14 @@ still cause a refresh to stop for operator review. No automatic repair/reset run
 
 **Unfinished requirements:**
 
-1. Explicit user/master sandbox ownership and target-scoped Demo Admin CRUD across
-   Web, Telegram, identity services and all SQL guards.
-2. Demo-only pending identities, registration approval/rejection, linking/import
-   equivalents; no identity substitute has been implemented. These operations are
-   denied, not simulated or redirected to real Telegram users.
-3. Writable Admin navigation/forms/dialog parity and full scenarios A/B.
-4. Provenance tombstones for intentionally deleted baseline fixtures. Since demo
-   Admin deletion is denied, this change does not enable such deletion. Normal
-   refresh must not be claimed safe for that future workflow until this is solved.
+1. Writable Demo Outlet, schedule and supervisor-assignment management, beyond the
+   now implemented Web User/SF ownership-scoped modules.
+2. Telegram Admin identity-management commands remain denied. Web sandbox requests,
+   approvals and import aliases are implemented without creating real Telegram links.
+3. Full Admin parity and full scenarios A/B (including the remaining master modules).
+4. Provenance tombstones for intentionally deleted baseline fixtures. SF deletion
+   remains reference/foreign-key guarded; normal refresh must not be treated as an
+   authorized reset or recovery of intentionally deleted fixtures.
 5. A separately guarded reset mechanism, if needed. **No reset command is added.**
 6. Full regression coverage for all those unfinished workflows and a complete
    repository-wide audit; the audit here focused on authentication, operational
@@ -181,7 +184,8 @@ commands. See `docs/telegram-demo-mode.md` for test-bot transport setup.
 - [ ] `/demo_login demo-supervisor-01`; inspect that Visit and Stock Report.
 - [ ] Log into Web as the same Supervisor; confirm authorized reports are identical.
 - [ ] Switch to `demo-supervisor-02`; verify SF-01 report detail is denied.
-- [ ] Switch to Demo Admin; operational reports are visible, management stays denied.
+- [ ] Switch to Demo Admin; reports and owned User/SF management are available;
+      other Admin mutation modules remain denied.
 - [ ] Retry old inline buttons after switching/logout: no write to the new persona.
 - [ ] `/demo_logout` restores original Telegram account/role/menu.
 - [ ] Disable writes and restart API: Web submission denied; new Telegram drafts
@@ -222,7 +226,7 @@ commands. See `docs/telegram-demo-mode.md` for test-bot transport setup.
 - Documentation: this report, `docs/demo-environment.md`,
   `docs/demo-visit-simulation.md`, `docs/telegram-demo-mode.md`, and API/Bot/DB READMEs.
 
-## Automated verification results
+## Automated verification results (original reporting delivery)
 
 - `pnpm typecheck`: passed.
 - `pnpm lint`: passed.

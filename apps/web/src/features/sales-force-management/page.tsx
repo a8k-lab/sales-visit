@@ -1,9 +1,4 @@
-import {
-  Link,
-  useLoaderData,
-  useNavigate,
-  useSearch,
-} from "@tanstack/react-router";
+import { useLoaderData, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -36,6 +31,7 @@ export function SalesForceManagementPage() {
   const search = useSearch({ from: "/dashboard/master/sales-force" });
   const navigate = useNavigate({ from: "/master/sales-force" });
   const [message, setMessage] = useState("");
+  const canWrite = !account?.demo || account.demo.writable;
   if (account?.role !== "admin")
     return <p role="alert">Halaman ini hanya untuk Admin.</p>;
   return (
@@ -45,32 +41,16 @@ export function SalesForceManagementPage() {
           Kelola Sales Force
         </h1>
         <p className="text-muted-foreground text-sm">
-          Kelola master bisnis Sales Force. Akun didaftarkan secara mandiri
-          melalui Telegram, lalu disetujui melalui Pengguna &amp; Akses.
+          {account?.demo
+            ? "Kelola master Sales Force sandbox dan tautkan hanya ke pengguna demo melalui Pengguna & Akses."
+            : "Kelola master bisnis Sales Force. Akun didaftarkan secara mandiri melalui Telegram, lalu disetujui melalui Pengguna & Akses."}
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <MasterEditor onMessage={setMessage} />
-        <Button
-          nativeButton={false}
-          variant="outline"
-          render={
-            <Link
-              to="/users"
-              search={{ after: "", pendingAfter: "", status: "" }}
-            />
-          }
-        >
-          Pengguna &amp; Akses
-        </Button>
-        <Button
-          nativeButton={false}
-          variant="outline"
-          render={<Link to="/supervisor-assignments" />}
-        >
-          Penugasan Supervisor
-        </Button>
-      </div>
+      {canWrite && (
+        <div className="flex flex-wrap gap-2">
+          <MasterEditor onMessage={setMessage} />
+        </div>
+      )}
       <p role="status" aria-live="polite">
         {message}
       </p>
@@ -143,10 +123,14 @@ export function SalesForceManagementPage() {
                   })}
                 </TableCell>
                 <TableCell>
-                  <div className="flex flex-col gap-2">
-                    <MasterEditor row={row} onMessage={setMessage} />
-                    <MasterDelete row={row} onMessage={setMessage} />
-                  </div>
+                  {canWrite ? (
+                    <div className="flex flex-col gap-2">
+                      <MasterEditor row={row} onMessage={setMessage} />
+                      <MasterDelete row={row} onMessage={setMessage} />
+                    </div>
+                  ) : (
+                    <span>Hanya baca</span>
+                  )}
                 </TableCell>
               </TableRow>
             ))}

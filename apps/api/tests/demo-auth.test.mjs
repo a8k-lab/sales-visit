@@ -43,6 +43,7 @@ async function setup(t) {
     DB: db,
     APP_ENV: "local",
     DEMO_AUTH_ENABLED: "true",
+    DEMO_WRITE_ENABLED: "true",
     WEB_ORIGINS: "http://localhost:5173",
   };
   const request = (path, init = {}, overrides = {}) =>
@@ -76,6 +77,11 @@ async function setup(t) {
 
 // Management regressions exercise a real Admin, not an unrestricted demo credential.
 async function realAdmin(f) {
+  await f.db
+    .prepare(
+      "UPDATE users SET display_name='Real Admin',updated_at=unixepoch()*1000 WHERE id='demo-admin-01'"
+    )
+    .run();
   await f.db
     .prepare(
       "INSERT INTO telegram_identities(user_id,telegram_user_id,first_name) VALUES ('demo-admin-01','700','Real Admin')"
@@ -274,7 +280,12 @@ test("real Admin demo creation is audited, guarded, atomic and association-exclu
     409
   );
   assert.equal(await f.count("users"), 21);
-  const page = await (await f.authed("/admin/users", admin.token)).json();
+  const realPage = await (await f.authed("/admin/users", admin.token)).json();
+  assert.ok(!realPage.items.some((item) => item.id === id));
+  const sandboxAdmin = await f.login("demo-admin-02");
+  const page = await (
+    await f.authed("/admin/users", sandboxAdmin.token)
+  ).json();
   assert.equal(page.items.find((item) => item.id === id).telegramUserId, null);
   assert.equal(
     page.items.find((item) => item.id === id).displayName,
@@ -313,7 +324,9 @@ test("real Admin demo creation is audited, guarded, atomic and association-exclu
       409
     );
   await f.db
-    .prepare("INSERT INTO sales_force(id,name) VALUES ('free','Belum Diklaim')")
+    .prepare(
+      "INSERT INTO sales_force(id,name,demo_only) VALUES ('free','Belum Diklaim',1)"
+    )
     .run();
   const create = () =>
     f.post(
@@ -405,9 +418,9 @@ test("creation rechecks live Admin authority in the transaction", async (t) => {
   }
 });
 
-test("real Admin demo lifecycle mutations preserve Admin protection and Sales Force ownership", async (t) => {
+test("Demo Admin lifecycle mutations preserve Admin protection and Sales Force ownership", async (t) => {
   const f = await setup(t);
-  const admin = await realAdmin(f);
+  const admin = await f.login();
   const sf = await f.login("demo-sf-01");
   const mutate = (action, userId, rest = {}) =>
     f.post(

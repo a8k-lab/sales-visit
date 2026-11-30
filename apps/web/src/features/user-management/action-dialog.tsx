@@ -25,6 +25,7 @@ import {
   api,
   ApiError,
   SessionExpiredError,
+  useAccount,
   roleLabel,
 } from "@/features/auth/session";
 
@@ -67,6 +68,7 @@ export function AccountAction({
   onMessage: (message: string) => void;
 }) {
   const router = useRouter();
+  const demo = !!useAccount()?.demo;
   const fieldId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -249,10 +251,23 @@ export function AccountAction({
           <DialogTitle>
             {labels[action]} akun {accountName(row)}?
           </DialogTitle>
-          <DialogDescription>{consequences[action]}</DialogDescription>
+          <DialogDescription>
+            {demo
+              ? consequences[action]
+                  .replace(
+                    "Identitas tetap berasal dari registrasi Telegram.",
+                    "Identitas uji tetap berada di sandbox."
+                  )
+                  .replace(
+                    "hak pengelolaan penuh",
+                    "hak pengelolaan Pengguna dan Sales Force sandbox"
+                  )
+              : consequences[action]}
+          </DialogDescription>
         </DialogHeader>
         <p className="text-muted-foreground text-sm">
-          Telegram: {row.username ? "@" + row.username + " · " : ""}
+          {demo ? "Identitas sandbox" : "Telegram"}:{" "}
+          {row.username ? "@" + row.username + " · " : ""}
           {row.telegramUserId ?? "Akun demo · tanpa Telegram"}
         </p>
         {row.salesForceId && (

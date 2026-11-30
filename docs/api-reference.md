@@ -57,6 +57,24 @@ See [Admin user management (A1)](./admin-user-management.md) for
 `/admin/users` list/options/current-state reads, strict JSON lifecycle mutations,
 Web/Bot invariants, transactional session authorization, and staged rollout.
 
+Demo Admin Web User/SF management now supports owned sandbox targets through the
+same routes, including operation tickets, lifecycle decisions and import. Reads
+are available in read-only demo mode; mutations require the existing write gate.
+Migration 0019 separates ownership and sandbox identity aliases from real Telegram
+identities. Real Admin general management remains non-demo scoped; the explicit
+development demo-account creation operation is retained. See the
+[capability/isolation matrix and runbook](demo-admin-and-visit-export.md).
+
+### `GET /visits/export.xlsx`
+
+Exports all authorized visits matching the same filters as `/visits`, excluding
+pagination. Returns actual XLSX with `Laporan Kunjungan`, 24 typed/formatted columns,
+bold frozen headers and autofilter. Read-only demo is allowed. Up to 2,000 matches
+are exported from bounded pages in a single D1 snapshot; overflow returns 413 with
+an instruction to narrow filters, empty results return 404. Download headers use
+the XLSX MIME type and `laporan-kunjungan-YYYY-MM.xlsx` filename. IDs are text,
+financial/quantity cells numeric, dates WIB, and unknown legacy fields blank.
+
 See [Web Outlet management (A4)](./outlet-management.md) for Admin-only
 `/admin/outlets` create/update/delete/detail routes, dedicated operation outcomes,
 Web audit migration 0010, validation, history-safe deletion and API-first rollout.
