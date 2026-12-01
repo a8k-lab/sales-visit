@@ -11,6 +11,12 @@ import {
 } from "./demo-auth.ts";
 export { demoEnabled, demoEligibility } from "./demo-auth.ts";
 
+import {
+  FirstAdminBootstrapError,
+  IdentityOperations,
+  type BootstrapEnvironment,
+} from "./identity.ts";
+
 const telegramKeys = createRemoteJWKSet(
   URL.parse("https://oauth.telegram.org/.well-known/jwks.json")!
 );
@@ -33,7 +39,7 @@ export interface WebAccount {
   demo?: { environment: string; writable: boolean };
 }
 export type WebEnv = {
-  Bindings: ApiBindings;
+  Bindings: ApiBindings & BootstrapEnvironment;
   Variables: { account: WebAccount };
 };
 export function configured(env: ApiBindings) {
@@ -321,6 +327,22 @@ export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
         .bind(now, input.challenge, proof.nonce, now)
         .first();
     if (!consumed) return c.json({ error: "Login failed" }, 401);
+    try {
+      await new IdentityOperations(c.env.DB, c.env).bootstrapVerifiedTelegram({
+        telegramUserId: proof.telegramId,
+      });
+    } catch (error) {
+      // Operator-actionable diagnostics, never the token, profile or challenge.
+      console.error(
+        error instanceof FirstAdminBootstrapError
+          ? error.message
+          : "First Admin initialization database failure: inspect schema and binding"
+      );
+      return c.json(
+        { error: "Inisialisasi Admin gagal. Hubungi operator." },
+        503
+      );
+    }
     const identity = await c.env.DB.prepare(
       "SELECT user_id AS userId FROM telegram_identities WHERE telegram_user_id = ?"
     )

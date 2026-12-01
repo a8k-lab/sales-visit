@@ -92,10 +92,82 @@ const state = `json_object('status', u.status, 'role', u.role, 'salesForceId', u
 // D1 batches are serialized transactions. No lifecycle decision relies on a stale
 // preflight read: the audit INSERT checks actor, target and claim in the transaction.
 // The following UPDATE is gated by this invocation's unique audit ID.
+export type BootstrapEnvironment = { ID_TELEGRAM_ADMIN_PERTAMA?: string };
+export class FirstAdminBootstrapError extends Error {}
+
 export class IdentityOperations {
   private db: D1Database;
-  constructor(db: D1Database) {
+  private bootstrapEnv: BootstrapEnvironment;
+  constructor(db: D1Database, bootstrapEnv: BootstrapEnvironment = {}) {
     this.db = db;
+    this.bootstrapEnv = bootstrapEnv;
+  }
+
+  // INTERNAL trusted-auth adapter only. Call after OIDC proof + challenge
+  // consumption, or from the capability-protected Bot RPC boundary. Never
+  // expose this method as an HTTP/RPC operation accepting browser profile IDs.
+  // This instance must hold the real DB, never a selected demo business DB.
+  async bootstrapVerifiedTelegram(actor: BotActor): Promise<Account | null> {
+    const configured = this.bootstrapEnv.ID_TELEGRAM_ADMIN_PERTAMA;
+    if (!configured) return null;
+    if (!telegramIdSchema.safeParse(configured).success)
+      throw new FirstAdminBootstrapError(
+        "Invalid ID_TELEGRAM_ADMIN_PERTAMA configuration"
+      );
+    const parsed = botActorSchema.safeParse(actor);
+    if (!parsed.success || parsed.data.telegramUserId !== configured)
+      return null;
+    const input = parsed.data;
+    const id = crypto.randomUUID();
+    const eventId = crypto.randomUUID();
+    // Legacy demo Admins are not real Admins. Retain independently classified
+    // ownership evidence until the separate database transfer is complete.
+    const noAdmin = `NOT EXISTS (SELECT 1 FROM users a WHERE a.role='admin'
+      AND (EXISTS (SELECT 1 FROM telegram_identities t WHERE t.user_id=a.id)
+        OR NOT EXISTS (SELECT 1 FROM demo_owned_user_ids d WHERE d.user_id=a.id)))`;
+    await this.db.batch([
+      this.db
+        .prepare(`INSERT INTO users(id, status, role)
+        SELECT ?, 'active', 'admin' WHERE ${noAdmin}
+        AND NOT EXISTS (SELECT 1 FROM first_admin_bootstrap)
+        AND NOT EXISTS (SELECT 1 FROM telegram_identities WHERE telegram_user_id=?)`)
+        .bind(id, configured),
+      this.db
+        .prepare(`INSERT INTO telegram_identities
+        (user_id, telegram_user_id, username, first_name, last_name)
+        SELECT id, ?, ?, ?, ? FROM users WHERE id=?`)
+        .bind(
+          configured,
+          input.username ?? null,
+          input.firstName ?? null,
+          input.lastName ?? null,
+          id
+        ),
+      this.db
+        .prepare(`INSERT INTO first_admin_bootstrap(singleton, user_id, telegram_user_id)
+        SELECT 1, id, ? FROM users WHERE id=?`)
+        .bind(configured, id),
+      this.db
+        .prepare(`INSERT INTO access_audit
+        (id, actor_user_id, target_user_id, action, before_state, after_state)
+        SELECT ?, id, id, 'register', 'null',
+          json_object('status','active','role','admin','salesForceId',NULL,'bootstrap',1)
+        FROM users WHERE id=?`)
+        .bind(eventId, id),
+    ]);
+    const account = await this.account(configured);
+    if (account?.status === "active" && account.role === "admin")
+      return account;
+    if (
+      account ||
+      (await this.db.prepare("SELECT 1 FROM first_admin_bootstrap").first())
+    )
+      throw new FirstAdminBootstrapError(
+        "First Admin bootstrap conflict: inspect existing identity and initialization receipt; use audited operator recovery, not automatic promotion"
+      );
+    // An existing real Admin means initialization is closed. Normal login or
+    // pending registration applies; never silently create another Admin.
+    return null;
   }
 
   private account(telegramId: string) {
@@ -108,6 +180,7 @@ export class IdentityOperations {
   async me(actor: BotActor): Promise<IdentityResult<Account | null>> {
     const parsed = botActorSchema.safeParse(actor);
     if (!parsed.success) return { ok: false, code: "invalid" };
+    await this.bootstrapVerifiedTelegram(parsed.data);
     // Only fill unavailable metadata from the verified sender. Never alter account authority.
     await this.db
       .prepare(`UPDATE telegram_identities SET
@@ -132,6 +205,8 @@ export class IdentityOperations {
     const parsed = botActorSchema.safeParse(actor);
     if (!parsed.success) return { ok: false, code: "invalid" };
     const input = parsed.data;
+    const bootstrapped = await this.bootstrapVerifiedTelegram(input);
+    if (bootstrapped) return { ok: true, data: bootstrapped };
     const id = crypto.randomUUID();
     const eventId = crypto.randomUUID();
     await this.db.batch([

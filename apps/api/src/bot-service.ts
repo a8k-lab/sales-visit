@@ -2,20 +2,20 @@ import type { BotActor, BotIdentityService } from "@sales-visit/contracts";
 
 import { botBusiness } from "./bot-business.ts";
 import { demoEnabled, demoWriteEnabled } from "./demo-auth.ts";
-import { IdentityOperations } from "./identity.ts";
+import { IdentityOperations, type BootstrapEnvironment } from "./identity.ts";
 import { OutletOperations } from "./outlets.ts";
 import { ScheduleOperations } from "./schedules.ts";
 import { TelegramDemo } from "./telegram-demo.ts";
 import { DemoVisitStore } from "./visits/demo-store.ts";
 import { VisitWizard } from "./visits/wizard.ts";
 
-type Env = ApiBindings;
+type Env = ApiBindings & BootstrapEnvironment;
 // Sole RPC actor routing point. No caller-supplied demo account, role or mode.
 // Administrative mutations stay denied until target-level sandbox scoping exists.
 // The shared Visit operation supports explicitly authorized development writes.
 export function botService(env: Env): BotIdentityService {
   const demo = new TelegramDemo(env);
-  const identity = new IdentityOperations(env.DB);
+  const identity = new IdentityOperations(env.DB, env);
   const outlets = new OutletOperations(env.DB);
   const schedules = new ScheduleOperations(env.DB);
   async function read<T>(

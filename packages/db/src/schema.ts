@@ -94,6 +94,26 @@ export const users = sqliteTable(
   ]
 );
 
+export const firstAdminBootstrap = sqliteTable(
+  "first_admin_bootstrap",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    userId: text("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "restrict" }),
+    telegramUserId: text("telegram_user_id").notNull().unique(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check("first_admin_singleton", sql`${table.singleton} = 1`),
+    check(
+      "first_admin_telegram_id",
+      sql`length(${table.telegramUserId}) > 0 AND ${table.telegramUserId} NOT GLOB '*[^0-9]*' AND substr(${table.telegramUserId}, 1, 1) BETWEEN '1' AND '9'`
+    ),
+  ]
+);
+
 export const demoUserOwnership = sqliteTable("demo_user_ownership", {
   userId: text("user_id")
     .primaryKey()

@@ -59,6 +59,12 @@ function loadSdk() {
       "load",
       () => {
         clearTimeout(timer);
+        if (!window.Telegram?.Login) {
+          script.remove();
+          sdk = undefined;
+          reject(new Error("Telegram tidak dapat dimuat."));
+          return;
+        }
         resolve();
       },
       { once: true }
@@ -87,7 +93,7 @@ const destination = () =>
     ? "/workspace"
     : safeReturn(new URLSearchParams(location.search).get("redirect"));
 export function LoginForm() {
-  const [preparing, setPreparing] = useState(false);
+  const [preparing, setPreparing] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [ready, setReady] = useState<Ready | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,26 +103,40 @@ export function LoginForm() {
   const timer = useRef<number | undefined>(undefined);
   const mounted = useRef(false);
   const preparingRef = useRef(false);
+  // Survives Strict Mode's effect cleanup/setup cycle without issuing a
+  // second challenge. A real remount/reload always starts a fresh transaction.
+  const preparation = useRef<Promise<Ready> | null>(null);
   // Shared synchronous guard: neither login method may start while the other is pending.
   const busyRef = useRef(false);
-  async function prepare() {
+  async function prepare(preserveMessage = false) {
     if (preparingRef.current || busyRef.current) return;
     preparingRef.current = true;
     const current = ++attempt.current;
     setPreparing(true);
     setReady(null);
-    setMessage("Menyiapkan login…");
+    if (!preserveMessage) setMessage("Menyiapkan login…");
     try {
-      const [config, challenge] = await Promise.all([
+      const pending = (preparation.current ??= Promise.all([
         api<{ clientId: number }>("/auth/config"),
         api<Omit<Ready, "clientId">>("/auth/challenge", { method: "POST" }),
         loadSdk(),
-      ]);
+      ])
+        .then(([config, challenge]) => ({
+          ...challenge,
+          clientId: config.clientId,
+        }))
+        .finally(() => {
+          preparation.current = null;
+        }));
+      const prepared = await pending;
       if (!mounted.current || attempt.current !== current) return;
-      setReady({ ...challenge, clientId: config.clientId });
-      setMessage(
-        "Telegram siap. Pilih Masuk dengan Telegram untuk melanjutkan."
-      );
+      if (prepared.expiresAt <= Date.now() + 5000)
+        throw new Error("Expired preparation");
+      setReady(prepared);
+      if (!preserveMessage)
+        setMessage(
+          "Telegram siap. Pilih Masuk dengan Telegram untuk melanjutkan."
+        );
     } catch {
       if (mounted.current && attempt.current === current)
         setMessage("Login tidak tersedia. Periksa koneksi lalu coba lagi.");
@@ -129,6 +149,7 @@ export function LoginForm() {
   }
   useEffect(() => {
     mounted.current = true;
+    void prepare();
     void restoreSession()
       .then((account) => {
         if (account && mounted.current) location.replace(destination());
@@ -147,9 +168,7 @@ export function LoginForm() {
     const expiry = window.setTimeout(
       () => {
         setReady(null);
-        setMessage(
-          "Persiapan login kedaluwarsa. Pilih Coba lagi untuk melanjutkan."
-        );
+        void prepare();
       },
       Math.max(0, ready.expiresAt - Date.now() - 5000)
     );
@@ -182,6 +201,8 @@ export function LoginForm() {
     setVerifying(false);
     setReady(null);
     setMessage(text);
+    // Never reuse a cancelled, consumed or failed challenge.
+    void prepare(true);
   }
   function open() {
     if (
@@ -193,9 +214,7 @@ export function LoginForm() {
       return;
     if (ready.expiresAt <= Date.now() + 5000) {
       setReady(null);
-      setMessage(
-        "Persiapan login kedaluwarsa. Pilih Coba lagi untuk melanjutkan."
-      );
+      void prepare();
       return;
     }
     const current = ++attempt.current;
@@ -278,14 +297,12 @@ export function LoginForm() {
           onClick={ready ? open : () => void prepare()}
         >
           {preparing
-            ? "Menyiapkan login…"
+            ? "Memuat..."
             : verifying
               ? "Memverifikasi akun…"
               : busy
                 ? "Menunggu Telegram…"
-                : ready
-                  ? "Masuk dengan Telegram"
-                  : "Siapkan Login Telegram"}
+                : "Masuk dengan Telegram"}
         </Button>
         <p
           role="status"
@@ -316,7 +333,7 @@ export function LoginForm() {
           onLogin={loginDemo}
         />
         <p className="text-muted-foreground text-center text-xs">
-          Pemantauan operasional sesuai role akun. Pelaporan Web belum tersedia.
+          Pemantauan dan pelaporan operasional sesuai role akun.
         </p>
       </CardContent>
     </Card>
