@@ -2,8 +2,9 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
 import { managementUserScope, managementSfScope } from "./admin-sandbox.ts";
-import { isDemoAccount } from "./demo-data.ts";
-import { hashToken, sessionAccount, type WebEnv } from "./web-auth.ts";
+import { businessDatabase, dedicatedDemoSql } from "./database-context.ts";
+import { demoWriteEnabled } from "./demo-auth.ts";
+import { hashToken, authenticateWeb, type WebEnv } from "./web-auth.ts";
 
 const validId = (value: unknown): value is string =>
   typeof value === "string" &&
@@ -17,8 +18,9 @@ const validId = (value: unknown): value is string =>
 // A live Web session and active Admin are rechecked inside each D1 batch.
 const adminGuard = `EXISTS (SELECT 1 FROM web_sessions session JOIN users actor ON actor.id = session.user_id
   WHERE session.token_hash = ? AND session.revoked_at IS NULL AND session.expires_at > ?
-    AND session.expires_at > unixepoch('subsec')*1000 AND session.demo_mode=0
-    AND EXISTS(SELECT 1 FROM telegram_identities proof WHERE proof.user_id=actor.id)
+    AND session.expires_at > unixepoch('subsec')*1000
+    AND ((session.demo_mode=0 AND EXISTS(SELECT 1 FROM telegram_identities proof WHERE proof.user_id=actor.id))
+      OR (session.demo_mode=1 AND ${dedicatedDemoSql}))
     AND actor.status = 'active' AND actor.role = 'admin')`;
 const assignmentFields = `sf.id AS salesForceId, sf.name AS salesForceName,
   assignment.supervisor_user_id AS supervisorUserId,
@@ -37,9 +39,9 @@ export function supervisorAssignmentRoutes() {
     "/supervisor-assignment-groups",
   ]) {
     app.use(path, async (c, next) => {
-      const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
-      // Demo administrative target scoping is not implemented here yet.
-      if (account?.demo) return c.json({ error: "Forbidden" }, 403);
+      const account = await authenticateWeb(c);
+      if (account?.demo && c.req.method === "PUT" && !demoWriteEnabled(c.env))
+        return c.json({ error: "Forbidden" }, 403);
       if (!account) return c.json({ error: "Unauthorized" }, 401);
       if (account.role !== "admin") return c.json({ error: "Forbidden" }, 403);
       c.set("account", account);
@@ -57,25 +59,26 @@ export function supervisorAssignmentRoutes() {
   app.get("/supervisors", async (c) => {
     const after = c.req.query("after") ?? "";
     const telegramId = c.req.query("telegramId") ?? "";
-    if (telegramId && !/^[1-9][0-9]{0,19}$/.test(telegramId))
+    const demo = !!c.get("account").demo;
+    if (
+      telegramId &&
+      (demo ? !validId(telegramId) : !/^[1-9][0-9]{0,19}$/.test(telegramId))
+    )
       return c.json({ error: "Invalid request" }, 400);
-    const demo = await isDemoAccount(c.env.DB, c.get("account").id);
     if (after && !validId(after))
       return c.json({ error: "Invalid request" }, 400);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
     const now = Date.now();
-    const [permission, rows] = await c.env.DB.batch([
-      c.env.DB.prepare(`SELECT 1 WHERE ${adminGuard}`).bind(hash, now),
-      c.env.DB.prepare(`SELECT u.id, coalesce(u.display_name, nullif(trim(coalesce(t.first_name, '') || ' ' || coalesce(t.last_name, '')), ''), u.id) AS name FROM users u
+    const [permission, rows] = await businessDatabase(c).batch([
+      businessDatabase(c)
+        .prepare(`SELECT 1 WHERE ${adminGuard}`)
+        .bind(hash, now),
+      businessDatabase(c)
+        .prepare(`SELECT u.id, coalesce(u.display_name, nullif(trim(coalesce(t.first_name, '') || ' ' || coalesce(t.last_name, '')), ''), u.id) AS name FROM users u
         LEFT JOIN telegram_identities t ON t.user_id = u.id
-        WHERE u.status = 'active' AND u.role = 'supervisor' AND u.id > ? AND (? = '' OR t.telegram_user_id = ?) AND ${managementUserScope("u", demo)} AND ${adminGuard}
-        ORDER BY u.id LIMIT 101`).bind(
-        after,
-        telegramId,
-        telegramId,
-        hash,
-        now
-      ),
+        WHERE u.status = 'active' AND u.role = 'supervisor' AND u.id > ? AND (? = '' OR ${demo ? "(SELECT sandbox_identity FROM demo_user_ownership WHERE user_id=u.id)" : "t.telegram_user_id"} = ? OR (${demo ? 1 : 0}=1 AND u.id=?)) AND ${managementUserScope("u", demo)} AND ${adminGuard}
+        ORDER BY u.id LIMIT 101`)
+        .bind(after, telegramId, telegramId, telegramId, hash, now),
     ]);
     if (!permission!.results.length) return c.json({ error: "Forbidden" }, 403);
     // SQL projection above contains exactly these fields.
@@ -91,10 +94,11 @@ export function supervisorAssignmentRoutes() {
       after = c.req.query("after") ?? "";
     if (q.length > 200 || after.length > 1024 || c.req.url.length > 16384)
       return c.json({ error: "Invalid request" }, 400);
-    const demo = await isDemoAccount(c.env.DB, c.get("account").id);
+    const demo = !!c.get("account").demo;
     const hash = await hashToken(c.req.header("Authorization")!.slice(7)),
       now = Date.now();
-    const groups = await c.env.DB.prepare(`WITH groups AS (
+    const groups = await businessDatabase(c)
+      .prepare(`WITH groups AS (
       SELECT '1' || u.id AS cursor, u.id AS supervisorUserId, coalesce(u.display_name, nullif(trim(coalesce(t.first_name, '') || ' ' || coalesce(t.last_name, '')), ''), u.id) AS supervisorName,
         u.status AS supervisorStatus, u.role AS supervisorRole FROM users u
       LEFT JOIN telegram_identities t ON t.user_id = u.id
@@ -112,20 +116,22 @@ export function supervisorAssignmentRoutes() {
     const items = groups.results.slice(0, 10);
     // Teams use their own bounded member pagination; never load an unbounded team.
     const teams = items.length
-      ? await c.env.DB.batch<Record<string, string | number | null>>(
+      ? await businessDatabase(c).batch<Record<string, string | number | null>>(
           items.map((group) =>
-            c.env.DB.prepare(`SELECT ${assignmentFields} ${assignmentFrom}
+            businessDatabase(c)
+              .prepare(`SELECT ${assignmentFields} ${assignmentFrom}
       WHERE assignment.supervisor_user_id IS ? AND ${managementSfScope("sf", demo)}
       AND (? = '' OR instr(lower(?), lower(?)) > 0 OR instr(lower(sf.name), lower(?)) > 0)
-      AND ${adminGuard} ORDER BY sf.id LIMIT 101`).bind(
-              group.supervisorUserId,
-              q,
-              group.supervisorName,
-              q,
-              q,
-              hash,
-              now
-            )
+      AND ${adminGuard} ORDER BY sf.id LIMIT 101`)
+              .bind(
+                group.supervisorUserId,
+                q,
+                group.supervisorName,
+                q,
+                q,
+                hash,
+                now
+              )
           )
         )
       : [];
@@ -147,7 +153,7 @@ export function supervisorAssignmentRoutes() {
     const limit = c.req.query("limit") ?? "50";
     const q = (c.req.query("q") ?? "").trim();
     const group = c.req.query("group");
-    const demo = await isDemoAccount(c.env.DB, c.get("account").id);
+    const demo = !!c.get("account").demo;
     if (
       c.req.url.length > 16384 ||
       q.length > 200 ||
@@ -158,27 +164,33 @@ export function supervisorAssignmentRoutes() {
       return c.json({ error: "Invalid request" }, 400);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
     const now = Date.now();
-    const [permission, cursor, rows] = await c.env.DB.batch([
-      c.env.DB.prepare(`SELECT 1 WHERE ${adminGuard}`).bind(hash, now),
+    const [permission, cursor, rows] = await businessDatabase(c).batch([
+      businessDatabase(c)
+        .prepare(`SELECT 1 WHERE ${adminGuard}`)
+        .bind(hash, now),
       // A cursor returned from storage must remain usable even when its ID
       // predates modern ID rules. Require an exact stored match, not a new ID.
-      c.env.DB.prepare(
-        `SELECT 1 WHERE (? = '' OR EXISTS (SELECT 1 FROM sales_force WHERE id = ? AND ${managementSfScope("sales_force", false)})) AND ${adminGuard}`
-      ).bind(after, after, hash, now),
-      c.env.DB.prepare(`SELECT ${assignmentFields} ${assignmentFrom}
+      businessDatabase(c)
+        .prepare(
+          `SELECT 1 WHERE (? = '' OR EXISTS (SELECT 1 FROM sales_force WHERE id = ? AND ${managementSfScope("sales_force", false)})) AND ${adminGuard}`
+        )
+        .bind(after, after, hash, now),
+      businessDatabase(c)
+        .prepare(`SELECT ${assignmentFields} ${assignmentFrom}
         WHERE sf.id > ? AND (? = 0 OR assignment.supervisor_user_id IS ?) AND ${managementSfScope("sf", demo)} AND
         (? = '' OR instr(lower(coalesce(supervisor.display_name, nullif(trim(coalesce(identity.first_name, '') || ' ' || coalesce(identity.last_name, '')), ''), supervisor.id, 'Belum Ditugaskan')), lower(?)) > 0 OR instr(lower(sf.name), lower(?)) > 0)
-        AND ${adminGuard} ORDER BY sf.id LIMIT ?`).bind(
-        after,
-        group === undefined ? 0 : 1,
-        group || null,
-        q,
-        q,
-        q,
-        hash,
-        now,
-        Number(limit) + 1
-      ),
+        AND ${adminGuard} ORDER BY sf.id LIMIT ?`)
+        .bind(
+          after,
+          group === undefined ? 0 : 1,
+          group || null,
+          q,
+          q,
+          q,
+          hash,
+          now,
+          Number(limit) + 1
+        ),
     ]);
     if (!permission!.results.length) return c.json({ error: "Forbidden" }, 403);
     if (!cursor!.results.length)
@@ -227,7 +239,7 @@ export function supervisorAssignmentRoutes() {
     const eventId = crypto.randomUUID();
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
     const now = Date.now();
-    const db = c.env.DB;
+    const db = businessDatabase(c);
     // Serialized last-committed-writer policy: each event records the actual
     // predecessor in this transaction, not a stale UI/preflight value.
     const [permission, found, eligible, , , , rows] = await db.batch([

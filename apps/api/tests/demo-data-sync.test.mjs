@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import { createApp } from "../src/index.ts";
 import { hashToken } from "../src/web-auth.ts";
-
+import { dualD1 } from "./helpers/dual-d1.mjs";
 const bundle = await build({
   entryPoints: [
     fileURLToPath(new URL("../src/bot-service.ts", import.meta.url)),
@@ -23,429 +22,189 @@ const { botService } = await import(
   "data:text/javascript;base64," +
     Buffer.from(bundle.outputFiles[0].text).toString("base64")
 );
-
-async function setup(t) {
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      modules: true,
-      compatibilityDate: "2026-11-02",
-      script: 'export default {fetch(){return new Response("fixture")}}',
-      d1Databases: { DB: "shared-demo" },
-    })
+const execute = (db, sql) =>
+  db.batch(
+    sql
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => db.prepare(s))
   );
-  t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB");
-  const apply = (sql) =>
-    db.batch(
-      sql
-        .replace(/^\s*--.*$/gm, "")
-        .split(";")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((s) => db.prepare(s))
-    );
-  const dir = new URL("../../../packages/db/migrations/", import.meta.url);
-  for (const file of readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
-    .toSorted())
-    await apply(readFileSync(new URL(file, dir), "utf8"));
-  const seed = () =>
-    apply(readFileSync(new URL("../seeds/demo.sql", import.meta.url), "utf8"));
-  await seed();
-  const env = { DB: db, APP_ENV: "local", DEMO_AUTH_ENABLED: "true" };
-  const app = createApp();
-  const api = botService(env);
-  const actor = { telegramUserId: "900" };
-  const request = (path, token, init = {}) =>
+async function setup(t) {
+  const f = await dualD1(t),
+    app = createApp(),
+    actor = { telegramUserId: "900" },
+    bot = botService(f.env);
+  const seed = readFileSync(
+    new URL("../seeds/demo.sql", import.meta.url),
+    "utf8"
+  ).replace(/^\s*--.*$/gm, "");
+  await execute(f.demo, seed);
+  await execute(f.real, seed); // legacy real source kept until verified cleanup
+  await execute(
+    f.real,
+    `INSERT INTO sales_force(id,name) VALUES('real-sf','Private staff');INSERT INTO outlets(id,business_id,name) VALUES('real-out','PRIVATE','Private Outlet');
+    INSERT INTO users(id,display_name,status,role) VALUES('real-admin','Real owner','active','admin');INSERT INTO telegram_identities(user_id,telegram_user_id) VALUES('real-admin','900');
+    INSERT INTO visits(id,sales_force_id,outlet_id,visited_at,submission_channel) VALUES('real-visit','real-sf','real-out',${Date.now()},'telegram');`
+  );
+  const realToken = "a".repeat(64);
+  await f.real
+    .prepare(
+      "INSERT INTO web_sessions(token_hash,user_id,created_at,expires_at) VALUES(?,'real-admin',?,?)"
+    )
+    .bind(await hashToken(realToken), Date.now(), Date.now() + 3600000)
+    .run();
+  const request = (path, token, body) =>
     app.request(
       path,
       {
-        ...init,
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...init.headers,
-        },
+        method: body === undefined ? "GET" : "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       },
-      env
+      f.env
     );
   const login = async (id) => {
-    const response = await request("/auth/demo/login", null, {
-      method: "POST",
-      body: JSON.stringify({ userId: id }),
-    });
-    assert.equal(response.status, 200);
-    const web = await response.json();
-    const bot = await api.demoLogin(actor, id);
-    assert.equal(bot.ok, true);
-    assert.equal(bot.data.account.id, web.account.id);
-    return web.token;
+    const r = await request("/auth/demo/login", null, { userId: id });
+    assert.equal(r.status, 200);
+    return (await r.json()).token;
   };
-  const schedules = async (token, own, filter = {}) => {
-    let after,
-      all = [];
-    do {
-      const input = { ...filter, ...(after ? { after } : {}) };
-      const bot = await api[own ? "ownSchedule" : "listSchedules"](
-        actor,
-        input
-      );
-      assert.equal(bot.ok, true);
-      const query = new URLSearchParams(
-        Object.entries(input).map(([k, v]) => [
-          k === "weekday" ? "weekday" : k,
-          String(v),
-        ])
-      );
-      const response = await request(`/schedules?${query}`, token);
-      assert.equal(response.status, 200);
-      const web = await response.json();
-      assert.equal(typeof web.today, "string");
-      assert.ok(
-        web.items.every((row) => typeof row.completedToday === "boolean")
-      );
-      assert.deepEqual(
-        {
-          items: web.items.map(
-            ({
-              completedToday: _completedToday,
-              applicableDate: _date,
-              completedVisitId: _visit,
-              ...row
-            }) => row
-          ),
-          next: web.next,
-        },
-        bot.data
-      ); // Same references/scopes; Web adds today's completion status.
-      all.push(...web.items);
-      after = web.next;
-    } while (after);
-    return all;
-  };
-  const outlets = async (token) => {
-    let after,
-      all = [];
-    do {
-      const bot = await api.listOutlets(actor, after ? { after } : {});
-      assert.equal(bot.ok, true);
-      all.push(...bot.data.items);
-      after = bot.data.next;
-    } while (after);
-    const response = await request("/outlets", token);
-    assert.equal(response.status, 200);
-    assert.deepEqual(
-      await response.json(),
-      all.map(({ id, name }) => ({ id, name }))
-    );
-    return all;
-  };
-  return { db, api, actor, env, seed, login, request, schedules, outlets };
+  return { ...f, app, actor, bot, request, login, realToken, execute, seed };
 }
-
-test("Web and Telegram share accounts, seeded schedules, outlet records and live role/team scopes", async (t) => {
-  const f = await setup(t);
-  const accounts = await (await f.request("/auth/demo/accounts")).json();
-  assert.deepEqual((await f.api.demoAccounts(f.actor)).items, accounts.items);
-  assert.equal((await f.request("/schedules")).status, 401);
-  for (const [id, own, expected] of [
-    ["demo-admin-01", false, 98],
-    ["demo-supervisor-01", false, 28],
-    ["demo-supervisor-02", false, 35],
-    ["demo-supervisor-04", false, 0],
-    ["demo-sf-01", true, 7],
-    ["demo-sf-14", true, 7],
-  ]) {
+test("Web and Telegram share demo accounts, schedules, outlets and live team scopes in the dedicated database", async (t) => {
+  const f = await setup(t),
+    choices = await (await f.request("/auth/demo/accounts")).json();
+  assert.equal(choices.items.length, 20);
+  assert.equal((await f.bot.demoAccounts(f.actor)).items.length, 20);
+  for (const id of ["demo-admin-01", "demo-supervisor-01", "demo-sf-01"]) {
     const token = await f.login(id);
-    const rows = await f.schedules(token, own);
-    assert.equal(rows.length, expected, id);
-    for (const weekday of [1, 7])
-      assert.equal(
-        (await f.schedules(token, own, { weekday })).length,
-        expected / 7
-      );
-    if (!own) {
-      const outlets = await f.outlets(token);
-      assert.equal(outlets.length, 35);
-      const first = outlets[0];
-      const detail = await (
-        await f.request(`/outlets/${first.id}`, token)
-      ).json();
-      assert.deepEqual(detail, {
-        id: first.id,
-        name: first.name,
-        businessId: first.businessId,
-        noRs: first.noRs,
-      });
-      const page = await (
-        await f.request("/outlets?view=page&limit=10&offset=10", token)
-      ).json();
-      assert.deepEqual(
-        page.items,
-        outlets.slice(10, 20).map((outlet) => ({
-          id: outlet.id,
-          name: outlet.name,
-          businessId: outlet.businessId,
-        }))
-      );
-      assert.equal(page.total, 35);
-    } else {
-      assert.ok(rows.every((row) => row.salesForceId === id));
-      // /jadwal already includes the permitted Outlet details for this SF.
-      for (const row of rows) {
-        const outlet = await (
-          await f.request(`/outlets/${row.outletId}`, token)
-        ).json();
-        assert.equal(row.outletName, outlet.name);
-        assert.equal(row.outletBusinessId, outlet.businessId);
-        assert.equal(row.outletNoRs, outlet.noRs);
-      }
-      assert.equal((await f.api.listSchedules(f.actor)).code, "forbidden");
-      assert.equal(
-        (await f.request("/schedules?salesForceId=demo-sf-02", token)).status,
-        403
-      );
-      assert.equal(
-        (await f.api.ownSchedule(f.actor, { salesForceId: "demo-sf-02" })).code,
-        "invalid"
-      );
-    }
-    for (const method of [
-      "createOutlet",
-      "updateOutlet",
-      "deleteOutlet",
-      "createSchedule",
-      "approve",
-      "disable",
-    ])
-      assert.equal((await f.api[method](f.actor, {})).code, "forbidden");
-    const wizard = await f.api.visitWizard(f.actor, {
-      action: "start",
-      messageId: 1,
-    });
-    if (own) {
-      assert.equal(wizard.ok, true);
-      assert.equal(wizard.data.draft.simulation, true);
-      assert.equal(wizard.data.draft.visitId, null);
-    } else assert.equal(wizard.code, "forbidden");
+    assert.ok((await f.bot.demoLogin(f.actor, id)).ok);
+    const web = await (await f.request("/auth/me", token)).json();
+    const bot = await f.bot.me(f.actor);
+    assert.equal(web.account.id, bot.data.id);
+    assert.equal(web.account.role, bot.data.role);
+    const schedules = await (await f.request("/schedules", token)).json();
+    const plans = await f.bot[
+      id.startsWith("demo-sf") ? "ownSchedule" : "listSchedules"
+    ](f.actor);
+    assert.equal(plans.ok, true);
+    assert.deepEqual(
+      schedules.items.map((r) => r.id).toSorted(),
+      plans.data.items.map((r) => r.id).toSorted()
+    );
+    const outlet = plans.data.items[0];
     assert.equal(
-      (await f.request("/schedules", token, { method: "POST", body: "{}" }))
-        .status,
-      404
+      (await f.bot.getOutlet(f.actor, { id: outlet.outletId })).data.name,
+      outlet.outletName
     );
   }
-  const supervisor = await f.login("demo-supervisor-01");
-  assert.equal(
-    (await f.schedules(supervisor, false, { salesForceId: "demo-sf-05" }))
-      .length,
-    0
-  );
-  await f.db
-    .prepare(
-      "UPDATE sales_force_supervisors SET supervisor_user_id='demo-supervisor-04' WHERE sales_force_id='demo-sf-01'"
-    )
+  const sf = await f.login("demo-sf-01");
+  await f.bot.demoLogin(f.actor, "demo-sf-01");
+  await f.demo
+    .prepare("UPDATE users SET status='disabled' WHERE id='demo-sf-01'")
     .run();
-  assert.equal((await f.schedules(supervisor, false)).length, 21);
-  for (const query of [
-    "weekday=0",
-    "weekday=1.0",
-    "weekday=1&weekday=2",
-    "after=",
-    "owner=demo-admin-01",
-    "telegramUserId=123",
-  ])
-    assert.equal(
-      (await f.request(`/schedules?${query}`, supervisor)).status,
-      400,
-      query
-    );
+  assert.equal((await f.request("/schedules", sf)).status, 401);
+  assert.equal((await f.bot.ownSchedule(f.actor)).code, "forbidden");
+  assert.equal((await f.bot.demoStatus(f.actor)).code, "expired");
 });
-
-test("real and mixed-provenance records stay hidden in BOTH demo channels; normal authentication is unchanged", async (t) => {
-  const f = await setup(t);
-  const real = { telegramUserId: "901" };
-  await f.api.register(real);
-  await f.db.batch([
-    f.db.prepare(
-      "UPDATE users SET role='admin',status='active' WHERE id=(SELECT user_id FROM telegram_identities WHERE telegram_user_id='901')"
-    ),
-    f.db.prepare(
-      "INSERT INTO outlets(id,name,business_id) VALUES ('real-out','Private Outlet','PRIVATE')"
-    ),
-    f.db.prepare(
-      "INSERT INTO sales_force(id,name) VALUES ('real-sf','Private SF')"
-    ),
-    f.db.prepare(
-      "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('real-plan','demo-sf-01','real-out',1)"
-    ),
-    f.db.prepare(
-      "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES ('mixed-plan','real-sf','demo-out-01',1,1)"
-    ),
-  ]);
+test("legacy real/mixed records stay out of demo channels, real compatibility filters remain and identities are unchanged", async (t) => {
+  const f = await setup(t),
+    identities = (
+      await f.real.prepare("SELECT * FROM telegram_identities").all()
+    ).results;
+  await f.execute(
+    f.real,
+    "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES('mixed-source','demo-sf-01','real-out',1,1);UPDATE users SET display_name='Source legacy only' WHERE id='demo-admin-01';"
+  );
   const token = await f.login("demo-admin-01");
-  assert.equal((await f.outlets(token)).length, 35);
-  assert.equal((await f.schedules(token, false)).length, 98);
-  assert.equal((await f.request("/outlets/real-out", token)).status, 404);
-  assert.equal(
-    (await f.api.getOutlet(f.actor, { businessId: "PRIVATE" })).code,
-    "not_found"
-  );
+  await f.bot.demoLogin(f.actor, "demo-admin-01");
   for (const path of [
-    "/sales-force",
+    "/outlets",
+    "/visits?view=page&limit=100",
     "/sales-force?view=page",
-    "/outlets?view=page",
-  ])
-    assert.ok(
-      !JSON.stringify(await (await f.request(path, token)).json()).includes(
-        "Private"
-      )
+    "/dashboard/summary",
+  ]) {
+    const web = await f.request(path, token);
+    assert.equal(web.status, 200);
+    assert.doesNotMatch(
+      await web.text(),
+      /Private|real-visit|real-sf|Source legacy only/
     );
+    const bot = await f.bot.business(f.actor, { path });
+    assert.equal(bot.ok, true);
+    assert.doesNotMatch(
+      JSON.stringify(bot.data),
+      /Private|real-visit|real-sf|Source legacy only/
+    );
+  }
+  const realVisits = await (
+    await f.request("/visits?view=page", f.realToken)
+  ).json();
+  assert.deepEqual(
+    realVisits.items.map((r) => r.id),
+    ["real-visit"]
+  );
+  assert.equal((await f.request("/visits/real-visit", token)).status, 404);
   assert.equal(
-    (await f.api.updateOutlet(f.actor, { id: "real-out", name: "Tampered" }))
-      .code,
-    "forbidden"
+    (await f.bot.business(f.actor, { path: "/visits/real-visit" })).ok,
+    false
   );
-  assert.equal(
-    (await f.api.deleteOutlet(f.actor, { id: "real-out" })).code,
-    "forbidden"
+  assert.deepEqual(
+    (await f.real.prepare("SELECT * FROM telegram_identities").all()).results,
+    identities
   );
-  assert.equal(
-    (await f.db.prepare("SELECT name FROM outlets WHERE id='real-out'").first())
-      .name,
-    "Private Outlet"
-  );
-  assert.equal(
-    (await f.request("/visits", token, { method: "POST", body: "{}" })).status,
-    403
-  );
-  const identity = await f.api.me(real);
-  const realToken = "a".repeat(64);
-  await f.db
-    .prepare(
-      "INSERT INTO web_sessions(token_hash,user_id,created_at,expires_at) VALUES (?,?,?,?)"
-    )
-    .bind(
-      await hashToken(realToken),
-      identity.data.id,
-      Date.now(),
-      Date.now() + 3600000
-    )
-    .run();
-  const normal = await (await f.request("/outlets", realToken)).json();
-  assert.ok(normal.some((o) => o.id === "real-out"));
-  assert.ok(
-    (await f.api.listOutlets(real)).data.items.some((o) => o.id === "real-out")
-  );
-  assert.equal((await f.request("/outlets/real-out", realToken)).status, 200);
-  const expired = Date.now() - 1;
-  await f.db
-    .prepare(
-      "UPDATE telegram_demo_sessions SET created_at=?,expires_at=? WHERE telegram_user_id='900'"
-    )
-    .bind(expired - 3600000, expired)
-    .run();
-  assert.equal((await f.api.demoStatus(f.actor)).code, "expired");
-  assert.equal((await f.api.ownSchedule(f.actor)).code, "forbidden");
   assert.equal(
     (
-      await f.db
+      await f.demo
         .prepare("SELECT count(*) AS n FROM telegram_identities")
         .first()
     ).n,
-    1
+    0
   );
 });
-
-test("shared reseed repairs pre-0012 provenance without duplicates or overwriting legacy edits/real collisions", async (t) => {
-  const f = await setup(t);
-  // Equivalent to legacy synthetic rows receiving migration 0012's DEFAULT 0.
-  await f.db.batch([
-    f.db.prepare("UPDATE outlets SET demo_only=0"),
-    f.db.prepare("UPDATE sales_force SET demo_only=0"),
-    f.db.prepare("UPDATE visit_schedules SET demo_only=0"),
-  ]);
-  const token = await f.login("demo-sf-01");
-  assert.equal((await f.schedules(token, true)).length, 0);
-  assert.equal(
-    (await f.db.prepare("SELECT count(*) AS n FROM visit_schedules").first()).n,
-    98
-  ); // Not missing seed data.
-  await f.seed();
-  await f.seed();
-  assert.equal((await f.schedules(token, true)).length, 7);
-  assert.equal(
-    (await f.db.prepare("SELECT count(*) AS n FROM visit_schedules").first()).n,
-    98
+test("database isolation replaces fixture provenance as demo authorization; reseeding preserves edits and ordinary unmarked records", async (t) => {
+  const f = await setup(t),
+    before = (await f.real.prepare("SELECT * FROM users ORDER BY id").all())
+      .results;
+  await f.execute(
+    f.demo,
+    `INSERT INTO sales_force(id,name) VALUES('custom-sf','New staff');INSERT INTO users(id,display_name,status,role,sales_force_id) VALUES('custom-user','New demo account','active','sales_force','custom-sf');INSERT INTO outlets(id,business_id,name) VALUES('custom-out','CUSTOM','New outlet');INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES('custom-plan','custom-sf','custom-out',1);UPDATE users SET display_name='Preserved edit' WHERE id='demo-admin-01';`
   );
-  await f.db.batch([
-    f.db.prepare(
-      "UPDATE outlets SET demo_only=0, name='Real business collision' WHERE id='demo-out-01'"
-    ),
-    f.db.prepare(
-      "UPDATE sales_force SET demo_only=0, name='Real staff collision' WHERE id='demo-sf-02'"
-    ),
-    f.db.prepare(
-      "UPDATE visit_schedules SET demo_only=0, id='custom-plan' WHERE id='demo-schedule-demo-sf-01-1'"
-    ),
-    f.db.prepare(
-      "UPDATE visit_schedules SET demo_only=0, weekday=2 WHERE id='demo-schedule-demo-sf-02-1'"
-    ),
-    f.db.prepare(
-      "INSERT INTO telegram_identities(user_id,telegram_user_id) VALUES ('demo-sf-03','333')"
-    ),
-    f.db.prepare("UPDATE sales_force SET demo_only=0 WHERE id='demo-sf-03'"),
-  ]);
-  const tables = [
-    "outlets",
-    "sales_force",
-    "visit_schedules",
-    "users",
-    "telegram_identities",
-    "visits",
-    "stock_reports",
-    "stock_report_items",
-  ];
-  const before = await Promise.all(
-    tables.map((table) =>
-      f.db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all()
+  const token = await f.login("custom-user");
+  assert.ok((await f.bot.demoLogin(f.actor, "custom-user")).ok);
+  assert.ok(
+    (await (await f.request("/schedules", token)).json()).items.some(
+      (r) => r.id === "custom-plan"
     )
   );
-  await f.seed();
-  await f.seed();
-  for (const [i, table] of tables.entries()) {
-    const after = await f.db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all();
-    assert.deepEqual(
-      after.results.map(({ demo_only: _flag, ...row }) => row),
-      before[i].results.map(({ demo_only: _flag, ...row }) => row),
-      table
-    );
-  }
-  for (const [table, id] of [
-    ["outlets", "demo-out-01"],
-    ["sales_force", "demo-sf-02"],
-    ["sales_force", "demo-sf-03"],
-    ["visit_schedules", "custom-plan"],
-    ["visit_schedules", "demo-schedule-demo-sf-02-1"],
-  ])
-    assert.equal(
-      (
-        await f.db
-          .prepare(`SELECT demo_only FROM ${table} WHERE id=?`)
-          .bind(id)
-          .first()
-      ).demo_only,
-      0
-    );
-  assert.equal((await f.schedules(token, true)).length, 6); // Edited custom plan stays unclassified, not duplicated.
-  await f.db
-    .prepare("DELETE FROM visit_schedules WHERE sales_force_id='demo-sf-13'")
-    .run();
-  const emptyToken = await f.login("demo-sf-13");
-  assert.equal((await f.schedules(emptyToken, true)).length, 0);
-  await f.seed();
-  await f.seed();
-  assert.equal((await f.schedules(emptyToken, true)).length, 7);
+  assert.ok(
+    (await f.bot.ownSchedule(f.actor)).data.items.some(
+      (r) => r.id === "custom-plan"
+    )
+  );
+  await f.execute(f.demo, f.seed);
+  await f.execute(f.demo, f.seed);
+  assert.equal(
+    (
+      await f.demo
+        .prepare("SELECT display_name FROM users WHERE id='demo-admin-01'")
+        .first()
+    ).display_name,
+    "Preserved edit"
+  );
+  assert.ok(
+    await f.demo.prepare("SELECT 1 FROM users WHERE id='custom-user'").first()
+  );
   assert.deepEqual(
-    (await f.db.prepare("PRAGMA foreign_key_check").all()).results,
-    []
+    (await f.real.prepare("SELECT * FROM users ORDER BY id").all()).results,
+    before
+  );
+  assert.equal(
+    (await f.real.prepare("PRAGMA foreign_key_check").all()).results.length,
+    0
+  );
+  assert.equal(
+    (await f.demo.prepare("PRAGMA foreign_key_check").all()).results.length,
+    0
   );
 });

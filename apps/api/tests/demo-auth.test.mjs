@@ -7,6 +7,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { IdentityOperations } from "../src/identity.ts";
 import { createApp } from "../src/index.ts";
 import { hashToken } from "../src/web-auth.ts";
+import { migrateDatabase } from "./helpers/dual-d1.mjs";
 
 const operation = () => `web:${Date.now() + 20000}:${crypto.randomUUID()}`;
 
@@ -16,11 +17,13 @@ async function setup(t) {
       modules: true,
       compatibilityDate: "2026-11-02",
       script: 'export default {fetch(){return new Response("fixture")}}',
-      d1Databases: { DB: "demo-test" },
+      d1Databases: { DB: "real-test", DEMO_DB: "demo-test" },
     })
   );
   t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB");
+  const db = await mf.getD1Database("DEMO_DB"),
+    real = await mf.getD1Database("DB");
+  await migrateDatabase(real);
   const apply = async (sql) =>
     db.batch(
       sql
@@ -35,12 +38,15 @@ async function setup(t) {
     .filter((f) => f.endsWith(".sql"))
     .toSorted())
     await apply(readFileSync(new URL(file, dir), "utf8"));
+  await apply("UPDATE database_metadata SET realm='demo'");
   const seed = () =>
     apply(readFileSync(new URL("../seeds/demo.sql", import.meta.url), "utf8"));
   await seed();
   const app = createApp();
   const env = {
-    DB: db,
+    DB: real,
+    DEMO_DB: db,
+    ACCOUNT_REALM_MODE: "dual-d1",
     APP_ENV: "local",
     DEMO_AUTH_ENABLED: "true",
     DEMO_WRITE_ENABLED: "true",
@@ -72,24 +78,24 @@ async function setup(t) {
     request(path, { headers: { Authorization: `Bearer ${token}` } }, overrides);
   const count = async (table) =>
     (await db.prepare(`SELECT count(*) AS n FROM ${table}`).first()).n;
-  return { db, seed, request, post, login, authed, operation, count };
+  return { db, real, seed, request, post, login, authed, operation, count };
 }
 
 // Management regressions exercise a real Admin, not an unrestricted demo credential.
 async function realAdmin(f) {
-  await f.db
+  await f.real
     .prepare(
-      "UPDATE users SET display_name='Real Admin',updated_at=unixepoch()*1000 WHERE id='demo-admin-01'"
+      "INSERT INTO users(id,display_name,status,role) VALUES('demo-admin-01','Real Admin','active','admin')"
     )
     .run();
-  await f.db
+  await f.real
     .prepare(
       "INSERT INTO telegram_identities(user_id,telegram_user_id,first_name) VALUES ('demo-admin-01','700','Real Admin')"
     )
     .run();
   const token = "a".repeat(64),
     now = Date.now();
-  await f.db
+  await f.real
     .prepare(
       "INSERT INTO web_sessions(token_hash,user_id,created_at,expires_at) VALUES (?,'demo-admin-01',?,?)"
     )
@@ -208,7 +214,7 @@ test("disabled, malformed, unassociated, and Telegram-linked users cannot demo l
 test("opaque D1 sessions enforce live roles, disabling, expiry and logout", async (t) => {
   const f = await setup(t);
   const { token, expiresAt } = await f.login("demo-supervisor-01");
-  assert.match(token, /^[a-f0-9]{64}$/);
+  assert.match(token, /^demo\.[a-f0-9]{64}$/);
   const row = await f.db
     .prepare("SELECT * FROM web_sessions WHERE token_hash=?")
     .bind(await hashToken(token))
@@ -219,7 +225,7 @@ test("opaque D1 sessions enforce live roles, disabling, expiry and logout", asyn
   await f.db
     .prepare("UPDATE users SET role='admin' WHERE id='demo-supervisor-01'")
     .run();
-  assert.equal((await f.authed("/admin/users", token)).status, 403);
+  assert.equal((await f.authed("/admin/users", token)).status, 200);
   assert.equal(
     (await (await f.authed("/auth/me", token)).json()).account.role,
     "admin"
@@ -241,9 +247,10 @@ test("opaque D1 sessions enforce live roles, disabling, expiry and logout", asyn
   assert.equal((await f.authed("/auth/me", second.token)).status, 401);
 });
 
-test("real Admin demo creation is audited, guarded, atomic and association-exclusive", async (t) => {
+test("dedicated Demo Admin creation is audited, guarded, atomic and association-exclusive", async (t) => {
   const f = await setup(t);
-  const admin = await realAdmin(f);
+  const real = await realAdmin(f);
+  const admin = await f.login();
   const supervisor = await f.login("demo-supervisor-01");
   const input = {
     displayName: "  Wulan Safitri  ",
@@ -257,17 +264,25 @@ test("real Admin demo creation is audited, guarded, atomic and association-exclu
   );
   assert.equal(
     (
-      await f.post("/admin/users/demo", input, admin.token, {
+      await f.post("/admin/users/demo", input, real.token, {
         APP_ENV: "production",
       })
     ).status,
-    404
+    403
   );
   const response = await f.post("/admin/users/demo", input, admin.token);
   assert.equal(response.status, 201);
   const { id } = await response.json();
   assert.equal((await f.login(id)).account.name, "Wulan Safitri");
-  assert.equal(await f.count("telegram_identities"), 1);
+  assert.equal(await f.count("telegram_identities"), 0);
+  assert.equal(
+    (
+      await f.real
+        .prepare("SELECT count(*) AS n FROM telegram_identities")
+        .first()
+    ).n,
+    1
+  );
   const audit = await f.db
     .prepare("SELECT * FROM access_audit WHERE target_user_id=?")
     .bind(id)
@@ -280,7 +295,7 @@ test("real Admin demo creation is audited, guarded, atomic and association-exclu
     409
   );
   assert.equal(await f.count("users"), 21);
-  const realPage = await (await f.authed("/admin/users", admin.token)).json();
+  const realPage = await (await f.authed("/admin/users", real.token)).json();
   assert.ok(!realPage.items.some((item) => item.id === id));
   const sandboxAdmin = await f.login("demo-admin-02");
   const page = await (
@@ -379,9 +394,9 @@ test("real Admin demo creation is audited, guarded, atomic and association-exclu
   );
 });
 
-test("creation rechecks live Admin authority in the transaction", async (t) => {
+test("creation rechecks live Admin authority in the selected transaction", async (t) => {
   const f = await setup(t);
-  const admin = await realAdmin(f);
+  const admin = await f.login();
   const before = await f.count("users");
   for (const [change, expected] of [
     ["role='supervisor'", 403],
@@ -410,7 +425,7 @@ test("creation rechecks live Admin authority in the transaction", async (t) => {
         operationId: f.operation(),
       },
       admin.token,
-      { DB: database }
+      { DEMO_DB: database }
     );
     assert.equal(response.status, expected);
     assert.equal(await f.count("users"), before);
@@ -521,8 +536,8 @@ test("deterministic seeds preserve existing data and real role-based monitoring 
     telegramUserId: "123",
   });
   assert.equal(botUsers.code, "forbidden");
-  // Until sandbox target scoping exists, demo Admin cannot enumerate this directory.
-  assert.equal((await f.authed("/supervisors", admin.token)).status, 403);
+  // Normal role/assignment authorization now operates inside the demo DB.
+  assert.equal((await f.authed("/supervisors", admin.token)).status, 200);
 });
 
 test("demo schedule seed preserves edits on primary-key and assignment conflicts", async (t) => {

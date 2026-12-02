@@ -2,6 +2,7 @@
 # Leave the production vars in wrangler.jsonc unchanged.
 WEB_ORIGINS="http://localhost:5173"
 APP_ENV="local"
+ACCOUNT_REALM_MODE="dual-d1"
 DEMO_AUTH_ENABLED="true"
 DEMO_WRITE_ENABLED="true"
 

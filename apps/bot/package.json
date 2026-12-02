@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --port 8788",
+    "dev": "wrangler dev --config wrangler.dev.jsonc --port 8788",
     "deploy": "node ../../scripts/cloudflare-deploy.mjs bot",
-    "cf-typegen": "pnpm --filter @sales-visit/api cf-typegen && wrangler types --env-interface CloudflareBindings -c wrangler.jsonc -c ../api/wrangler.jsonc",
+    "cf-typegen": "pnpm --filter @sales-visit/api cf-typegen && wrangler types --env-interface CloudflareBindings -c wrangler.dev.jsonc -c ../api/wrangler.local.jsonc",
     "typecheck": "pnpm cf-typegen && tsc --noEmit"
   },
   "dependencies": {

@@ -7,8 +7,11 @@ identity reassignment still require a separate reviewed policy.
 
 For the active deployment's verified first-Admin initialization and current
 limitations, see the [delivery report](../../docs/first-admin-and-login-delivery.md).
-The active real database is `sales-visit-dev`; it is production-critical, not a
-disposable sandbox. The reserved future `sales-visit` database is outside this
+Real authentication/bootstrap uses `sales-visit-dev` exclusively; it is
+production-critical, not a disposable sandbox. Demo business/session records use
+independent `sales-visit-demo`; see the [database runbook](../../docs/demo-database.md).
+Migration 0021 adds the database marker, routing tombstones and maintenance
+archive. Demo initialization is explicitly rejected by first-Admin bootstrap. The reserved future `sales-visit` database is outside this
 change. No independent-bot import, remote migration or live cutover is performed.
 
 ## Stored invariants

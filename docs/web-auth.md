@@ -1,9 +1,10 @@
 # Telegram Web authentication and protected reads
 
-> Current authentication update: [first Admin and automatic login delivery](first-admin-and-login-delivery.md).
-> The older deployment milestones below are historical. The active real database
-> is `sales-visit-dev`; the reserved `sales-visit` target must not be used for this
-> change. Dedicated demo-database routing is not yet implemented.
+> Current authentication/database architecture: [dedicated DB runbook](demo-database.md).
+> Verified first Admin and automatic Telegram preparation are preserved. Real
+> credentials resolve only in DB; discriminated demo credentials resolve only in
+> DEMO_DB. The older deployment milestones below are historical. Active real DB
+> `sales-visit-dev` is production-critical; reserved `sales-visit` is not a target.
 
 ## Architecture and boundaries
 

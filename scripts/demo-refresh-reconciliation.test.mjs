@@ -18,7 +18,7 @@ import {
   sqlStatements,
   preflightReconciliation,
 } from "./demo-refresh-preflight.mjs";
-import { refresh } from "./demo-refresh.mjs";
+import { refresh, demoUUID } from "./fixtures/demo-refresh.mjs";
 
 const now = Date.parse("2027-03-15T08:00:00Z");
 function setup(t) {
@@ -34,6 +34,7 @@ function setup(t) {
     );
     db.prepare("INSERT INTO d1_migrations VALUES (?)").run(name);
   }
+  db.exec("UPDATE database_metadata SET realm='demo'");
   db.exec(
     readFileSync(new URL("../apps/api/seeds/demo.sql", import.meta.url), "utf8")
   );
@@ -404,15 +405,15 @@ test("mock Development dispatch verifies identity, non-JSON success and dated re
   const dev = {
     ...options,
     target: "dev",
-    confirm: "sales-visit-dev",
+    confirm: "sales-visit-demo",
     env: { CLOUDFLARE_ACCOUNT_ID: "a".repeat(32) },
     inspect: async (path) => {
       paths.push(path);
       return path === ""
         ? { id: "a".repeat(32) }
         : {
-            uuid: "66aadb98-21f9-413e-8646-7347555b2268",
-            name: "sales-visit-dev",
+            uuid: demoUUID,
+            name: "sales-visit-demo",
           };
     },
     execute: async (sql, write) => {

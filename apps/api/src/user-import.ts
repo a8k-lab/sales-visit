@@ -17,8 +17,9 @@ import {
   managementSfScope,
   sandboxAudit,
 } from "./admin-sandbox.ts";
+import { businessDatabase } from "./database-context.ts";
 import { demoWriteEnabled } from "./demo-auth.ts";
-import { hashToken, sessionAccount, type WebEnv } from "./web-auth.ts";
+import { hashToken, authenticateWeb, type WebEnv } from "./web-auth.ts";
 
 const headers = ["telegram_id", "nama", "role", "kode_sf"];
 const maxRows = 50;
@@ -217,13 +218,16 @@ export async function validateImport(
 export function userImportRoutes() {
   const app = new Hono<WebEnv>();
   app.use("*", async (c, next) => {
-    const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
+    const account = await authenticateWeb(c);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
     if (account.role !== "admin") return c.json({ error: "Forbidden" }, 403);
     const guard = managementGuard(c.env, !!account.demo);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
     if (
-      !(await c.env.DB.prepare(`SELECT 1 WHERE ${guard}`).bind(hash).first()) ||
+      !(await businessDatabase(c)
+        .prepare(`SELECT 1 WHERE ${guard}`)
+        .bind(hash)
+        .first()) ||
       (account.demo &&
         c.req.path.endsWith("/commit") &&
         !demoWriteEnabled(c.env))
@@ -275,9 +279,10 @@ export function userImportRoutes() {
             input.confirm !== true
           )
             return c.json({ error: "Konfirmasi impor diperlukan." }, 400);
-          const previous = await c.env.DB.prepare(
-            `SELECT count(*) AS total, sum(CASE WHEN json_extract(after_state, '$.importHash') = ? THEN 1 ELSE 0 END) AS matching FROM access_audit WHERE id > ? AND id < ? AND actor_user_id = (SELECT user_id FROM web_sessions WHERE token_hash = ?) AND EXISTS(SELECT 1 FROM demo_write_audit context WHERE context.id=access_audit.id||':demo') = ${demo ? 1 : 0}`
-          )
+          const previous = await businessDatabase(c)
+            .prepare(
+              `SELECT count(*) AS total, sum(CASE WHEN json_extract(after_state, '$.importHash') = ? THEN 1 ELSE 0 END) AS matching FROM access_audit WHERE id > ? AND id < ? AND actor_user_id = (SELECT user_id FROM web_sessions WHERE token_hash = ?) AND EXISTS(SELECT 1 FROM demo_write_audit context WHERE context.id=access_audit.id||':demo') = ${demo ? 1 : 0}`
+            )
             .bind(importHash, ...operationRange(input.operationId!), hash)
             .first<{ total: number; matching: number }>();
           if (previous?.total)
@@ -289,7 +294,7 @@ export function userImportRoutes() {
                 );
         }
         const preview = await validateImport(
-          c.env.DB,
+          businessDatabase(c),
           parseImport(
             Uint8Array.from(atob(input.content), (ch) => ch.charCodeAt(0))
           ),
@@ -318,31 +323,30 @@ export function userImportRoutes() {
           (json_extract(entry.value, '$.salesForceId') IS NOT NULL AND (
             (SELECT count(*) FROM sales_force WHERE id = json_extract(entry.value, '$.salesForceId') COLLATE NOCASE AND ${managementSfScope("sales_force", demo)}) <> 1 OR
             EXISTS (SELECT 1 FROM users WHERE sales_force_id = json_extract(entry.value, '$.salesForceId')))))`;
-        const [created] = await c.env.DB.batch([
-          c.env.DB.prepare(`INSERT INTO users (id, display_name, status, role, sales_force_id)
-          SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), 'active', json_extract(value, '$.role'), json_extract(value, '$.salesForceId') FROM json_each(?) WHERE ${gate} RETURNING id`).bind(
-            data,
-            hash,
-            ...operationWriteBindings(input.operationId!),
-            data
-          ),
-          c.env.DB.prepare(`INSERT INTO ${demo ? "demo_user_ownership (user_id, sandbox_identity)" : "telegram_identities (user_id, telegram_user_id)"}
-          SELECT u.id, json_extract(entry.value, '$.telegramId') FROM json_each(?) entry JOIN users u ON u.id = json_extract(entry.value, '$.id')`).bind(
-            data
-          ),
-          c.env.DB.prepare(`INSERT INTO access_audit (id, actor_user_id, target_user_id, action, before_state, after_state)
+        const [created] = await businessDatabase(c).batch([
+          businessDatabase(c)
+            .prepare(`INSERT INTO users (id, display_name, status, role, sales_force_id)
+          SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), 'active', json_extract(value, '$.role'), json_extract(value, '$.salesForceId') FROM json_each(?) WHERE ${gate} RETURNING id`)
+            .bind(
+              data,
+              hash,
+              ...operationWriteBindings(input.operationId!),
+              data
+            ),
+          businessDatabase(c)
+            .prepare(`INSERT INTO ${demo ? "demo_user_ownership (user_id, sandbox_identity)" : "telegram_identities (user_id, telegram_user_id)"}
+          SELECT u.id, json_extract(entry.value, '$.telegramId') FROM json_each(?) entry JOIN users u ON u.id = json_extract(entry.value, '$.id')`)
+            .bind(data),
+          businessDatabase(c)
+            .prepare(`INSERT INTO access_audit (id, actor_user_id, target_user_id, action, before_state, after_state)
           SELECT ? || ':' || u.id, (SELECT user_id FROM web_sessions WHERE token_hash = ?), u.id, 'register', 'null',
           json_object('status', u.status, 'role', u.role, 'salesForceId', u.sales_force_id, 'displayName', u.display_name, 'channel', 'excel_import', 'importHash', ?)
-          FROM json_each(?) entry JOIN users u ON u.id = json_extract(entry.value, '$.id')`).bind(
-            input.operationId!,
-            hash,
-            importHash,
-            data
-          ),
+          FROM json_each(?) entry JOIN users u ON u.id = json_extract(entry.value, '$.id')`)
+            .bind(input.operationId!, hash, importHash, data),
           ...(demo
             ? [
                 await sandboxAudit(
-                  c.env.DB,
+                  businessDatabase(c),
                   hash,
                   rows.map((row) => `${input.operationId}:${row.id}`),
                   c.env,

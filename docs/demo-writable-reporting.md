@@ -1,5 +1,10 @@
 # Writable demo reporting — implementation status and runbook
 
+> Historical partial milestone. The [dedicated demo database implementation](demo-database.md)
+> supersedes the limitations and shared-DB deployment instructions below. Existing
+> reporting validation, idempotency and audit semantics are reused in DEMO_DB;
+> normal role-authorized Demo Admin business operations are now supported.
+
 ## Status: partial delivery, not full sandbox parity
 
 This document retains the original reporting delivery findings/results. Subsequent

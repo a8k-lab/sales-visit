@@ -1,5 +1,9 @@
 # Sales Force demo Visit simulation (read-only fallback)
 
+> Simulation behavior is preserved. Current [database/session routing](demo-database.md)
+> stores demo credentials and drafts in DEMO_DB, with fail-closed real-DB routing
+> tombstones. Historical shared-DB storage details below are superseded.
+
 This document describes the `DEMO_WRITE_ENABLED` missing/false fallback and its
 original implementation. With authorized `DEMO_WRITE_ENABLED=true`, demo SF reports
 persist real Visits instead. See [current reporting architecture and limitations](demo-writable-reporting.md).

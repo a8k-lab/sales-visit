@@ -1,5 +1,11 @@
 # First Admin and Telegram login — partial delivery
 
+> Historical delivery at `bdbae32`. Its authentication work is preserved by the
+> subsequent [dedicated database refactor](demo-database.md). The remaining-work
+> list and old command warnings below describe that earlier checkpoint, not the
+> current implementation. Current verification is tracked in
+> [the progress document](demo-database-refactor-progress.md).
+
 ## Status / scope
 
 This change is **not the requested dedicated-demo-database cutover**. Do not

@@ -56,10 +56,10 @@ test(
           wrangler,
           "d1",
           "execute",
-          "DB",
+          "DEMO_DB",
           "--local",
           "--config",
-          "wrangler.jsonc",
+          "wrangler.local.jsonc",
           "--persist-to",
           state,
           "--env-file",
@@ -101,7 +101,10 @@ test(
     const history = `CREATE TABLE d1_migrations(name text);\n${migrationFiles()
       .map((name) => `INSERT INTO d1_migrations VALUES ('${name}');`)
       .join("\n")}`;
-    run(schema + seed + history, "bootstrap");
+    run(
+      schema + seed + history + ";UPDATE database_metadata SET realm='demo';",
+      "bootstrap"
+    );
     run(plan.sql + ";SELECT json('intentional rollback');", "rollback", false);
     const rollback = run(
       "SELECT visited_at FROM visits WHERE id='demo-visit-01-01';SELECT count(*) n FROM demo_fixture_state;SELECT count(*) n FROM visit_schedules WHERE id LIKE 'demo-schedule-extra-%';PRAGMA foreign_key_check;",

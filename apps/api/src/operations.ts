@@ -17,6 +17,7 @@ import {
   sql,
 } from "@sales-visit/db";
 
+import { dedicatedDemoSql } from "./database-context.ts";
 import { demoEligibility } from "./demo-auth.ts";
 import { toStockReport, toVisit } from "./records.ts";
 import { visitOutletAssignment } from "./visit-outlet-scope.ts";
@@ -88,7 +89,14 @@ async function validateReferences(
   });
   if (!outlet) throw new OperationError(404, "Outlet not found");
   const mode = identity.demo ? 1 : 0;
-  if (actor.demoOnly !== mode || outlet.demoOnly !== mode)
+  if (identity.demo) {
+    if (
+      !(await db.get(
+        sql`SELECT 1 AS allowed WHERE ${sql.raw(dedicatedDemoSql)}`
+      ))
+    )
+      throw new OperationError(401, "Unauthorized");
+  } else if (actor.demoOnly !== mode || outlet.demoOnly !== mode)
     throw new OperationError(404, "Outlet not found");
   const visitId = report?.visitId;
   if (visitId) {
@@ -150,7 +158,7 @@ function webWriteGuard(identity: TrustedIdentity) {
       WHERE ws.token_hash=${identity.sessionHash} AND ws.demo_mode=1 AND ws.revoked_at IS NULL
         AND ws.expires_at>unixepoch('subsec')*1000
         AND u.id=${identity.demo.userId} AND u.role='sales_force'
-        AND sf.id=${identity.salesForceId} AND sf.demo_only=1
+        AND sf.id=${identity.salesForceId} AND ${sql.raw(dedicatedDemoSql)}
         AND ${sql.raw(demoEligibility)})`;
   return identity.sessionHash
     ? sql`EXISTS (
@@ -168,7 +176,7 @@ function boundaryGuard(
 ) {
   const mode = identity.demo ? 1 : 0;
   return sql`EXISTS(SELECT 1 FROM sales_force sf JOIN outlets o ON o.id=${outletId}
-    WHERE sf.id=${identity.salesForceId} AND sf.demo_only=${mode} AND o.demo_only=${mode}
+    WHERE sf.id=${identity.salesForceId} AND (${identity.demo ? sql.raw(dedicatedDemoSql) : sql`sf.demo_only=${mode} AND o.demo_only=${mode}`})
     AND ${assigned ? sql.raw(visitOutletAssignment("sf.id", "o.id", !!identity.demo)) : sql`1=1`})`;
 }
 
@@ -256,7 +264,7 @@ export async function createVisit(
       JOIN telegram_demo_visit_drafts d ON d.user_id=ds.telegram_user_id AND d.session_key=ds.session_key
       WHERE ds.telegram_user_id=${telegram.telegramUserId} AND ds.session_key=${telegram.demoSessionKey}
         AND ds.expires_at>unixepoch('subsec')*1000 AND u.id=${identity.demo.userId}
-        AND u.role='sales_force' AND sf.id=${identity.salesForceId} AND sf.demo_only=1
+        AND u.role='sales_force' AND sf.id=${identity.salesForceId} AND ${sql.raw(dedicatedDemoSql)}
         AND d.sales_force_id=sf.id AND d.submission_key=${telegram.draftKey} AND d.submission_key=${key}
         AND d.step IN ('submitting','submitted') AND ${sql.raw(demoEligibility)})`
       : telegram
@@ -270,6 +278,7 @@ export async function createVisit(
       AND sf.id = ${identity.salesForceId} AND d.sales_force_id = sf.id
       AND d.submission_key = ${telegram.draftKey} AND d.submission_key = ${key}
       AND d.step IN ('submitting', 'submitted')
+      AND NOT EXISTS(SELECT 1 FROM telegram_realm_routes route WHERE route.telegram_user_id = ${telegram.telegramUserId})
       AND NOT EXISTS(SELECT 1 FROM telegram_demo_sessions ds WHERE ds.telegram_user_id = ${telegram.telegramUserId})
   )`
         : webWriteGuard(identity);

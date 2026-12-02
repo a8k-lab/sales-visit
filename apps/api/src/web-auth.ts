@@ -1,7 +1,14 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 
+import {
+  demoDatabase,
+  realDatabase as verifiedRealDatabase,
+  webCredential,
+  type DatabaseContext,
+  type RealmEnvironment,
+} from "./database-context.ts";
 import {
   demoEnabled,
   demoWriteEnabled,
@@ -36,11 +43,16 @@ export interface WebAccount {
   role: "admin" | "supervisor" | "sales_force";
   salesForceId: string | null;
   name: string;
+  realm?: "real" | "demo";
   demo?: { environment: string; writable: boolean };
 }
 export type WebEnv = {
-  Bindings: ApiBindings & BootstrapEnvironment;
-  Variables: { account: WebAccount };
+  Bindings: ApiBindings & BootstrapEnvironment & Partial<RealmEnvironment>;
+  Variables: {
+    account: WebAccount;
+    database: DatabaseContext;
+    demoDatabase: D1Database;
+  };
 };
 export function configured(env: ApiBindings) {
   return (
@@ -85,27 +97,45 @@ export async function verifyTelegram(
   return { telegramId: String(id), nonce: payload.nonce };
 }
 
-async function issueSession(
+export async function issueSession(
   db: D1Database,
   account: WebAccount,
   demoOnly = false,
-  replacedDemoHash?: string
+  replacedDemoHash?: string,
+  telegram?: { actorId: string; generation: string },
+  lifetimeMs = 3600000
 ) {
-  const token = random(),
+  const token = (demoOnly ? "demo." : "") + random(),
     now = Date.now(),
-    expiresAt = now + 3600000;
+    expiresAt = now + lifetimeMs;
   // Recheck demo eligibility in the write itself, not just a preflight read.
   const newHash = await hashToken(token);
+  const telegramGuard = demoOnly
+    ? `EXISTS(SELECT 1 FROM telegram_demo_sessions ds WHERE ds.telegram_user_id=? AND ds.session_key=? AND ds.user_id=u.id AND ds.expires_at>unixepoch('subsec')*1000)`
+    : `EXISTS(SELECT 1 FROM telegram_identities t WHERE t.user_id=u.id AND t.telegram_user_id=?)
+       AND NOT EXISTS(SELECT 1 FROM telegram_realm_routes route WHERE route.telegram_user_id=?)
+       AND NOT EXISTS(SELECT 1 FROM telegram_demo_sessions legacy WHERE legacy.telegram_user_id=?)`;
   const insert = db
-    .prepare(`INSERT INTO web_sessions (token_hash, user_id, created_at, expires_at, demo_mode)
-    SELECT ?, u.id, ?, ?, ? FROM users u WHERE u.id = ? AND (? = 0 OR (${demoEligibility})) RETURNING token_hash`)
+    .prepare(`INSERT INTO web_sessions (token_hash, user_id, created_at, expires_at, demo_mode,telegram_actor_id,telegram_session_key)
+    SELECT ?, u.id, ?, ?, ?, ?, ? FROM users u WHERE u.id = ? AND u.status='active' AND (? = 0 OR (${demoEligibility}))
+      AND (? IS NULL OR (${telegramGuard})) RETURNING token_hash`)
     .bind(
       newHash,
       now,
       expiresAt,
       demoOnly ? 1 : 0,
+      telegram?.actorId ?? null,
+      telegram?.generation ?? null,
       account.id,
-      demoOnly ? 1 : 0
+      demoOnly ? 1 : 0,
+      telegram?.actorId ?? null,
+      ...(demoOnly
+        ? [telegram?.actorId ?? null, telegram?.generation ?? null]
+        : [
+            telegram?.actorId ?? null,
+            telegram?.actorId ?? null,
+            telegram?.actorId ?? null,
+          ])
     );
   const issued =
     demoOnly && replacedDemoHash
@@ -119,7 +149,16 @@ async function issueSession(
           ])
         )[0]?.results[0]
       : await insert.first();
-  return issued ? { token, expiresAt, account } : null;
+  return issued
+    ? {
+        token,
+        expiresAt,
+        account: {
+          ...account,
+          realm: demoOnly ? ("demo" as const) : ("real" as const),
+        },
+      }
+    : null;
 }
 
 export async function liveAccount(
@@ -146,34 +185,69 @@ export async function liveAccount(
   }
   return row;
 }
-export async function sessionAccount(
+export async function resolveWebSession(
   request: Request,
-  db: D1Database,
-  env: DemoEnvironment = {}
-) {
-  const match = /^Bearer ([a-f0-9]{64})$/.exec(
-    request.headers.get("Authorization") ?? ""
-  );
-  if (!match) return null;
-  const hash = await hashToken(match[1]!);
+  realDatabase: D1Database,
+  env: DemoEnvironment & Partial<RealmEnvironment> = {}
+): Promise<DatabaseContext | null> {
+  const credential = webCredential(request);
+  if (!credential || (credential.realm === "demo" && !demoEnabled(env)))
+    return null;
+  const db =
+    credential.realm === "demo"
+      ? await demoDatabase({ ...env, DB: realDatabase })
+      : await verifiedRealDatabase(realDatabase);
+  const hash = await hashToken(credential.token);
   const session = await db
     .prepare(`SELECT user_id AS userId, demo_mode AS demoMode FROM web_sessions
     WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`)
     .bind(hash, Date.now())
     .first<{ userId: string; demoMode: number }>();
-  const account = session ? await liveAccount(db, session.userId) : null;
+  if (!session || session.demoMode !== (credential.realm === "demo" ? 1 : 0))
+    return null;
+  const account = await liveAccount(db, session.userId);
   if (!account) return null;
   const real = await db
     .prepare("SELECT 1 FROM telegram_identities WHERE user_id=?")
     .bind(account.id)
     .first();
   // A demo credential cannot become a real credential after account linking.
-  if (real) return session!.demoMode ? null : account;
-  if (!demoEnabled(env)) return null;
-  return {
-    ...account,
-    demo: { environment: env.APP_ENV!, writable: demoWriteEnabled(env) },
-  };
+  if (credential.realm === "real" && !real) return null;
+  if (credential.realm === "demo" && real) return null;
+  return Object.freeze({
+    realm: credential.realm,
+    database: db,
+    account: {
+      ...account,
+      realm: credential.realm,
+      ...(credential.realm === "demo"
+        ? {
+            demo: {
+              environment: env.APP_ENV!,
+              writable: demoWriteEnabled(env),
+            },
+          }
+        : {}),
+    },
+  });
+}
+// Compatibility adapter for narrowly scoped credential inspection. Business
+// handlers use authenticateWeb() so the DB and live account resolve only once.
+export async function sessionAccount(
+  request: Request,
+  db: D1Database,
+  env: DemoEnvironment & Partial<RealmEnvironment> = {}
+) {
+  return (await resolveWebSession(request, db, env))?.account ?? null;
+}
+export async function authenticateWeb(c: Context<WebEnv>) {
+  const cached = c.get("database");
+  if (cached) return cached.account;
+  const resolved = await resolveWebSession(c.req.raw, c.env.DB, c.env);
+  if (!resolved) return null;
+  c.set("database", resolved);
+  c.set("account", resolved.account);
+  return resolved.account;
 }
 export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
   const app = new Hono<WebEnv>();
@@ -217,12 +291,19 @@ export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
   );
   app.use("/demo/*", async (c, next) => {
     if (!demoEnabled(c.env)) return c.notFound();
+    try {
+      c.set("demoDatabase", await demoDatabase(c.env));
+    } catch {
+      return c.json({ error: "Database demo tidak tersedia." }, 503);
+    }
     await next();
   });
   app.get("/demo/accounts", async (c) => {
-    const rows =
-      await c.env.DB.prepare(`${demoAccountQuery} WHERE ${demoEligibility}
-      ORDER BY u.role, u.display_name, u.id`).all<WebAccount>();
+    const rows = await c
+      .get("demoDatabase")
+      .prepare(`${demoAccountQuery} WHERE ${demoEligibility}
+      ORDER BY u.role, u.display_name, u.id`)
+      .all<WebAccount>();
     return c.json({ environment: c.env.APP_ENV, items: rows.results });
   });
   app.post("/demo/login", async (c) => {
@@ -242,25 +323,24 @@ export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
       Object.keys(input).length !== 1
     )
       return c.json({ error: "Invalid request" }, 400);
-    const eligible = await c.env.DB.prepare(
-      `SELECT u.id FROM users u WHERE u.id = ? AND ${demoEligibility}`
-    )
+    const eligible = await c
+      .get("demoDatabase")
+      .prepare(`SELECT u.id FROM users u WHERE u.id = ? AND ${demoEligibility}`)
       .bind(input.userId)
       .first();
-    const account = eligible && (await liveAccount(c.env.DB, input.userId));
+    const account =
+      eligible && (await liveAccount(c.get("demoDatabase"), input.userId));
     if (!account) return c.json({ error: "Login failed" }, 401);
     account.demo = {
       environment: c.env.APP_ENV!,
       writable: demoWriteEnabled(c.env),
     };
-    const previous = /^Bearer ([a-f0-9]{64})$/.exec(
-      c.req.header("Authorization") ?? ""
-    );
+    const previous = webCredential(c.req.raw);
     const session = await issueSession(
-      c.env.DB,
+      c.get("demoDatabase"),
       account,
       true,
-      previous ? await hashToken(previous[1]!) : undefined
+      previous?.realm === "demo" ? await hashToken(previous.token) : undefined
     );
     return session ? c.json(session) : c.json({ error: "Login failed" }, 401);
   });
@@ -327,6 +407,7 @@ export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
         .bind(now, input.challenge, proof.nonce, now)
         .first();
     if (!consumed) return c.json({ error: "Login failed" }, 401);
+    await verifiedRealDatabase(c.env.DB);
     try {
       await new IdentityOperations(c.env.DB, c.env).bootstrapVerifiedTelegram({
         telegramUserId: proof.telegramId,
@@ -355,21 +436,24 @@ export function authRoutes(keys: JWTVerifyGetKey = telegramKeys) {
   });
   // A disabled account may still destroy its own credential, never read data.
   app.post("/logout", async (c) => {
-    const match = /^Bearer ([a-f0-9]{64})$/.exec(
-      c.req.header("Authorization") ?? ""
-    );
-    if (!match) return c.json({ error: "Unauthorized" }, 401);
+    const credential = webCredential(c.req.raw);
+    if (!credential) return c.json({ error: "Unauthorized" }, 401);
+    const selected =
+      credential.realm === "demo"
+        ? await demoDatabase(c.env, true)
+        : await verifiedRealDatabase(c.env.DB);
     const now = Date.now();
-    const revoked = await c.env.DB.prepare(
-      "UPDATE web_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ? RETURNING token_hash"
-    )
-      .bind(now, await hashToken(match[1]!), now)
+    const revoked = await selected
+      .prepare(
+        "UPDATE web_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ? RETURNING token_hash"
+      )
+      .bind(now, await hashToken(credential.token), now)
       .first();
     if (!revoked) return c.json({ error: "Unauthorized" }, 401);
     return c.json({ ok: true });
   });
   app.use("*", async (c, next) => {
-    const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
+    const account = await authenticateWeb(c);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
     c.set("account", account);
     await next();

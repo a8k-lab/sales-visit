@@ -15,6 +15,8 @@ export const botActorSchema = z
   .strict();
 export type BotActor = z.infer<typeof botActorSchema>;
 export interface Account {
+  // Server-attested result metadata. Never accepted as actor authorization.
+  realm?: "real" | "demo";
   id: string;
   telegramUserId: string;
   status: "pending" | "active" | "rejected" | "disabled";

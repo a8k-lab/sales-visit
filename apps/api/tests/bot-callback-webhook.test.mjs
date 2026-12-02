@@ -149,7 +149,7 @@ async function bundle(path) {
   return result.outputFiles[0].text;
 }
 
-test("authenticated text login reaches real D1; help follows demo role and old callbacks cannot activate sessions", async (t) => {
+test("authenticated text login reaches dedicated demo D1; help follows demo role and old callbacks cannot activate sessions", async (t) => {
   const deliveries = [];
   const mf = new Miniflare(
     convertV4MiniflareOptions({
@@ -159,8 +159,12 @@ test("authenticated text login reaches real D1; help follows demo role and old c
           modules: true,
           script: await bundle("../src/worker.ts"),
           compatibilityDate: "2026-11-02",
-          d1Databases: { DB: "text-demo" },
-          bindings: { APP_ENV: "local", DEMO_AUTH_ENABLED: "true" },
+          d1Databases: { DB: "text-real", DEMO_DB: "text-demo" },
+          bindings: {
+            APP_ENV: "local",
+            ACCOUNT_REALM_MODE: "dual-d1",
+            DEMO_AUTH_ENABLED: "true",
+          },
         },
         {
           name: "bot",
@@ -205,7 +209,10 @@ test("authenticated text login reaches real D1; help follows demo role and old c
     })
   );
   t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB", "api");
+  const db = await mf.getD1Database("DEMO_DB", "api"),
+    realDB = await mf.getD1Database("DB", "api");
+  const { migrateDatabase } = await import("./helpers/dual-d1.mjs");
+  await migrateDatabase(realDB);
   const apply = (sql) =>
     db.batch(
       sql
@@ -220,6 +227,7 @@ test("authenticated text login reaches real D1; help follows demo role and old c
     .filter((f) => f.endsWith(".sql"))
     .toSorted())
     await apply(readFileSync(new URL(file, dir), "utf8"));
+  await apply("UPDATE database_metadata SET realm='demo'");
   await apply(
     readFileSync(new URL("../seeds/demo.sql", import.meta.url), "utf8")
   );
@@ -253,13 +261,13 @@ test("authenticated text login reaches real D1; help follows demo role and old c
       )
       .first();
   await command("/register");
-  await db
+  await realDB
     .prepare(
       "UPDATE users SET role='admin', status='active' WHERE id=(SELECT user_id FROM telegram_identities WHERE telegram_user_id='900')"
     )
     .run();
   const identities = (
-    await db.prepare("SELECT * FROM telegram_identities").all()
+    await realDB.prepare("SELECT * FROM telegram_identities").all()
   ).results;
   await command("/demo");
   assert.match(
@@ -367,7 +375,7 @@ test("authenticated text login reaches real D1; help follows demo role and old c
   await command("/help");
   assert.match(lastText(), /\/approve —/);
   assert.deepEqual(
-    (await db.prepare("SELECT * FROM telegram_identities").all()).results,
+    (await realDB.prepare("SELECT * FROM telegram_identities").all()).results,
     identities
   );
 });

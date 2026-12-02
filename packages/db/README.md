@@ -1,5 +1,11 @@
 # @sales-visit/db
 
+> Current deployment: one shared schema/migration history, two independent active
+> D1s. Production-critical real `sales-visit-dev` uses DB; `sales-visit-demo` uses
+> DEMO_DB. See the [database runbook](../../docs/demo-database.md) for exact guarded
+> commands, realm metadata, transfer/cleanup, reset and rollback. Reserved remote
+> `sales-visit` commands in older milestones below are not current rollout steps.
+
 Private ESM workspace package owning Drizzle schemas, relations, and versioned
 SQLite migrations for Cloudflare D1. Domain: [`CONTEXT.md`](../../CONTEXT.md)
 and ADRs 0002–0005. No API, auth, frontend, or Telegram dependencies.

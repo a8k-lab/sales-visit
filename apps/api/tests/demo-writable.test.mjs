@@ -10,6 +10,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { visitReport } from "../../../packages/contracts/tests/visit-fixture.mjs";
 import { demoWriteEnabled } from "../src/demo-auth.ts";
 import { createApp } from "../src/index.ts";
+import { migrateDatabase } from "./helpers/dual-d1.mjs";
 
 const bundle = await build({
   entryPoints: [
@@ -58,11 +59,13 @@ async function setup(t) {
       modules: true,
       compatibilityDate: "2026-11-02",
       script: 'export default {fetch(){return new Response("fixture")}}',
-      d1Databases: { DB: "writable" },
+      d1Databases: { DB: "real-writable", DEMO_DB: "writable" },
     })
   );
   t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB");
+  const db = await mf.getD1Database("DEMO_DB");
+  const real = await mf.getD1Database("DB");
+  await migrateDatabase(real);
   const execute = (sql) =>
     db.batch(
       sql
@@ -80,17 +83,22 @@ async function setup(t) {
     .filter((f) => f.endsWith(".sql"))
     .toSorted())
     await execute(readFileSync(new URL(file, migrations), "utf8"));
+  await execute("UPDATE database_metadata SET realm='demo'");
   await execute(
     readFileSync(new URL("../seeds/demo.sql", import.meta.url), "utf8")
   );
-  await execute(
-    "INSERT INTO outlets(id,business_id,name) VALUES ('real-outlet','REAL','Real Outlet')"
-  );
+  await real
+    .prepare(
+      "INSERT INTO outlets(id,business_id,name) VALUES ('real-outlet','REAL','Real Outlet')"
+    )
+    .run();
   await execute(
     "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES ('report-plan','demo-sf-01','demo-out-01',1,1)"
   );
   const env = {
-    DB: db,
+    DB: real,
+    DEMO_DB: db,
+    ACCOUNT_REALM_MODE: "dual-d1",
     APP_ENV: "local",
     DEMO_AUTH_ENABLED: "true",
     DEMO_WRITE_ENABLED: "true",
@@ -232,7 +240,7 @@ test("demo Web visit and stock writes persist, are audited and synchronize with 
   assert.equal((await f.request("/admin/users", admin)).status, 200);
   assert.equal(
     (await f.request("/admin/outlets/create", admin, {})).status,
-    403
+    400
   );
   const supervisor = await f.login("demo-supervisor-01");
   assert.equal(

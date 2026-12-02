@@ -12,8 +12,9 @@ import {
   sandboxAudit,
   managementDenied,
 } from "./admin-sandbox.ts";
+import { businessDatabase } from "./database-context.ts";
 import { demoWriteEnabled } from "./demo-auth.ts";
-import { hashToken, sessionAccount, type WebEnv } from "./web-auth.ts";
+import { hashToken, authenticateWeb, type WebEnv } from "./web-auth.ts";
 
 // Keep in sync with schema FKs; FK constraints remain the final authority.
 export const masterReferences = [
@@ -50,7 +51,7 @@ const writeGuard = (
 export function salesForceManagementRoutes() {
   const app = new Hono<WebEnv>();
   app.use("*", async (c, next) => {
-    const account = await sessionAccount(c.req.raw, c.env.DB, c.env);
+    const account = await authenticateWeb(c);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
     if (
       account.role !== "admin" ||
@@ -70,7 +71,8 @@ export function salesForceManagementRoutes() {
   app.get("/operations/new", async (c) => {
     const webAdminGuard = managementGuard(c.env, !!c.get("account").demo, true);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
-    const row = await c.env.DB.withSession("first-primary")
+    const row = await businessDatabase(c)
+      .withSession("first-primary")
       .prepare(
         `SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS now WHERE ${webAdminGuard}`
       )
@@ -79,7 +81,7 @@ export function salesForceManagementRoutes() {
     if (!row)
       return c.json(
         { error: "Access denied" },
-        await denied(c.req.raw, c.env.DB)
+        await denied(c.req.raw, businessDatabase(c))
       );
     return c.json({
       operationId: `web:${row.now + windowMs}:${crypto.randomUUID()}`,
@@ -91,7 +93,8 @@ export function salesForceManagementRoutes() {
     const parsed = webOperationIdSchema.safeParse(c.req.param("operationId"));
     if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
-    const row = await c.env.DB.withSession("first-primary")
+    const row = await businessDatabase(c)
+      .withSession("first-primary")
       .prepare(
         `SELECT ${managementOutcome("sales_force_master_audit", demo)} AS status WHERE ${webAdminGuard}`
       )
@@ -106,7 +109,7 @@ export function salesForceManagementRoutes() {
     if (!row)
       return c.json(
         { error: "Access denied" },
-        await denied(c.req.raw, c.env.DB)
+        await denied(c.req.raw, businessDatabase(c))
       );
     if (row.status === "forbidden")
       return c.json({ error: "Access denied" }, 403);
@@ -128,31 +131,23 @@ export function salesForceManagementRoutes() {
     )
       return c.json({ error: "Invalid request" }, 400);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
-    const [permission, rows] = await c.env.DB.batch<
+    const [permission, rows] = await businessDatabase(c).batch<
       Record<string, string | number | null>
     >([
-      c.env.DB.prepare(`SELECT 1 WHERE ${webAdminGuard}`).bind(hash),
-      c.env.DB.prepare(`SELECT sf.id, sf.name, sf.created_at AS createdAt, ${referenceProjection},
+      businessDatabase(c).prepare(`SELECT 1 WHERE ${webAdminGuard}`).bind(hash),
+      businessDatabase(c)
+        .prepare(`SELECT sf.id, sf.name, sf.created_at AS createdAt, ${referenceProjection},
         (SELECT group_concat(status, ', ') FROM users WHERE sales_force_id = sf.id) AS accountStatus,
         (SELECT supervisor_user_id FROM sales_force_supervisors WHERE sales_force_id = sf.id) AS supervisorUserId
         FROM sales_force sf WHERE ${managementSfScope("sf", demo)} AND (? = '' OR sf.id = ?) AND (? = '' OR sf.id > ?) AND
         (? = '' OR instr(lower(sf.id), lower(?)) > 0 OR instr(lower(sf.name), lower(?)) > 0)
-        AND ${webAdminGuard} ORDER BY sf.id LIMIT ?`).bind(
-        exact,
-        exact,
-        after,
-        after,
-        q,
-        q,
-        q,
-        hash,
-        +limit + 1
-      ),
+        AND ${webAdminGuard} ORDER BY sf.id LIMIT ?`)
+        .bind(exact, exact, after, after, q, q, q, hash, +limit + 1),
     ]);
     if (!permission!.results.length)
       return c.json(
         { error: "Access denied" },
-        await denied(c.req.raw, c.env.DB)
+        await denied(c.req.raw, businessDatabase(c))
       );
     const items = rows!.results.slice(0, +limit).map((row) => ({
       id: row.id,
@@ -205,7 +200,7 @@ export function salesForceManagementRoutes() {
       const operationId = input.operationId as string;
       const eventId = operationId + ":" + crypto.randomUUID();
       const hash = await hashToken(c.req.header("Authorization")!.slice(7));
-      const db = c.env.DB;
+      const db = businessDatabase(c);
       const guardBindings = [
         hash,
         webOperationDeadline(operationId),

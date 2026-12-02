@@ -3,6 +3,8 @@ import { pathToFileURL } from "node:url";
 
 import { parse } from "jsonc-parser";
 
+import { validateDatabasePair } from "./database-targets.mjs";
+
 const root = new URL("../", import.meta.url);
 const read = (path) => {
   const errors = [];
@@ -14,14 +16,31 @@ const read = (path) => {
   return config;
 };
 export function validateDevSandbox(api, bot, web, production) {
-  const database = api.d1_databases?.[0];
+  const { real: database } = validateDatabasePair(api);
   if (
     api.name !== "sales-visit-api-dev" ||
     api.main !== "src/worker.ts" ||
     api.vars?.APP_ENV !== "staging" ||
     api.vars.DEMO_AUTH_ENABLED !== "true" ||
     !["true", "false"].includes(api.vars.DEMO_WRITE_ENABLED) ||
-    api.d1_databases?.length !== 1 ||
+    api.d1_databases?.length !== 2 ||
+    api.vars.ID_TELEGRAM_ADMIN_PERTAMA !== "871331604" ||
+    api.vars.TELEGRAM_CLIENT_ID !== "9096219015" ||
+    api.vars.WEB_ORIGINS !==
+      "http://localhost:8787,https://sales-visit-dev.rtrivaldo05.workers.dev" ||
+    api.ratelimits?.length !== 2 ||
+    ![
+      ["AUTH_IP_LIMITER", "25001", 20],
+      ["AUTH_GLOBAL_LIMITER", "25002", 300],
+    ].every(([name, id, limit]) =>
+      api.ratelimits.some(
+        (entry) =>
+          entry.name === name &&
+          entry.namespace_id === id &&
+          entry.simple?.limit === limit &&
+          entry.simple?.period === 60
+      )
+    ) ||
     database?.binding !== "DB" ||
     database.database_name !== "sales-visit-dev" ||
     database.database_id !== "66aadb98-21f9-413e-8646-7347555b2268" ||

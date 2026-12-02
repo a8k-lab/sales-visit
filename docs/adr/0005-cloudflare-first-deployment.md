@@ -18,7 +18,11 @@ The Computing Project prioritizes low ongoing cost and manageable operations. A 
 
 Use the Cloudflare Free tier for prototype/MVP where it satisfies requirements. This is a preferred deployment strategy, **not** a promise of unlimited free capacity or a lock-in that prevents future migration.
 
-### Current deployment scope (CI/CD foundation)
+### Historical deployment scope (CI/CD foundation)
+
+This single-binding/name scope is superseded for the active deployment by
+[ADR-0007](0007-account-realms-and-dedicated-demo-d1.md). The reserved future
+configuration below is not a target for the dedicated demo rollout.
 
 Reuse the existing `sales-visit`, `sales-visit-api` and `sales-visit-bot` Workers.
 Only API binds D1 `DB`; its configured real UUID is not a placeholder. The operator

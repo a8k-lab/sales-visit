@@ -1,5 +1,10 @@
 # Demo Admin management, navigation alignment and Visit Excel export
 
+> Historical pre-separation milestone. The [dedicated database runbook](demo-database.md)
+> supersedes the shared-DB ownership boundary and old restrictions below. Demo
+> Admin now has all existing role-authorized business capabilities in DEMO_DB;
+> real DB legacy filters/provenance remain only for compatibility and cleanup.
+
 ## Baseline and diagnosis
 
 Implemented against local `main` / `origin/main` at `604aece`, preserving the

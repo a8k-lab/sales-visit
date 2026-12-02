@@ -90,7 +90,7 @@ test("staging templates fail closed until distinct D1 and exact custom origins a
       validateStaging(api, web, production, { ...env, ...overrides })
     );
 });
-test("demo seeding has explicit local target, no reset, no production mode or argument overrides", async () => {
+test("retired shared/local/staging demo seed entrypoints cannot dispatch SQL or Wrangler", async () => {
   let calls = 0;
   const spawn = (command, args, options) => {
     calls++;
@@ -101,8 +101,11 @@ test("demo seeding has explicit local target, no reset, no production mode or ar
     assert.ok(options.cwd.endsWith("/apps/api/"));
     return { status: 0 };
   };
-  assert.equal(await run("seed-local", {}, spawn), 0);
-  assert.equal(calls, 1);
+  await assert.rejects(
+    run("seed-local", {}, spawn),
+    /Legacy demo seeding is disabled/
+  );
+  assert.equal(calls, 0);
   for (const action of ["production", "seed-production", "", "seed", "deploy"])
     await assert.rejects(
       run(action, {}, () => assert.fail("must not invoke Wrangler"))

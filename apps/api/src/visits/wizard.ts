@@ -33,6 +33,8 @@ function planningBatch(
   return scopedBatch(db, actor, policy, (guard) =>
     statements(`(${guard}) AND NOT EXISTS(
     SELECT 1 FROM telegram_demo_sessions ds WHERE ds.telegram_user_id =
+      (SELECT t.telegram_user_id FROM telegram_identities t JOIN actor a ON a.userId=t.user_id))
+      AND NOT EXISTS(SELECT 1 FROM telegram_realm_routes route WHERE route.telegram_user_id =
       (SELECT t.telegram_user_id FROM telegram_identities t JOIN actor a ON a.userId=t.user_id))`)
   );
 }

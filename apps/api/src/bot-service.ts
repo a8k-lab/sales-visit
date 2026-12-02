@@ -1,102 +1,291 @@
-import type { BotActor, BotIdentityService } from "@sales-visit/contracts";
+import {
+  botActorSchema,
+  type Account,
+  type BotActor,
+  type BotIdentityService,
+  type IdentityResult,
+  type ManagedAccount,
+} from "@sales-visit/contracts";
 
 import { botBusiness } from "./bot-business.ts";
-import { demoEnabled, demoWriteEnabled } from "./demo-auth.ts";
+import type { RealmEnvironment } from "./database-context.ts";
+import { demoWriteEnabled } from "./demo-auth.ts";
 import { IdentityOperations, type BootstrapEnvironment } from "./identity.ts";
 import { OutletOperations } from "./outlets.ts";
 import { ScheduleOperations } from "./schedules.ts";
-import { TelegramDemo } from "./telegram-demo.ts";
+import { TelegramDemo, type TelegramDemoContext } from "./telegram-demo.ts";
 import { DemoVisitStore } from "./visits/demo-store.ts";
 import { VisitWizard } from "./visits/wizard.ts";
 
-type Env = ApiBindings & BootstrapEnvironment;
-// Sole RPC actor routing point. No caller-supplied demo account, role or mode.
-// Administrative mutations stay denied until target-level sandbox scoping exists.
-// The shared Visit operation supports explicitly authorized development writes.
+type Env = ApiBindings & BootstrapEnvironment & RealmEnvironment;
+const sandboxAccount = (row: ManagedAccount): Account => ({
+  realm: "demo",
+  id: row.id,
+  telegramUserId: row.sandboxIdentity ?? row.id,
+  status: row.status,
+  role: row.role,
+  salesForceId: row.salesForceId,
+  username: null,
+  firstName: row.displayName ?? null,
+  lastName: null,
+  createdAt: row.createdAt,
+});
+// One trusted RPC routing boundary. The sender is always the actor; the selected
+// persona is an effective account, never a synthetic Telegram identity.
 export function botService(env: Env): BotIdentityService {
   const demo = new TelegramDemo(env);
   const identity = new IdentityOperations(env.DB, env);
-  const outlets = new OutletOperations(env.DB);
-  const schedules = new ScheduleOperations(env.DB);
-  async function read<T>(
+  async function dispatch<T>(
     actor: BotActor,
+    write: boolean,
     real: () => Promise<T>,
-    selected: () => Promise<T>
+    selected: (context: TelegramDemoContext) => Promise<T>
   ) {
-    if (!(await demo.active(actor))) return real();
-    if (!demoEnabled(env)) return { ok: false, code: "forbidden" } as const;
-    return selected();
+    if (!botActorSchema.safeParse(actor).success)
+      return { ok: false, code: "invalid" } as const;
+    const context = await demo.resolve(actor);
+    if (
+      context === "expired" ||
+      (context !== "real" && write && !demoWriteEnabled(env))
+    )
+      return { ok: false, code: "forbidden" } as const;
+    return context === "real" ? real() : selected(context);
   }
-  async function write<T>(actor: BotActor, real: () => Promise<T>) {
-    return (await demo.active(actor))
-      ? ({ ok: false, code: "forbidden" } as const)
-      : real();
+  async function demoUsers(
+    actor: BotActor,
+    after = "",
+    pending = false
+  ): Promise<IdentityResult<{ accounts: Account[]; next: string | null }>> {
+    const result = await botBusiness(env, actor, {
+      path: `/admin/users?after=${encodeURIComponent(after)}${pending ? "&status=pending" : ""}`,
+    });
+    if (!result.ok) return { ok: false, code: "forbidden" };
+    const page = result.data as {
+      items: ManagedAccount[];
+      next: string | null;
+    };
+    return {
+      ok: true,
+      data: { accounts: page.items.map(sandboxAccount), next: page.next },
+    };
+  }
+  async function demoMutation(
+    actor: BotActor,
+    context: TelegramDemoContext,
+    action: string,
+    input: unknown
+  ): Promise<IdentityResult<Account>> {
+    if (
+      !botActorSchema.safeParse(actor).success ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      return { ok: false, code: "invalid" };
+    const roleMutation = ["approve", "role"].includes(action);
+    const allowed = [
+      "telegramUserId",
+      "userId",
+      ...(roleMutation ? ["role", "salesForceId"] : []),
+    ];
+    if (
+      Object.keys(input).some((key) => !allowed.includes(key)) ||
+      "telegramUserId" in input === "userId" in input
+    )
+      return { ok: false, code: "invalid" };
+    const data = input as {
+      telegramUserId?: unknown;
+      userId?: unknown;
+      role?: unknown;
+      salesForceId?: unknown;
+    };
+    const target = data.userId ?? data.telegramUserId;
+    if (typeof target !== "string" || !target || target.length > 256)
+      return { ok: false, code: "invalid" };
+    // Sandbox IDs may be internal IDs or explicitly imported sandbox identities.
+    // This lookup never touches real Telegram identity records.
+    const rows = await context.database
+      .prepare(
+        `SELECT u.id FROM users u LEFT JOIN demo_user_ownership d ON d.user_id=u.id WHERE u.id=? OR d.sandbox_identity=? LIMIT 2`
+      )
+      .bind(target, target)
+      .all<{ id: string }>();
+    if (rows.results.length !== 1) return { ok: false, code: "not_found" };
+    const ticket = await botBusiness(
+      env,
+      actor,
+      { path: "/admin/users/operations/new" },
+      context
+    );
+    if (!ticket.ok) return { ok: false, code: "forbidden" };
+    const result = await botBusiness(
+      env,
+      actor,
+      {
+        path: `/admin/users/${action}`,
+        method: "POST",
+        body: {
+          userId: rows.results[0]!.id,
+          operationId: (ticket.data as { operationId: string }).operationId,
+          ...(["approve", "role"].includes(action)
+            ? {
+                role: data.role === "sales" ? "sales_force" : data.role,
+                ...(data.salesForceId !== undefined
+                  ? { salesForceId: data.salesForceId }
+                  : {}),
+              }
+            : {}),
+        },
+      },
+      context
+    );
+    if (result.ok)
+      return { ok: true, data: sandboxAccount(result.data as ManagedAccount) };
+    const known = [
+      "invalid",
+      "not_found",
+      "not_pending",
+      "sales_force_unavailable",
+      "invalid_transition",
+      "protected_admin",
+      "last_admin",
+      "association_locked",
+    ];
+    return {
+      ok: false,
+      code: known.includes(result.code ?? "")
+        ? (result.code as Exclude<
+            IdentityResult<Account>,
+            { ok: true }
+          >["code"])
+        : "forbidden",
+    };
   }
   return {
     business: (actor, input) => botBusiness(env, actor, input),
     demoAccounts: (actor) => demo.accounts(actor),
-    demoLogin: (actor, accountId) => demo.login(actor, accountId),
+    demoLogin: (actor, id) => demo.login(actor, id),
     demoStatus: (actor) => demo.status(actor),
     demoLogout: (actor) => demo.logout(actor),
-    me: (actor) =>
-      read(
+    me: async (actor) =>
+      (await demo.active(actor)) ? demo.me(actor) : identity.me(actor),
+    register: (actor) =>
+      dispatch(
         actor,
-        () => identity.me(actor),
-        () => demo.me(actor)
+        true,
+        () => identity.register(actor),
+        async () => ({ ok: false as const, code: "forbidden" as const })
       ),
-    // Demo Admin may not enumerate or administer real users, even by known ID.
-    users: (actor, after) => write(actor, () => identity.users(actor, after)),
-    pending: (actor, after) =>
-      write(actor, () => identity.pending(actor, after)),
-    register: (actor) => write(actor, () => identity.register(actor)),
-    approve: (actor, input) =>
-      write(actor, () => identity.approve(actor, input)),
-    reject: (actor, input) => write(actor, () => identity.reject(actor, input)),
-    setRole: (actor, input) =>
-      write(actor, () => identity.setRole(actor, input)),
-    disable: (actor, input) =>
-      write(actor, () => identity.disable(actor, input)),
-    enable: (actor, input) => write(actor, () => identity.enable(actor, input)),
-    listOutlets: (actor, input) =>
-      read(
+    users: (actor, after) =>
+      dispatch(
         actor,
-        () => outlets.list(actor, input),
-        () => new OutletOperations(env.DB, true).list(actor, input)
+        false,
+        () => identity.users(actor, after),
+        () => demoUsers(actor, after)
+      ),
+    pending: (actor, after) =>
+      dispatch(
+        actor,
+        false,
+        () => identity.pending(actor, after),
+        () => demoUsers(actor, after, true)
+      ),
+    approve: (actor, input) =>
+      dispatch(
+        actor,
+        true,
+        () => identity.approve(actor, input),
+        (c) => demoMutation(actor, c, "approve", input)
+      ),
+    reject: (actor, input) =>
+      dispatch(
+        actor,
+        true,
+        () => identity.reject(actor, input),
+        (c) => demoMutation(actor, c, "reject", input)
+      ),
+    setRole: (actor, input) =>
+      dispatch(
+        actor,
+        true,
+        () => identity.setRole(actor, input),
+        (c) => demoMutation(actor, c, "role", input)
+      ),
+    disable: (actor, input) =>
+      dispatch(
+        actor,
+        true,
+        () => identity.disable(actor, input),
+        (c) => demoMutation(actor, c, "disable", input)
+      ),
+    enable: (actor, input) =>
+      dispatch(
+        actor,
+        true,
+        () => identity.enable(actor, input),
+        (c) => demoMutation(actor, c, "enable", input)
+      ),
+    listOutlets: (actor, input) =>
+      dispatch(
+        actor,
+        false,
+        () => new OutletOperations(env.DB).list(actor, input),
+        (c) => new OutletOperations(c.database, true).list(actor, input)
       ),
     getOutlet: (actor, input) =>
-      read(
+      dispatch(
         actor,
-        () => outlets.get(actor, input),
-        () => new OutletOperations(env.DB, true).get(actor, input)
+        false,
+        () => new OutletOperations(env.DB).get(actor, input),
+        (c) => new OutletOperations(c.database, true).get(actor, input)
       ),
     createOutlet: (actor, input) =>
-      write(actor, () => outlets.create(actor, input)),
-    updateOutlet: (actor, input) =>
-      write(actor, () => outlets.update(actor, input)),
-    deleteOutlet: (actor, input) =>
-      write(actor, () => outlets.delete(actor, input)),
-    ownSchedule: (actor, input) =>
-      read(
+      dispatch(
         actor,
-        () => schedules.own(actor, input),
-        () => new ScheduleOperations(env.DB, true).own(actor, input)
+        true,
+        () => new OutletOperations(env.DB).create(actor, input),
+        (c) => new OutletOperations(c.database, true).create(actor, input)
+      ),
+    updateOutlet: (actor, input) =>
+      dispatch(
+        actor,
+        true,
+        () => new OutletOperations(env.DB).update(actor, input),
+        (c) => new OutletOperations(c.database, true).update(actor, input)
+      ),
+    deleteOutlet: (actor, input) =>
+      dispatch(
+        actor,
+        true,
+        () => new OutletOperations(env.DB).delete(actor, input),
+        (c) => new OutletOperations(c.database, true).delete(actor, input)
+      ),
+    ownSchedule: (actor, input) =>
+      dispatch(
+        actor,
+        false,
+        () => new ScheduleOperations(env.DB).own(actor, input),
+        (c) => new ScheduleOperations(c.database, true).own(actor, input)
       ),
     listSchedules: (actor, input) =>
-      read(
+      dispatch(
         actor,
-        () => schedules.list(actor, input),
-        () => new ScheduleOperations(env.DB, true).list(actor, input)
+        false,
+        () => new ScheduleOperations(env.DB).list(actor, input),
+        (c) => new ScheduleOperations(c.database, true).list(actor, input)
       ),
     createSchedule: (actor, input) =>
-      write(actor, () => schedules.create(actor, input)),
+      dispatch(
+        actor,
+        true,
+        () => new ScheduleOperations(env.DB).create(actor, input),
+        (c) => new ScheduleOperations(c.database, true).create(actor, input)
+      ),
     visitWizard: async (actor, input) => {
       try {
-        const selected = await demo.visitSession(actor);
-        if (selected === "forbidden") return { ok: false, code: "forbidden" };
+        const selected = await demo.resolve(actor);
         if (selected === "expired") return { ok: false, code: "demo_expired" };
         if (selected === "real") {
-          // Demo callbacks retain their scope after logout/expiry/feature disable;
-          // they can never execute against a real user's paused draft.
           if (
             typeof input === "object" &&
             input &&
@@ -106,12 +295,23 @@ export function botService(env: Env): BotIdentityService {
             return { ok: false, code: "demo_expired" };
           return new VisitWizard(env.DB).handle(actor, input);
         }
+        if (
+          selected.account.role !== "sales_force" ||
+          !selected.account.salesForceId
+        )
+          return { ok: false, code: "forbidden" };
         return new VisitWizard(
-          env.DB,
-          new DemoVisitStore(env.DB, selected, {
-            writable: demoWriteEnabled(env),
-            environment: env.APP_ENV!,
-          })
+          selected.database,
+          new DemoVisitStore(
+            selected.database,
+            {
+              key: selected.generation,
+              userId: selected.account.id,
+              salesForceId: selected.account.salesForceId,
+              expiresAt: selected.expiresAt,
+            },
+            { writable: demoWriteEnabled(env), environment: env.APP_ENV! }
+          )
         ).handle(actor, input);
       } catch {
         return { ok: false, code: "unavailable" };

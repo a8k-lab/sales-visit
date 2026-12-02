@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { visitQuestions } from "@sales-visit/contracts";
 import { build } from "esbuild";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import { visitReport } from "../../../packages/contracts/tests/visit-fixture.mjs";
 import { createApp } from "../src/index.ts";
 import { hashToken } from "../src/web-auth.ts";
+import { dualD1 } from "./helpers/dual-d1.mjs";
 
 const bundle = await build({
   entryPoints: [
@@ -33,16 +32,8 @@ const visitInput = (outletId = "00001") => ({
 });
 
 async function setup(t, demo) {
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      modules: true,
-      compatibilityDate: "2026-11-02",
-      script: 'export default {fetch(){return new Response("test")}}',
-      d1Databases: { DB: "visit-scope" },
-    })
-  );
-  t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB");
+  const { real, demo: demoDB, env } = await dualD1(t);
+  const db = demo ? demoDB : real;
   const execute = (sql) =>
     db.batch(
       sql
@@ -52,21 +43,20 @@ async function setup(t, demo) {
         .filter(Boolean)
         .map((s) => db.prepare(s))
     );
-  const dir = new URL("../../../packages/db/migrations/", import.meta.url);
-  for (const file of readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
-    .toSorted())
-    await execute(readFileSync(new URL(file, dir), "utf8"));
   const mode = Number(demo);
   await execute(`INSERT INTO sales_force(id,name,demo_only) VALUES ('mine','Mine',${mode}),('other','Other',${mode});
     INSERT INTO users(id,display_name,status,role,sales_force_id) VALUES ('me','My Persona','active','sales_force','mine'),('other','Other Persona','active','sales_force','other'),('admin','Admin','active','admin',NULL);
     INSERT INTO outlets(id,business_id,name,demo_only) VALUES ('exclusive','OTHER','Other SF',${mode}),('history','HISTORY','History only',${mode}),('unrelated','NONE','Unassigned',${mode}),('mixed','MIXED','Mixed marker',${1 - mode});
-    INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES ('exclusive','other','exclusive',1,${mode}),('mixed','mine','mixed',7,${mode});
+    INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES ('exclusive','other','exclusive',1,${mode});
     INSERT INTO visits(id,outlet_id,sales_force_id,visited_at,submission_channel) VALUES ('historical','history','mine',1000,'web');`);
-  if (!demo)
+  if (!demo) {
+    await execute(
+      "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES('mixed','mine','mixed',7)"
+    );
     await execute(
       "INSERT INTO telegram_identities(user_id,telegram_user_id) VALUES ('me','900'),('other','901'),('admin','902')"
     );
+  }
   const statements = [];
   for (let n = 1; n <= 125; n++) {
     const id = String(n).padStart(5, "0");
@@ -89,12 +79,6 @@ async function setup(t, demo) {
   await execute(
     `INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES ('duplicate','mine','00001',7,${mode}),('shared','other','00001',1,${mode})`
   );
-  const env = {
-    DB: db,
-    APP_ENV: "local",
-    DEMO_AUTH_ENABLED: "true",
-    DEMO_WRITE_ENABLED: "true",
-  };
   const app = createApp();
   let token;
   if (demo) {
@@ -230,7 +214,7 @@ for (const demo of [false, true]) {
         },
       },
       crypto.randomUUID(),
-      { DB: raced }
+      { [demo ? "DEMO_DB" : "DB"]: raced }
     );
     assert.equal(race.status, 404);
     assert.equal(

@@ -1,5 +1,10 @@
 # Telegram Bot Demo Mode
 
+> Current routing/session architecture is in the [dedicated database runbook](demo-database.md).
+> Demo personas, business records and drafts use DEMO_DB; real DB retains only
+> authorized actor/routing control metadata and legacy tombstones. Historical
+> shared-database descriptions below are superseded, not permanent isolation rules.
+
 See [writable reporting status and limitations](demo-writable-reporting.md): eligible
 Demo SF sessions can persist real Visits when writes are enabled. Admin sandbox
 management is still denied; this is not full writable role parity.

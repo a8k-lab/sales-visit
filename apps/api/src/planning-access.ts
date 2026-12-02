@@ -4,6 +4,7 @@ import {
   type PlanningResult,
 } from "@sales-visit/contracts";
 
+import { dedicatedDemoSql } from "./database-context.ts";
 import { demoEligibility } from "./demo-auth.ts";
 import { demoActorCte } from "./telegram-demo.ts";
 
@@ -52,7 +53,9 @@ export async function planningBatch(
   return executePlanningBatch(
     db,
     parsed.data.telegramUserId,
-    demo ? demoActorCte : actorCte,
+    demo || (await db.prepare(`SELECT 1 WHERE ${dedicatedDemoSql}`).first())
+      ? demoActorCte
+      : actorCte,
     policy,
     statements
   );

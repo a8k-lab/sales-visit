@@ -1,5 +1,12 @@
 # First API + Telegram test deployment
 
+> **Current active deployment:** use the [two-database runbook](demo-database.md).
+> `sales-visit-dev` is production-critical real data; `sales-visit-demo` is the
+> dedicated demo target. Preserve the existing `-dev` Worker names. The reserved
+> `sales-visit` DB must not be modified, migrated or deployed against for this
+> rollout. Historical bootstrap/resource-creation commands below are not current
+> operator instructions. No remote operations are performed by this code change.
+
 > **Current milestone:** [Sales Force Master Management (A2)](sales-force-management.md#operator-controlled-rollout-not-performed) adds audit migration 0009 (16 application tables). An approved backup and migration must precede API → Web releases using separate targets, never `all`. No Bot source/contract deployment is required. Earlier bootstrap/auth checklists below are historical, not instructions to replay migrations.
 >
 > **Current release procedure:** use [GitHub Actions CI/CD](ci-cd.md).

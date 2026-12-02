@@ -20,6 +20,7 @@ import {
   managementSfScope,
   sandboxAudit,
 } from "./admin-sandbox.ts";
+import { dedicatedDemoSql } from "./database-context.ts";
 import type { DemoEnvironment } from "./demo-auth.ts";
 
 export const accountQuery = `SELECT u.id, t.telegram_user_id AS telegramUserId, u.status, u.role,
@@ -36,9 +37,10 @@ export const webAccountQuery = `SELECT u.id, u.display_name AS displayName,
 const adminGuard = `EXISTS (SELECT 1 FROM users a JOIN telegram_identities ai ON ai.user_id = a.id
   WHERE ai.telegram_user_id = ? AND a.status = 'active' AND a.role = 'admin')`;
 export const webAdminGuard = `EXISTS (SELECT 1 FROM web_sessions session JOIN users a ON a.id = session.user_id
-  WHERE session.token_hash = ? AND session.demo_mode=0 AND session.revoked_at IS NULL
+  WHERE session.token_hash = ? AND session.revoked_at IS NULL
     AND session.expires_at > unixepoch('subsec') * 1000 AND a.status = 'active' AND a.role = 'admin'
-    AND EXISTS(SELECT 1 FROM telegram_identities real_actor WHERE real_actor.user_id=a.id))`;
+    AND ((session.demo_mode=0 AND EXISTS(SELECT 1 FROM telegram_identities real_actor WHERE real_actor.user_id=a.id))
+      OR (session.demo_mode=1 AND ${dedicatedDemoSql})))`;
 type Authority =
   | BotActor
   | {
@@ -118,6 +120,13 @@ export class IdentityOperations {
     if (!parsed.success || parsed.data.telegramUserId !== configured)
       return null;
     const input = parsed.data;
+    const metadata = await this.db
+      .prepare("SELECT realm FROM database_metadata WHERE singleton=1")
+      .first<{ realm: string }>();
+    if (metadata?.realm !== "real")
+      throw new FirstAdminBootstrapError(
+        "First Admin bootstrap requires the real authentication database"
+      );
     const id = crypto.randomUUID();
     const eventId = crypto.randomUUID();
     // Legacy demo Admins are not real Admins. Retain independently classified

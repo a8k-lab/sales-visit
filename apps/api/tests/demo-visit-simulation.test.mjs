@@ -12,6 +12,7 @@ import { visitReport } from "../../../packages/contracts/tests/visit-fixture.mjs
 import { createApp } from "../src/index.ts";
 import { createVisit } from "../src/operations.ts";
 import { hashToken } from "../src/web-auth.ts";
+import { migrateDatabase } from "./helpers/dual-d1.mjs";
 
 async function bundle(path) {
   return (
@@ -40,8 +41,12 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
           modules: true,
           compatibilityDate: "2026-11-02",
           script: apiScript,
-          d1Databases: { DB: "simulation" },
-          bindings: { APP_ENV: "local", DEMO_AUTH_ENABLED: "true" },
+          d1Databases: { DB: "real-simulation", DEMO_DB: "simulation" },
+          bindings: {
+            APP_ENV: "local",
+            ACCOUNT_REALM_MODE: "dual-d1",
+            DEMO_AUTH_ENABLED: "true",
+          },
         },
         {
           name: "bot",
@@ -96,7 +101,9 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
     })
   );
   t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB", "api");
+  const db = await mf.getD1Database("DEMO_DB", "api"),
+    realDB = await mf.getD1Database("DB", "api");
+  await migrateDatabase(realDB);
   async function execute(sql) {
     await db.batch(
       sql
@@ -115,21 +122,36 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
     .filter((f) => f.endsWith(".sql"))
     .toSorted())
     await execute(readFileSync(new URL(file, migrations), "utf8"));
+  await execute("UPDATE database_metadata SET realm='demo'");
   await execute(
     readFileSync(new URL("../seeds/demo.sql", import.meta.url), "utf8")
   );
-  await execute(`INSERT INTO sales_force(id,name) VALUES ('real-sf','Real SF'),('custom-sf','Unlinked demo account association');
-    INSERT INTO outlets(id,name,business_id) VALUES ('real-outlet','Real Outlet','000REAL');
-    INSERT INTO users(id,display_name,status,role,sales_force_id) VALUES ('real','Real SF','active','sales_force','real-sf');
-    INSERT INTO telegram_identities(user_id,telegram_user_id) VALUES ('real','900');
-    INSERT INTO users(id,display_name,status,role,sales_force_id) VALUES ('custom-demo','Custom demo','active','sales_force','custom-sf');`);
+  await realDB.batch([
+    realDB.prepare(
+      "INSERT INTO sales_force(id,name) VALUES('real-sf','Real SF')"
+    ),
+    realDB.prepare(
+      "INSERT INTO outlets(id,name,business_id) VALUES('real-outlet','Real Outlet','000REAL')"
+    ),
+    realDB.prepare(
+      "INSERT INTO users(id,display_name,status,role,sales_force_id) VALUES('real','Real SF','active','sales_force','real-sf')"
+    ),
+    realDB.prepare(
+      "INSERT INTO telegram_identities(user_id,telegram_user_id) VALUES('real','900')"
+    ),
+    realDB.prepare(
+      "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES('real-plan','real-sf','real-outlet',1)"
+    ),
+  ]);
+  await execute(
+    "INSERT INTO sales_force(id,name) VALUES('custom-sf','Unlinked demo account association');INSERT INTO users(id,display_name,status,role,sales_force_id) VALUES('custom-demo','Custom demo','active','sales_force','custom-sf');"
+  );
   const demoOutlet = await db
     .prepare(
       "SELECT id,name,business_id FROM outlets WHERE demo_only=1 ORDER BY id LIMIT 1"
     )
     .first();
-  await execute(`UPDATE sales_force SET demo_only=1 WHERE id='custom-sf';
-    INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('real-plan','real-sf','real-outlet',1);`);
+  await execute("UPDATE sales_force SET demo_only=1 WHERE id='custom-sf'");
   await db.batch(
     ["demo-sf-01", "custom-sf"].map((sf) =>
       db
@@ -223,7 +245,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
     ).json();
   }
   const realDraft = () =>
-    db
+    realDB
       .prepare("SELECT * FROM telegram_visit_drafts WHERE user_id='real'")
       .first();
   const demoDraft = (id = 900) =>
@@ -270,7 +292,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       assert.ok(hasCommands());
       // Even a previously-started real submission is atomically denied if a
       // demo login wins before its INSERT, not merely at the routing preflight.
-      await db
+      await realDB
         .prepare(
           "UPDATE telegram_visit_drafts SET step='submitting' WHERE user_id='real'"
         )
@@ -279,7 +301,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
         await assert.rejects(
           () =>
             createVisit(
-              createDb(db),
+              createDb(realDB),
               { salesForceId: "real-sf", submissionChannel: "telegram" },
               frozenReal.submission_key,
               {
@@ -296,7 +318,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
           { status: 401 }
         );
       } finally {
-        await db
+        await realDB
           .prepare(
             "UPDATE telegram_visit_drafts SET step='notes' WHERE user_id='real'"
           )
@@ -499,7 +521,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       const real = await realDraft();
       assert.ok(real.visit_id);
       const token = "a".repeat(64);
-      await db
+      await realDB
         .prepare(
           "INSERT INTO web_sessions(token_hash,user_id,created_at,expires_at) VALUES (?,'real',?,?)"
         )
@@ -510,7 +532,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       const response = await app.request(
         `/visits/${real.visit_id}?include=references`,
         { headers },
-        { DB: db }
+        { DB: realDB }
       );
       assert.equal(response.status, 200);
       const visit = await response.json();
@@ -518,7 +540,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       assert.equal(visit.submissionChannel, "telegram");
       assert.equal(visit.totalPurchase, 0);
       const history = await (
-        await app.request("/visits?view=page", { headers }, { DB: db })
+        await app.request("/visits?view=page", { headers }, { DB: realDB })
       ).json();
       assert.ok(history.items.some((v) => v.id === real.visit_id));
       assert.deepEqual(

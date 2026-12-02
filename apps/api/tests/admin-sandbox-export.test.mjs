@@ -10,6 +10,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import { createApp } from "../src/index.ts";
 import { hashToken } from "../src/web-auth.ts";
+import { migrateDatabase } from "./helpers/dual-d1.mjs";
 
 const script = (
   await build({
@@ -28,16 +29,27 @@ async function setup(t) {
       modules: true,
       compatibilityDate: "2026-11-02",
       script,
-      d1Databases: { DB: "sandbox-export" },
+      d1Databases: { DB: "real-export", DEMO_DB: "sandbox-export" },
       bindings: {
         APP_ENV: "local",
+        ACCOUNT_REALM_MODE: "dual-d1",
         DEMO_AUTH_ENABLED: "true",
         DEMO_WRITE_ENABLED: "true",
       },
     })
   );
   t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB");
+  const db = await mf.getD1Database("DEMO_DB"),
+    real = await mf.getD1Database("DB");
+  await migrateDatabase(real);
+  const executeReal = (sql) =>
+    real.batch(
+      sql
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => real.prepare(s))
+    );
   const execute = (sql) =>
     db.batch(
       sql
@@ -52,10 +64,11 @@ async function setup(t) {
     .filter((f) => f.endsWith(".sql"))
     .toSorted())
     await execute(readFileSync(new URL(file, dir), "utf8"));
+  await execute("UPDATE database_metadata SET realm='demo'");
   await execute(
     readFileSync(new URL("../seeds/demo.sql", import.meta.url), "utf8")
   );
-  await execute(`INSERT INTO sales_force(id,name) VALUES ('00005','=1+2'),('other01','Other Real');
+  await executeReal(`INSERT INTO sales_force(id,name) VALUES ('00005','=1+2'),('other01','Other Real');
  INSERT INTO users(id,display_name,status,role,sales_force_id) VALUES ('real-admin','Real Admin','active','admin',NULL),('real-sf','Real SF','active','sales_force','00005'),('real-sup','Real Supervisor','active','supervisor',NULL),('other-sf','Other SF','active','sales_force','other01');
  INSERT INTO telegram_identities(user_id,telegram_user_id) VALUES ('real-admin','900'),('real-sf','901'),('real-sup','902'),('other-sf','903');
  INSERT INTO sales_force_supervisors(sales_force_id,supervisor_user_id) VALUES ('00005','real-sup');
@@ -69,7 +82,7 @@ async function setup(t) {
   ].entries()) {
     const token = String.fromCharCode(97 + i).repeat(64);
     tokens[id] = token;
-    await db
+    await real
       .prepare(
         "INSERT INTO web_sessions(token_hash,user_id,created_at,expires_at) VALUES (?,?,?,?)"
       )
@@ -77,7 +90,9 @@ async function setup(t) {
       .run();
   }
   const env = {
-      DB: db,
+      DB: real,
+      DEMO_DB: db,
+      ACCOUNT_REALM_MODE: "dual-d1",
       APP_ENV: "local",
       DEMO_AUTH_ENABLED: "true",
       DEMO_WRITE_ENABLED: "true",
@@ -101,7 +116,20 @@ async function setup(t) {
   const token = await login();
   const post = async (path, body, auth = token, overrides = {}) =>
     request(path, auth, { operationId: operation(), ...body }, overrides);
-  return { db, mf, app, env, tokens, token, request, post, login, execute };
+  return {
+    db,
+    real,
+    mf,
+    app,
+    env,
+    tokens,
+    token,
+    request,
+    post,
+    login,
+    execute,
+    executeReal,
+  };
 }
 
 test("ownership migration is additive, honors verified provenance and does not claim prefix collisions", () => {
@@ -265,11 +293,20 @@ test("Demo Admin management is owned, writable, audited, pageable and read-only 
       "committed"
     );
   const otherAdmin = await f.login("demo-admin-02");
-  for (const token of [otherAdmin, f.tokens["real-admin"]])
-    assert.equal(
-      (await f.request(`/admin/users/operations/${receiptId}`, token)).status,
-      403
-    );
+  assert.equal(
+    (await f.request(`/admin/users/operations/${receiptId}`, otherAdmin))
+      .status,
+    403
+  );
+  const realReceipt = await f.request(
+    `/admin/users/operations/${receiptId}`,
+    f.tokens["real-admin"]
+  );
+  assert.equal(realReceipt.status, 200);
+  assert.ok(
+    ["pending", "not_committed"].includes((await realReceipt.json()).status),
+    "operation IDs in the other realm disclose no commit"
+  );
   assert.equal(
     (await f.post("/admin/users/role", { userId: id, role: "supervisor" }))
       .status,
@@ -488,7 +525,7 @@ test("Demo Admin management is owned, writable, audited, pageable and read-only 
   assert.equal((await assign("demo-sf-01", "real-sup")).status, 404);
   assert.equal(
     (
-      await f.db
+      await f.real
         .prepare(
           "SELECT supervisor_user_id FROM sales_force_supervisors WHERE sales_force_id='00005'"
         )
@@ -518,7 +555,7 @@ test("Demo Admin management is owned, writable, audited, pageable and read-only 
       "/admin/sales-force/create",
       { id: "stale-write", name: "Must not persist" },
       f.token,
-      { DB: raced }
+      { DEMO_DB: raced }
     );
     assert.equal(denied.status, status);
     assert.equal(
@@ -651,6 +688,8 @@ test("sandbox imports use isolated identities, validate ownership and support re
 
 test("Excel export shares all filters and role/demo scopes, writes real typed XLSX, and refuses empty/oversized results", async (t) => {
   const f = await setup(t);
+  f.db = f.real;
+  f.execute = f.executeReal;
   const start = Date.parse("2026-11-11T00:00:00Z");
   await f.db.batch(
     Array.from({ length: 130 }, (_, i) =>

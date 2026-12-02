@@ -1,4 +1,8 @@
-import { visitReportSummary, summaryText } from "@sales-visit/contracts";
+import {
+  visitReportSummary,
+  summaryText,
+  planningIdSchema,
+} from "@sales-visit/contracts";
 import type {
   BotIdentityService,
   OperationalSummary,
@@ -84,12 +88,14 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
     ctx: Context,
     path: string,
     method = "GET",
-    body?: unknown
+    body?: unknown,
+    expectedContext?: string
   ): Promise<T | undefined> {
     const result = await api.business(actor(ctx), {
       path,
       method,
       ...(body === undefined ? {} : { body }),
+      ...(expectedContext === undefined ? {} : { expectedContext }),
     });
     if (!result.ok) {
       await ctx.reply(result.error);
@@ -279,11 +285,18 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
   });
   bot.command("supervisor", async (ctx) => {
     const id = ctx.match.trim();
-    if (!/^[1-9][0-9]{0,19}$/.test(id))
-      return ctx.reply("Penggunaan: /supervisor ID_TELEGRAM");
+    const selected = await api.demoStatus(actor(ctx));
+    if (
+      selected.ok && selected.data
+        ? !planningIdSchema.safeParse(id).success
+        : !/^[1-9][0-9]{0,19}$/.test(id)
+    )
+      return ctx.reply(
+        "Penggunaan: /supervisor ID_TELEGRAM (atau ID Sandbox dalam Demo Mode)"
+      );
     const page = await call<{ items: Row[] }>(
       ctx,
-      `/supervisors?telegramId=${id}`
+      `/supervisors?telegramId=${encodeURIComponent(id)}`
     );
     if (page)
       await replyBlocks(
@@ -397,7 +410,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
         if (expectedName === undefined)
           return ctx.reply("Sales Force tidak ditemukan.");
       }
-      const op = await call<{ operationId: string }>(
+      const op = await call<{ operationId: string; actorContext?: string }>(
         ctx,
         "/admin/sales-force/operations/new"
       );
@@ -410,7 +423,8 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
           ...input,
           ...(expectedName === undefined ? {} : { expectedName }),
           operationId: op.operationId,
-        }
+        },
+        op.actorContext
       );
       if (row !== undefined)
         await ctx.reply(
@@ -443,7 +457,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       }
     );
     if (!input) return;
-    const op = await call<{ operationId: string }>(
+    const op = await call<{ operationId: string; actorContext?: string }>(
       ctx,
       "/admin/users/operations/new"
     );
@@ -452,7 +466,8 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       ctx,
       "/admin/users/demo",
       "POST",
-      { ...input, operationId: op.operationId }
+      { ...input, operationId: op.operationId },
+      op.actorContext
     );
     if (created)
       await ctx.reply(
@@ -545,7 +560,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
           "Belum disimpan. Periksa lalu kirim ulang dengan caption /importpengguna KONFIRMASI (tambahkan ADMIN jika ada akun Admin).",
         ]);
     } else {
-      const op = await call<{ operationId: string }>(
+      const op = await call<{ operationId: string; actorContext?: string }>(
         ctx,
         "/admin/users/operations/new"
       );
@@ -559,7 +574,8 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
           operationId: op.operationId,
           confirm: true,
           confirmAdmins: flags[1] === "ADMIN",
-        }
+        },
+        op.actorContext
       );
       if (result)
         await ctx.reply(

@@ -9,8 +9,9 @@ export function helpSections(
 ): string[] {
   const demoEnabled = demo.ok || demo.code !== "disabled";
   // An ineligible, unexpired demo session must not expose real-account commands.
-  const readOnly = demoEnabled && (!demo.ok || demo.data !== null);
-  const role = readOnly
+  const inDemo = demoEnabled && (!demo.ok || demo.data !== null);
+  const readOnly = inDemo && !(demo.ok && demo.data?.writable);
+  const role = inDemo
     ? demo.ok
       ? demo.data?.account.role
       : null
@@ -22,7 +23,7 @@ export function helpSections(
       "/start — Mulai bot.",
       "/help — Lihat perintah yang tersedia.",
       "/me — Lihat profil dan status akun.",
-      ...(!account && !readOnly
+      ...(!account && !inDemo
         ? ["/register — Daftar dan tunggu persetujuan Admin."]
         : []),
     ]),
@@ -34,28 +35,35 @@ export function helpSections(
         "/outlet ID_OUTLET — Detail Outlet.",
       ])
     );
-  if (role === "admin" && !readOnly) {
+  if (role === "admin") {
     sections.push(
       section("👥 Pengguna", [
         "/pending — Lihat permintaan registrasi.",
-        "/user ID_TELEGRAM — Detail pengguna.",
-        "/approve — Setujui registrasi.",
-        "/reject — Tolak registrasi.",
-        "/setrole — Ubah role pengguna aktif.",
-        "/disable — Nonaktifkan pengguna.",
-        "/enable — Aktifkan kembali pengguna.",
+        inDemo
+          ? "/user ID_SANDBOX — Detail pengguna demo."
+          : "/user ID_TELEGRAM — Detail pengguna.",
         "/templatepengguna — Template Excel pengguna.",
-        "/importpengguna — Impor pengguna aktif.",
+        ...(!readOnly
+          ? [
+              "/approve — Setujui registrasi.",
+              "/reject — Tolak registrasi.",
+              "/setrole — Ubah role pengguna aktif.",
+              "/disable — Nonaktifkan pengguna.",
+              "/enable — Aktifkan kembali pengguna.",
+              "/importpengguna — Impor pengguna aktif.",
+            ]
+          : []),
       ])
     );
-    sections.push(
-      section("🏪 Outlet & Jadwal", [
-        "/tambahoutlet — Tambah Outlet.",
-        "/editoutlet — Ubah Outlet.",
-        "/hapusoutlet — Hapus Outlet yang belum dirujuk.",
-        "/tambahjadwal — Tambah rencana kunjungan.",
-      ])
-    );
+    if (!readOnly)
+      sections.push(
+        section("🏪 Outlet & Jadwal", [
+          "/tambahoutlet — Tambah Outlet.",
+          "/editoutlet — Ubah Outlet.",
+          "/hapusoutlet — Hapus Outlet yang belum dirujuk.",
+          "/tambahjadwal — Tambah rencana kunjungan.",
+        ])
+      );
   }
   if (role === "admin" || role === "supervisor") {
     sections.push(
@@ -137,7 +145,7 @@ export function helpSections(
         "/demo_login account_id — Pilih atau ganti akun demo.",
         "/demo_status — Lihat akun demo dan sisa sesi.",
         "/demo_logout — Keluar demo dan pulihkan akses Telegram.",
-        ...(role === "admin" && !readOnly
+        ...(role === "admin" && inDemo && !readOnly
           ? ["/tambahakundemo — Buat akun demo Web dan Bot."]
           : []),
       ])

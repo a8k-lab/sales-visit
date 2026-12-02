@@ -4,6 +4,10 @@ import { parse } from "jsonc-parser";
 
 import { validateRemoteTarget } from "../cloudflare-remote.mjs";
 
+// Reserved future deployment policy remains deliberately separate and strict.
+// The approved active -dev Workers serve BOTH account realms, validated here:
+export { validateDevSandbox as validateActiveDeployment } from "../dev-sandbox-config.mjs";
+
 export const names = {
   web: "sales-visit",
   api: "sales-visit-api",

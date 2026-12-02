@@ -11,6 +11,42 @@ import {
   unique,
 } from "drizzle-orm/sqlite-core";
 
+export const databaseMetadata = sqliteTable(
+  "database_metadata",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    realm: text("realm", { enum: ["real", "demo"] }).notNull(),
+  },
+  (table) => [
+    check("database_metadata_singleton", sql`${table.singleton}=1`),
+    check("database_metadata_realm", sql`${table.realm} IN ('real','demo')`),
+  ]
+);
+export const maintenanceArchive = sqliteTable(
+  "maintenance_archive",
+  {
+    operationId: text("operation_id").notNull(),
+    tableName: text("table_name").notNull(),
+    recordKey: text("record_key").notNull(),
+    recordJson: text("record_json").notNull(),
+    createdAt: integer("created_at")
+      .notNull()
+      .default(sql`(unixepoch()*1000)`),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.operationId, table.tableName, table.recordKey],
+    }),
+    check("maintenance_archive_json", sql`json_valid(${table.recordJson})`),
+  ]
+);
+export const telegramRealmRoutes = sqliteTable("telegram_realm_routes", {
+  telegramUserId: text("telegram_user_id").primaryKey().notNull(),
+  sessionKey: text("session_key").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
+
 export const demoFixtureState = sqliteTable(
   "demo_fixture_state",
   {
@@ -389,6 +425,8 @@ export const webSessions = sqliteTable(
   {
     tokenHash: text("token_hash").primaryKey().notNull(),
     demoMode: integer("demo_mode").notNull().default(0),
+    telegramActorId: text("telegram_actor_id"),
+    telegramSessionKey: text("telegram_session_key"),
     userId: text("user_id")
       .notNull()
       .references(() => users.id, {

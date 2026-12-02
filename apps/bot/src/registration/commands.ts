@@ -2,6 +2,7 @@ import {
   approvalSchema,
   rejectionSchema,
   roleChangeSchema,
+  planningIdSchema,
   type Account,
   type BotIdentityService,
   type IdentityResult,
@@ -14,6 +15,12 @@ import { label, replyBlocks } from "../planning/shared.ts";
 import { helpSections } from "./help.ts";
 import { commandMenu, syncCommandMenu } from "./menu.ts";
 
+const sandboxRoleSchema = approvalSchema.safeExtend({
+  telegramUserId: planningIdSchema,
+});
+const sandboxTargetSchema = rejectionSchema.safeExtend({
+  telegramUserId: planningIdSchema,
+});
 const approvalUsage =
   "Format: /approve TELEGRAM_ID admin|supervisor\natau /approve TELEGRAM_ID sales SALES_FORCE_ID\nPastikan identitas Sales Force sudah diverifikasi sebelum menyetujui.";
 const errors = {
@@ -59,7 +66,9 @@ function profile(account: Account): string {
     "━━━━━━━━━━━━━━━━━━━━",
     "PROFIL PENGGUNA",
     "━━━━━━━━━━━━━━━━━━━━",
-    `Telegram ID: ${account.telegramUserId}`,
+    account.realm === "demo"
+      ? `ID Akun Demo: ${account.id}\nReferensi sandbox / aktor: ${account.telegramUserId}`
+      : `Telegram ID: ${account.telegramUserId}`,
     `Username: ${label(account.username ?? "-")}`,
     `Nama: ${label([account.firstName, account.lastName].filter(Boolean).join(" ")) || "-"}`,
     `Role: ${account.role ?? "-"}`,
@@ -69,6 +78,19 @@ function profile(account: Account): string {
   ].join("\n");
 }
 export function registerCommands(bot: Bot, api: BotIdentityService) {
+  async function validMutation(ctx: Context, input: unknown, role: boolean) {
+    const selected = await api.demoStatus(actor(ctx));
+    const sandbox = selected.ok && selected.data !== null;
+    return (
+      role
+        ? sandbox
+          ? sandboxRoleSchema
+          : roleChangeSchema
+        : sandbox
+          ? sandboxTargetSchema
+          : rejectionSchema
+    ).safeParse(input).success;
+  }
   bot.command("register", async (ctx) => {
     const account = await result(ctx, await api.register(actor(ctx)));
     if (account) await ctx.reply(statusMessage(account));
@@ -148,7 +170,12 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
   });
   bot.command("user", async (ctx) => {
     const telegramId = ctx.match.trim();
-    if (!/^[1-9][0-9]{0,19}$/.test(telegramId)) {
+    const selected = await api.demoStatus(actor(ctx));
+    if (
+      selected.ok && selected.data
+        ? !planningIdSchema.safeParse(telegramId).success
+        : !/^[1-9][0-9]{0,19}$/.test(telegramId)
+    ) {
       await ctx.reply("Penggunaan: /user ID_TELEGRAM");
       return;
     }
@@ -165,7 +192,9 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
       ...page.items.map((account) =>
         [
           `Nama: ${label(account.displayName ?? [account.firstName, account.lastName].filter(Boolean).join(" ")) || "-"}`,
-          `Telegram ID: ${account.telegramUserId}`,
+          account.realm === "demo"
+            ? `ID Sandbox: ${account.sandboxIdentity ?? account.id}`
+            : `Telegram ID: ${account.telegramUserId}`,
           `Role: ${account.role ?? "-"}`,
           `Status: ${account.status}`,
           `Sales Force ID: ${label(account.salesForceId ?? "-")}`,
@@ -180,7 +209,7 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
       role: args[1],
       ...(args[2] ? { salesForceId: args[2] } : {}),
     };
-    if (args.length > 3 || !roleChangeSchema.safeParse(input).success) {
+    if (args.length > 3 || !(await validMutation(ctx, input, true))) {
       await ctx.reply(
         "Format: /setrole TELEGRAM_ID admin|supervisor\natau /setrole TELEGRAM_ID sales SALES_FORCE_ID\nRole sales_force juga diterima. Verifikasi ID bisnis SF; asosiasi yang sudah ada tidak dapat diganti."
       );
@@ -196,7 +225,7 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     bot.command(command, async (ctx) => {
       const args = ctx.match.trim().split(/\s+/);
       const input = { telegramUserId: args[0] };
-      if (args.length !== 1 || !rejectionSchema.safeParse(input).success) {
+      if (args.length !== 1 || !(await validMutation(ctx, input, false))) {
         await ctx.reply(`Format: /${command} TELEGRAM_ID`);
         return;
       }
@@ -214,7 +243,7 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
       role: args[1],
       ...(args[2] ? { salesForceId: args[2] } : {}),
     };
-    if (args.length > 3 || !approvalSchema.safeParse(input).success) {
+    if (args.length > 3 || !(await validMutation(ctx, input, true))) {
       await ctx.reply(approvalUsage);
       return;
     }
@@ -225,14 +254,14 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     );
     await notify(
       ctx,
-      account.telegramUserId,
+      account,
       `Registrasi kamu telah disetujui!\nRole: ${account.role}\nKetik /me untuk profil.`
     );
   });
   bot.command("reject", async (ctx) => {
     const args = ctx.match.trim().split(/\s+/);
     const input = { telegramUserId: args[0] };
-    if (args.length !== 1 || !rejectionSchema.safeParse(input).success) {
+    if (args.length !== 1 || !(await validMutation(ctx, input, false))) {
       await ctx.reply("Format: /reject TELEGRAM_ID");
       return;
     }
@@ -241,14 +270,17 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     await ctx.reply("Permintaan registrasi berhasil ditolak.");
     await notify(
       ctx,
-      account.telegramUserId,
+      account,
       "Maaf, permintaan registrasi kamu ditolak oleh administrator."
     );
   });
 }
-async function notify(ctx: Context, telegramUserId: string, text: string) {
+async function notify(ctx: Context, account: Account, text: string) {
+  // Sandbox references can look numeric but are NOT verified Telegram targets.
+  // Trust the mutation result's immutable realm, not a later persona lookup.
+  if (account.realm === "demo") return;
   try {
-    await ctx.api.sendMessage(telegramUserId, text);
+    await ctx.api.sendMessage(account.telegramUserId, text);
   } catch {
     await ctx.reply(
       "Keputusan tersimpan, tetapi notifikasi pengguna gagal. Pengguna dapat memeriksa /me."

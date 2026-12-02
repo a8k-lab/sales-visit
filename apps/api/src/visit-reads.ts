@@ -1,6 +1,7 @@
 import { createDb, sql, visits } from "@sales-visit/db";
 import type { Context } from "hono";
 
+import { businessDatabase, dedicatedDemoSql } from "./database-context.ts";
 import { operationalScope } from "./read-scope.ts";
 import { toStockReport, toVisit } from "./records.ts";
 import type { WebEnv } from "./web-auth.ts";
@@ -106,7 +107,7 @@ export function visitQueryScope(
   const conditions = [
     operationalScope(user, visits.salesForceId),
     sql`EXISTS(SELECT 1 FROM outlets boundary_outlet WHERE boundary_outlet.id=${visits.outletId}
-      AND boundary_outlet.demo_only=CASE WHEN EXISTS(SELECT 1 FROM telegram_identities boundary_identity WHERE boundary_identity.user_id=${user}) THEN 0 ELSE 1 END)`,
+      AND (${sql.raw(dedicatedDemoSql)} OR boundary_outlet.demo_only=CASE WHEN EXISTS(SELECT 1 FROM telegram_identities boundary_identity WHERE boundary_identity.user_id=${user}) THEN 0 ELSE 1 END))`,
   ];
   for (const key of [
     "reportingWeek",
@@ -146,7 +147,7 @@ export function visitQueryScope(
 }
 
 export async function listVisits(c: Context<WebEnv>) {
-  const db = createDb(c.env.DB);
+  const db = createDb(businessDatabase(c));
   const q = c.req.query();
   const { where, reportScope } = visitQueryScope(c.get("account").id, q);
   const rowsQuery = db.query.visits.findMany({
@@ -185,7 +186,7 @@ export async function listVisits(c: Context<WebEnv>) {
 }
 
 export async function visitDetail(c: Context<WebEnv>) {
-  const row = await createDb(c.env.DB).query.visits.findFirst({
+  const row = await createDb(businessDatabase(c)).query.visits.findFirst({
     where: (t, { eq, and }) =>
       and(
         eq(t.id, c.req.param("id")!),

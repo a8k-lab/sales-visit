@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { summaryText } from "@sales-visit/contracts";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import { visitReport } from "../../../packages/contracts/tests/visit-fixture.mjs";
 import {
@@ -11,9 +9,11 @@ import {
   snapshotQueries,
   reconcile,
 } from "../../../scripts/demo-fixtures.mjs";
+import { insertSql } from "../../../scripts/demo-transfer.mjs";
 import { createApp } from "../src/index.ts";
 import { businessClock } from "../src/summary.ts";
 import { hashToken } from "../src/web-auth.ts";
+import { dualD1 } from "./helpers/dual-d1.mjs";
 test("business clock crosses Jakarta day, week and month boundaries independently of host timezone", () => {
   const before = businessClock(Date.parse("2026-11-30T16:59:59Z"));
   const after = businessClock(Date.parse("2026-11-30T17:00:00Z"));
@@ -24,24 +24,7 @@ test("business clock crosses Jakarta day, week and month boundaries independentl
   assert.equal(businessClock(Date.parse("2026-11-29T17:00:00Z")).weekday, 1);
 });
 
-async function setup(t) {
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      modules: true,
-      script: 'export default {fetch(){return new Response("test")}}',
-      compatibilityDate: "2026-11-02",
-      d1Databases: { DB: "sales-summary" },
-    })
-  );
-  t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB");
-  const dir = new URL("../../../packages/db/migrations/", import.meta.url);
-  for (const f of readdirSync(dir)
-    .filter((s) => s.endsWith(".sql"))
-    .toSorted())
-    await execute(db, readFileSync(new URL(f, dir), "utf8"));
-  return db;
-}
+const setup = dualD1;
 async function execute(db, sql) {
   return db.batch(
     sql
@@ -53,7 +36,7 @@ async function execute(db, sql) {
   );
 }
 test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and shared with Telegram formatting", async (t) => {
-  const db = await setup(t),
+  const { real: db, demo: demoDB, env: realmEnv } = await setup(t),
     clock = businessClock();
   await execute(
     db,
@@ -113,8 +96,28 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
       )
       .bind(id, outlet, sf, time, clock.month, clock.year, money, cvm, cvm, cvm)
       .run();
+  for (const [table, where] of [
+    ["sales_force", "id='demo'"],
+    ["users", "id='demo-user'"],
+    ["outlets", "id='d'"],
+    ["products", "1=1"],
+    ["visit_schedules", "id='d'"],
+    ["visits", "id='demo-v'"],
+  ]) {
+    const rows = (
+      await db.prepare(`SELECT * FROM ${table} WHERE ${where}`).all()
+    ).results;
+    for (const row of rows) await execute(demoDB, insertSql(table, row));
+  }
   const app = createApp(),
-    env = { DB: db, APP_ENV: "local", DEMO_AUTH_ENABLED: "true" };
+    env = { ...realmEnv, DEMO_WRITE_ENABLED: "false" };
+  const demoLogin = await app.request(
+    "/auth/demo/login",
+    { method: "POST", body: JSON.stringify({ userId: "demo-user" }) },
+    env
+  );
+  assert.equal(demoLogin.status, 200);
+  tokens["demo-user"] = (await demoLogin.json()).token;
   const request = (path, who = "s1", init = {}) =>
     app.request(
       path,
@@ -213,13 +216,13 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
     clock.start + (otherWeekday - clock.weekday) * 86400000;
   await db
     .prepare(
-      "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('other-day','sf1','a',?)"
+      "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('other-day','sf1','b',?)"
     )
     .bind(otherWeekday)
     .run();
   await db
     .prepare(
-      "INSERT INTO visits(id,outlet_id,sales_force_id,visited_at,submission_channel) VALUES ('other-day-visit','a','sf1',?,'web')"
+      "INSERT INTO visits(id,outlet_id,sales_force_id,visited_at,submission_channel) VALUES ('other-day-visit','b','sf1',?,'web')"
     )
     .bind(applicableStart)
     .run();
@@ -318,12 +321,9 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
     ["a"]
   );
   const outlet = await (await request("/outlets/a")).json();
-  // Monday's other-day fixture is future Tuesday and therefore the latest
-  // report, with unknown activity flags. Other weekdays retain v2's known false.
-  assert.equal(
-    outlet.activity.cvm,
-    applicableStart > clock.start + 1 ? null : false
-  );
+  // The separate recurring-day fixture uses outlet b, so it cannot race the
+  // existing end-of-day legacy observation at outlet a on Tuesdays.
+  assert.equal(outlet.activity.cvm, false);
   assert.ok(outlet.scheduleWeekdays.includes(clock.weekday));
   const data = {
       outletId: "a",
@@ -391,8 +391,8 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
   assert.equal((await post()).status, 401);
   assert.equal((await request("/dashboard/summary")).status, 401);
 });
-test("refresh runs against isolated real D1 and populates an operational Sales demo dashboard", async (t) => {
-  const db = await setup(t),
+test("refresh runs against isolated demo D1 and populates an operational Sales demo dashboard", async (t) => {
+  const { demo: db, env: realmEnv } = await setup(t),
     fixture = fixtureState(),
     queries = snapshotQueries(fixture);
   const read = async () =>
@@ -411,17 +411,17 @@ test("refresh runs against isolated real D1 and populates an operational Sales d
     (await db.prepare("PRAGMA foreign_key_check").all()).results,
     []
   );
-  const token = "a".repeat(64);
+  const token = "demo." + "a".repeat(64);
   await db
     .prepare(
-      "INSERT INTO web_sessions(token_hash,user_id,created_at,expires_at) VALUES (?,'demo-sf-01',?,?)"
+      "INSERT INTO web_sessions(token_hash,user_id,created_at,expires_at,demo_mode) VALUES (?,'demo-sf-01',?,?,1)"
     )
     .bind(await hashToken(token), Date.now(), Date.now() + 60000)
     .run();
   const response = await createApp().request(
     "/dashboard/summary",
     { headers: { Authorization: `Bearer ${token}` } },
-    { DB: db, APP_ENV: "local", DEMO_AUTH_ENABLED: "true" }
+    { ...realmEnv, DEMO_WRITE_ENABLED: "false" }
   );
   assert.equal(response.status, 200);
   const s = await response.json();
@@ -444,7 +444,7 @@ test("refresh runs against isolated real D1 and populates an operational Sales d
           ...init.headers,
         },
       },
-      { DB: db, APP_ENV: "local", DEMO_AUTH_ENABLED: "true" }
+      { ...realmEnv, DEMO_WRITE_ENABLED: "false" }
     );
   const schedules = await (await request("/schedules")).json();
   assert.ok(schedules.items.length > 0);

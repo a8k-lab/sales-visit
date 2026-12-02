@@ -1,6 +1,7 @@
 import { createDb, sql, salesForce, outlets, products } from "@sales-visit/db";
 import type { Context } from "hono";
 
+import { businessDatabase } from "./database-context.ts";
 import { demoOutletPredicate, webDemoCatalogScope } from "./demo-data.ts";
 import { operationalScope } from "./read-scope.ts";
 import type { WebEnv } from "./web-auth.ts";
@@ -10,7 +11,7 @@ export async function catalogPage(
   kind: "salesForce" | "outlets" | "products"
 ) {
   const table = { salesForce, outlets, products }[kind];
-  const db = createDb(c.env.DB);
+  const db = createDb(businessDatabase(c));
   const q = c.req.query("q");
   const baseScope =
     kind === "salesForce"
@@ -46,7 +47,7 @@ export async function catalogPage(
 }
 
 export async function outletDetail(c: Context<WebEnv>) {
-  const outlet = await createDb(c.env.DB).query.outlets.findFirst({
+  const outlet = await createDb(businessDatabase(c)).query.outlets.findFirst({
     columns: { id: true, name: true, businessId: true, noRs: true },
     where: (t, { eq, and }) =>
       and(
@@ -57,12 +58,13 @@ export async function outletDetail(c: Context<WebEnv>) {
   if (!outlet) return c.json({ error: "Outlet not found" }, 404);
   if (c.get("account").role !== "sales_force") return c.json(outlet);
   const [schedules, latest] = await Promise.all([
-    c.env.DB.prepare(
-      "SELECT weekday FROM visit_schedules WHERE outlet_id=? AND sales_force_id=? ORDER BY weekday"
-    )
+    businessDatabase(c)
+      .prepare(
+        "SELECT weekday FROM visit_schedules WHERE outlet_id=? AND sales_force_id=? ORDER BY weekday"
+      )
       .bind(outlet.id, c.get("account").salesForceId)
       .all<{ weekday: number }>(),
-    createDb(c.env.DB).query.visits.findFirst({
+    createDb(businessDatabase(c)).query.visits.findFirst({
       where: (t, { and, eq }) =>
         and(
           eq(t.outletId, outlet.id),

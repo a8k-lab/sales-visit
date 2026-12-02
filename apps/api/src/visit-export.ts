@@ -2,6 +2,7 @@ import * as XLSX from "@e965/xlsx";
 import { createDb, visits, sql } from "@sales-visit/db";
 import type { Context } from "hono";
 
+import { businessDatabase } from "./database-context.ts";
 import { visitQueryScope } from "./visit-reads.ts";
 import type { WebEnv } from "./web-auth.ts";
 
@@ -141,7 +142,7 @@ export function visitWorkbook(rows: ExportRow[]) {
   );
 }
 export async function exportVisits(c: Context<WebEnv>) {
-  const db = createDb(c.env.DB);
+  const db = createDb(businessDatabase(c));
   const { where } = visitQueryScope(c.get("account").id, c.req.query());
   // A serialized D1 batch gives count + all bounded pages one authorization/data
   // snapshot. The extra row detects overflow; pagination filters never limit export.

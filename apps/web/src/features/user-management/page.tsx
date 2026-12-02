@@ -219,7 +219,7 @@ export function UserManagementPage() {
             data-slot="user-actions"
           >
             <ImportUsersDialog />
-            <DemoAccountDialog onMessage={setMessage} />
+            {account.demo && <DemoAccountDialog onMessage={setMessage} />}
           </div>
         </>
       )}
