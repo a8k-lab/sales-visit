@@ -25,6 +25,7 @@ import {
   api,
   ApiError,
   SessionExpiredError,
+  useAccount,
   roleLabel,
 } from "@/features/auth/session";
 
@@ -67,6 +68,7 @@ export function AccountAction({
   onMessage: (message: string) => void;
 }) {
   const router = useRouter();
+  const demo = !!useAccount()?.demo;
   const fieldId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -249,10 +251,23 @@ export function AccountAction({
           <DialogTitle>
             {labels[action]} akun {accountName(row)}?
           </DialogTitle>
-          <DialogDescription>{consequences[action]}</DialogDescription>
+          <DialogDescription>
+            {demo
+              ? consequences[action]
+                  .replace(
+                    "Identitas tetap berasal dari registrasi Telegram.",
+                    "Identitas uji tetap berada di sandbox."
+                  )
+                  .replace(
+                    "hak pengelolaan penuh",
+                    "hak pengelolaan Pengguna dan Sales Force sandbox"
+                  )
+              : consequences[action]}
+          </DialogDescription>
         </DialogHeader>
         <p className="text-muted-foreground text-sm">
-          Telegram: {row.username ? "@" + row.username + " · " : ""}
+          {demo ? "Identitas sandbox" : "Telegram"}:{" "}
+          {row.username ? "@" + row.username + " · " : ""}
           {row.telegramUserId ?? "Akun demo · tanpa Telegram"}
         </p>
         {row.salesForceId && (
@@ -264,7 +279,9 @@ export function AccountAction({
         {needsRole && (
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor={fieldId + "-role"}>Role akun</FieldLabel>
+              <FieldLabel htmlFor={fieldId + "-role"} required>
+                Role akun
+              </FieldLabel>
               <Select
                 items={roles.map((value) => ({
                   value,
@@ -282,7 +299,7 @@ export function AccountAction({
                   }
                 }}
               >
-                <SelectTrigger id={fieldId + "-role"}>
+                <SelectTrigger id={fieldId + "-role"} aria-required="true">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -298,7 +315,7 @@ export function AccountAction({
             </Field>
             {role === "sales_force" && (
               <Field>
-                <FieldLabel htmlFor={fieldId + "-sf"}>
+                <FieldLabel htmlFor={fieldId + "-sf"} required>
                   Master Sales Force
                 </FieldLabel>
                 <Select
@@ -312,7 +329,7 @@ export function AccountAction({
                   }
                   onValueChange={(value) => setSalesForceId(value ?? "")}
                 >
-                  <SelectTrigger id={fieldId + "-sf"}>
+                  <SelectTrigger id={fieldId + "-sf"} aria-required="true">
                     <SelectValue placeholder="Pilih Sales Force" />
                   </SelectTrigger>
                   <SelectContent>

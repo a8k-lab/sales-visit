@@ -5,9 +5,23 @@ export interface Account {
   name: string;
   role: "admin" | "supervisor" | "sales_force";
   salesForceId: string | null;
+  realm?: "real" | "demo";
+  demo?: { environment: string; writable: boolean };
 }
 const key = "sales-visit.web-session";
 let account: Account | null = null;
+let sessionGeneration = 0;
+export const accountCacheKey = () =>
+  account
+    ? JSON.stringify([
+        account.realm ?? (account.demo ? "demo" : "real"),
+        account.id,
+        account.role,
+        account.salesForceId,
+        sessionGeneration,
+      ])
+    : `anonymous:${sessionGeneration}`;
+export class SessionChangedError extends Error {}
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
 export const useAccount = () =>
@@ -26,6 +40,7 @@ function token() {
 }
 export function clearSession() {
   sessionStorage.removeItem(key);
+  sessionGeneration++;
   account = null;
   notify();
 }
@@ -48,7 +63,15 @@ export class ApiError extends Error {
   }
 }
 const base = import.meta.env.VITE_API_URL as string | undefined;
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export interface DownloadFile {
+  blob: Blob;
+  filename: string;
+}
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  format: "json" | "download" = "json"
+): Promise<T> {
   if (
     !base ||
     (!base.startsWith("https://") &&
@@ -67,6 +90,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     credentials: "include",
     signal: AbortSignal.timeout(15000),
   });
+  if (credential !== token())
+    throw new SessionChangedError("Akun telah berubah. Data lama diabaikan.");
   if (response.status === 401) {
     // An older in-flight request must not clear a freshly issued session.
     if (credential && token() === credential) {
@@ -84,7 +109,22 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(response.status, details);
   }
-  return response.json() as Promise<T>;
+  if (format === "download") {
+    const blob = await response.blob();
+    if (credential !== token())
+      throw new SessionChangedError("Akun telah berubah. Data lama diabaikan.");
+    return {
+      blob,
+      filename:
+        /filename="([^"/\\]+)"/.exec(
+          response.headers.get("Content-Disposition") ?? ""
+        )?.[1] ?? "laporan-kunjungan.xlsx",
+    } as T;
+  }
+  const data = (await response.json()) as T;
+  if (credential !== token())
+    throw new SessionChangedError("Akun telah berubah. Data lama diabaikan.");
+  return data;
 }
 export async function restoreSession() {
   const credential = token();
@@ -118,6 +158,7 @@ async function loginWith(path: string, input: Record<string, string>) {
     body: JSON.stringify(input),
   });
   sessionStorage.setItem(key, result.token);
+  sessionGeneration++;
   sessionStorage.removeItem("sales-visit.session-ended");
   account = result.account;
   notify();

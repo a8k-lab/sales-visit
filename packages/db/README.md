@@ -1,16 +1,40 @@
 # @sales-visit/db
 
+> Current deployment: one shared schema/migration history, two independent active
+> D1s. Production-critical real `sales-visit-dev` uses DB; `sales-visit-demo` uses
+> DEMO_DB. See the [database runbook](../../docs/demo-database.md) for exact guarded
+> commands, realm metadata, transfer/cleanup, reset and rollback. Reserved remote
+> `sales-visit` commands in older milestones below are not current rollout steps.
+
 Private ESM workspace package owning Drizzle schemas, relations, and versioned
 SQLite migrations for Cloudflare D1. Domain: [`CONTEXT.md`](../../CONTEXT.md)
 and ADRs 0002–0005. No API, auth, frontend, or Telegram dependencies.
 
-## Demo Visit simulation migration
+## Demo User management ownership migration
+
+`0019_demo_user_ownership.sql` adds a separate ownership/isolated identity table
+and read-only `demo_owned_user_ids`, `management_user_scope` and
+`management_sales_force_scope` authorization views. It enrolls verified existing
+demo identities without changing users, real Telegram links or fixture receipts.
+The views support freshly seeded baseline users and avoid D1's expression
+depth limit in transactional management guards. Apply before the scoped Admin API.
+See [migration evidence, capabilities and deployment](../../docs/demo-admin-and-visit-export.md).
+
+## Writable demo reporting migration
+
+`0018_demo_reporting_audit.sql` adds the demo write audit ledger, persisted Visit
+receipt on isolated demo drafts, and explicit Web credential provenance. No
+business rows or fixture receipts are removed/rebuilt. Apply before deploying
+writable reporting. See [status and limitations](../../docs/demo-writable-reporting.md).
+
+## Demo Visit simulation migration (historical)
 
 `0017_demo_visit_simulation.sql` is deliberately additive, following the existing
 hand-authored 0015/0016 migrations: a `session_key` generation on Telegram demo
 credentials and an ephemeral `telegram_demo_visit_drafts` table. It neither rebuilds
 operational tables nor changes fixture/provenance records. Drafts reference only
-their owning demo credential (delete cascade), never operational Visit/Stock IDs.
+their owning demo credential (delete cascade). Migration 0018 subsequently adds
+an optional operational Visit receipt with a restrictive foreign key.
 Existing credentials preserve read access and acquire a generation on re-login.
 Apply through the existing Wrangler migration runner before the new API/Bot rollout;
 no remote migration runs automatically. See [simulation safety and deployment](../../docs/demo-visit-simulation.md).

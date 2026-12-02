@@ -17,3 +17,13 @@ export const visitSchema = z.object({
 });
 
 export type Visit = z.infer<typeof visitSchema>;
+
+export interface VisitOutletOption {
+  id: string;
+  businessId: string | null;
+  name: string;
+}
+export interface VisitOutletOptionsPage {
+  items: VisitOutletOption[];
+  next: string | null;
+}

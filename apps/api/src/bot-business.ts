@@ -1,9 +1,11 @@
 import { botActorSchema, type BotActor } from "@sales-visit/contracts";
 
-import { demoEligibility } from "./demo-auth.ts";
+import type { RealmEnvironment } from "./database-context.ts";
+import { demoWriteEnabled } from "./demo-auth.ts";
+import { IdentityOperations, type BootstrapEnvironment } from "./identity.ts";
 import { createApp } from "./index.ts";
-import { TelegramDemo } from "./telegram-demo.ts";
-import { hashToken } from "./web-auth.ts";
+import { TelegramDemo, type TelegramDemoContext } from "./telegram-demo.ts";
+import { hashToken, issueSession, liveAccount } from "./web-auth.ts";
 
 // Private RPC adapter, NOT an HTTP proxy. Only these business routes are callable.
 // Credentials are generated and consumed entirely inside this Worker; never returned
@@ -33,14 +35,23 @@ const writes = new Set([
   "/admin/user-import/preview",
   "/admin/user-import/commit",
   "/admin/users/demo",
+  "/admin/users/approve",
+  "/admin/users/reject",
+  "/admin/users/role",
+  "/admin/users/enable",
+  "/admin/users/disable",
+  "/admin/outlets/create",
+  "/admin/outlets/update",
+  "/admin/outlets/delete",
 ]);
 export type BusinessResponse =
   | { ok: true; data: unknown }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: string };
 export async function botBusiness(
-  env: ApiBindings,
+  env: ApiBindings & RealmEnvironment & BootstrapEnvironment,
   actor: BotActor,
-  input: unknown
+  input: unknown,
+  expectedDemo?: TelegramDemoContext
 ): Promise<BusinessResponse> {
   if (
     !botActorSchema.safeParse(actor).success ||
@@ -52,7 +63,13 @@ export async function botBusiness(
     path,
     method = "GET",
     body,
-  } = input as { path?: unknown; method?: unknown; body?: unknown };
+    expectedContext,
+  } = input as {
+    path?: unknown;
+    method?: unknown;
+    body?: unknown;
+    expectedContext?: unknown;
+  };
   if (
     typeof path !== "string" ||
     path.length > 400000 ||
@@ -67,6 +84,8 @@ export async function botBusiness(
   )
     return { ok: false, error: "Parameter tidak valid." };
   const reading = method === "GET";
+  if (reading && body !== undefined)
+    return { ok: false, error: "Parameter tidak valid." };
   if (
     !(reading
       ? reads.has(url.pathname) ||
@@ -77,40 +96,55 @@ export async function botBusiness(
       : writes.has(url.pathname))
   )
     return { ok: false, error: "Operasi tidak tersedia." };
-  const demo = new TelegramDemo(env);
-  const inDemo = await demo.active(actor);
-  if (inDemo && (!reading || url.pathname.startsWith("/admin/")))
+  const selected = await new TelegramDemo(env).resolve(actor);
+  if (selected === "expired")
+    return { ok: false, error: "Sesi demo tidak tersedia." };
+  if (
+    expectedDemo &&
+    (selected === "real" ||
+      selected.generation !== expectedDemo.generation ||
+      selected.account.id !== expectedDemo.account.id)
+  )
+    return {
+      ok: false,
+      error: "Akun telah berubah. Ulangi operasi dengan persona saat ini.",
+    };
+  const inDemo = selected !== "real";
+  if (inDemo && !reading && !demoWriteEnabled(env))
     return { ok: false, error: "Demo Mode hanya baca." };
-  let demoUser: string | null = null;
-  if (inDemo) {
-    const selected = await demo.status(actor);
-    if (!selected.ok || !selected.data)
-      return { ok: false, error: "Sesi demo tidak tersedia." };
-    demoUser = selected.data.account.id;
-  }
-  const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
-    b.toString(16).padStart(2, "0")
-  ).join("");
-  const hash = await hashToken(token),
-    now = Date.now();
-  // Recheck identity and demo eligibility in the session INSERT itself. The Web
-  // session and every route guard still recheck the live role/status at use time.
-  const issued =
-    await env.DB.prepare(`INSERT INTO web_sessions (token_hash, user_id, created_at, expires_at)
-    SELECT ?, u.id, ?, ? FROM users u WHERE u.status = 'active' AND
-    ${inDemo ? `u.id = ? AND ${demoEligibility} AND EXISTS (SELECT 1 FROM telegram_demo_sessions WHERE telegram_user_id = ? AND user_id = u.id AND expires_at > ?)` : `EXISTS (SELECT 1 FROM telegram_identities WHERE user_id = u.id AND telegram_user_id = ?)`}
-    RETURNING user_id`)
-      .bind(
-        hash,
-        now,
-        now + 30000,
-        ...(inDemo
-          ? [demoUser, actor.telegramUserId, now]
-          : [actor.telegramUserId])
-      )
-      .first();
-  if (!issued)
+  const database = inDemo ? selected.database : env.DB;
+  const identity = !inDemo
+    ? await new IdentityOperations(env.DB, env).me(actor)
+    : null;
+  const account = inDemo
+    ? selected.account
+    : identity?.ok && identity.data
+      ? await liveAccount(database, identity.data.id)
+      : null;
+  if (!account)
     return { ok: false, error: "Akses ditolak. Periksa akun melalui /me." };
+  const actorContext = inDemo
+    ? `demo:${selected.generation}`
+    : `real:${account.id}`;
+  // Consistency fence only: never selects a database or grants permission.
+  if (expectedContext !== undefined && expectedContext !== actorContext)
+    return {
+      ok: false,
+      error: "Akun telah berubah. Ulangi operasi dengan persona saat ini.",
+    };
+  const issued = await issueSession(
+    database,
+    account,
+    inDemo,
+    undefined,
+    inDemo
+      ? { actorId: actor.telegramUserId, generation: selected.generation }
+      : { actorId: actor.telegramUserId, generation: "real" },
+    30000
+  );
+  if (!issued) return { ok: false, error: "Sesi demo tidak tersedia." };
+  const token = issued.token,
+    hash = await hashToken(token);
   try {
     const response = await createApp().fetch(
       new Request(url, {
@@ -125,9 +159,26 @@ export async function botBusiness(
     );
     const data: unknown = await response.json();
     return response.ok
-      ? { ok: true, data }
+      ? {
+          ok: true,
+          data:
+            reading &&
+            url.pathname.endsWith("/operations/new") &&
+            data &&
+            typeof data === "object"
+              ? { ...data, actorContext }
+              : data,
+        }
       : {
           ok: false,
+          code:
+            typeof data === "object" &&
+            data &&
+            "error" in data &&
+            typeof data.error === "string" &&
+            /^[a-z_]{1,40}$/.test(data.error)
+              ? data.error
+              : undefined,
           error:
             response.status === 403 || response.status === 401
               ? "Akses ditolak sesuai role atau cakupan penugasan."
@@ -136,7 +187,8 @@ export async function botBusiness(
                 : "Parameter, konflik data, atau operasi kedaluwarsa. Periksa data sebelum mencoba kembali.",
         };
   } finally {
-    await env.DB.prepare("DELETE FROM web_sessions WHERE token_hash = ?")
+    await database
+      .prepare("DELETE FROM web_sessions WHERE token_hash = ?")
       .bind(hash)
       .run();
   }

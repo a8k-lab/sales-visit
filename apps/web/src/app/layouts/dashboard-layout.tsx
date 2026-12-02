@@ -1,5 +1,5 @@
 import { MoonIcon, SunIcon } from "@phosphor-icons/react";
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { AppSidebar } from "@/app/components/app-sidebar";
@@ -13,10 +13,14 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useAccount } from "@/features/auth/session";
+import { installFreshness } from "@/features/auth/freshness";
+import { useAccount, accountCacheKey } from "@/features/auth/session";
 
 export function DashboardLayout() {
   const account = useAccount();
+  const router = useRouter();
+  const scope = accountCacheKey();
+  useEffect(() => installFreshness(() => router.invalidate()), [router, scope]);
   useEffect(() => {
     if (!account) location.replace("/login");
   }, [account]);
@@ -53,7 +57,14 @@ export function DashboardLayout() {
             tabIndex={-1}
             className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-4 outline-none md:p-6 lg:p-8"
           >
-            <Outlet />
+            {account?.demo && (
+              <p role="status" className="text-muted-foreground text-sm">
+                {account.demo.writable
+                  ? "Demo Mode — Seluruh perubahan tersimpan di database demo dan tidak memengaruhi data akun asli."
+                  : "Demo Mode — Hanya baca; perubahan tidak disimpan dan laporan Telegram berupa simulasi."}
+              </p>
+            )}
+            <Outlet key={scope} />
           </div>
           <footer className="text-muted-foreground px-4 py-4 text-xs md:px-8">
             Sales Visit · Data sesuai hak akses · Waktu dalam WIB.

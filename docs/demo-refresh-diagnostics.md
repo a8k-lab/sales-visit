@@ -1,5 +1,10 @@
 # Demo refresh reconciliation, verification and recovery
 
+> Historical incident evidence. Current target/commands are in the
+> [dedicated database runbook](demo-database.md). Demo refresh now uses DEMO_DB /
+> `sales-visit-demo`; never execute the historical real-DB refresh confirmations
+> below. Reconciliation and conflict-preservation findings remain applicable.
+
 ## Verified incident findings (November 27, 2026)
 
 `main` and fetched `origin/main` were both `544c4cd` during this investigation.

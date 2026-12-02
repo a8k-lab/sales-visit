@@ -10,19 +10,24 @@ import {
 } from "@sales-visit/contracts";
 import {
   type Database,
+  demoWriteAudit,
   stockReportItems,
   stockReports,
   visits,
   sql,
 } from "@sales-visit/db";
 
+import { dedicatedDemoSql } from "./database-context.ts";
+import { demoEligibility } from "./demo-auth.ts";
 import { toStockReport, toVisit } from "./records.ts";
+import { visitOutletAssignment } from "./visit-outlet-scope.ts";
 
 // Only the private draft boundary constructs this additional atomic guard.
 export type TelegramVisitGuard = {
   telegramUserId: string;
   userId: string;
   draftKey: string;
+  demoSessionKey?: string;
 };
 
 // Only an authentication boundary may construct this context, never request JSON.
@@ -30,6 +35,12 @@ export type TrustedIdentity = {
   salesForceId: string;
   submissionChannel: SubmissionChannel;
   sessionHash?: string;
+  demo?: {
+    userId: string;
+    actorId: string;
+    sessionId: string;
+    environment: string;
+  };
 };
 
 export class OperationError extends Error {
@@ -77,13 +88,26 @@ async function validateReferences(
     where: (table, { eq }) => eq(table.id, outletId),
   });
   if (!outlet) throw new OperationError(404, "Outlet not found");
+  const mode = identity.demo ? 1 : 0;
+  if (identity.demo) {
+    if (
+      !(await db.get(
+        sql`SELECT 1 AS allowed WHERE ${sql.raw(dedicatedDemoSql)}`
+      ))
+    )
+      throw new OperationError(401, "Unauthorized");
+  } else if (actor.demoOnly !== mode || outlet.demoOnly !== mode)
+    throw new OperationError(404, "Outlet not found");
   const visitId = report?.visitId;
   if (visitId) {
     const visit = await db.query.visits.findFirst({
       where: (table, { eq }) => eq(table.id, visitId),
     });
     if (!visit) throw new OperationError(404, "Visit not found");
-    if (identity.sessionHash && visit.salesForceId !== identity.salesForceId)
+    if (
+      (identity.sessionHash || identity.demo) &&
+      visit.salesForceId !== identity.salesForceId
+    )
       throw new OperationError(404, "Visit not found");
     if (visit.outletId !== outletId)
       throw new OperationError(400, "Visit belongs to another Outlet");
@@ -127,13 +151,53 @@ function reportStatements(
   ] as const;
 }
 function webWriteGuard(identity: TrustedIdentity) {
+  if (identity.sessionHash && identity.demo)
+    return sql`EXISTS (
+      SELECT 1 FROM web_sessions ws JOIN users u ON u.id=ws.user_id
+      JOIN sales_force sf ON sf.id=u.sales_force_id
+      WHERE ws.token_hash=${identity.sessionHash} AND ws.demo_mode=1 AND ws.revoked_at IS NULL
+        AND ws.expires_at>unixepoch('subsec')*1000
+        AND u.id=${identity.demo.userId} AND u.role='sales_force'
+        AND sf.id=${identity.salesForceId} AND ${sql.raw(dedicatedDemoSql)}
+        AND ${sql.raw(demoEligibility)})`;
   return identity.sessionHash
     ? sql`EXISTS (
     SELECT 1 FROM web_sessions ws JOIN users u ON u.id=ws.user_id JOIN telegram_identities t ON t.user_id=u.id
-    WHERE ws.token_hash=${identity.sessionHash} AND ws.revoked_at IS NULL AND ws.expires_at>unixepoch('subsec')*1000
+    WHERE ws.token_hash=${identity.sessionHash} AND ws.demo_mode=0 AND ws.revoked_at IS NULL AND ws.expires_at>unixepoch('subsec')*1000
     AND u.status='active' AND u.role='sales_force' AND u.sales_force_id=${identity.salesForceId}
     AND (SELECT count(*) FROM users WHERE sales_force_id=u.sales_force_id)=1)`
     : undefined;
+}
+
+function boundaryGuard(
+  identity: TrustedIdentity,
+  outletId: string,
+  assigned = false
+) {
+  const mode = identity.demo ? 1 : 0;
+  return sql`EXISTS(SELECT 1 FROM sales_force sf JOIN outlets o ON o.id=${outletId}
+    WHERE sf.id=${identity.salesForceId} AND (${identity.demo ? sql.raw(dedicatedDemoSql) : sql`sf.demo_only=${mode} AND o.demo_only=${mode}`})
+    AND ${assigned ? sql.raw(visitOutletAssignment("sf.id", "o.id", !!identity.demo)) : sql`1=1`})`;
+}
+
+function demoAudit(
+  db: Database,
+  identity: TrustedIdentity,
+  operation: string,
+  targetId: string,
+  guard: ReturnType<typeof sql>
+) {
+  if (!identity.demo) return [];
+  const demo = identity.demo;
+  return [
+    db
+      .insert(demoWriteAudit)
+      .select(sql`SELECT
+      ${`${operation}:${targetId}`},${demo.actorId},${demo.userId},'sales_force',
+      ${operation},${targetId},${demo.sessionId},${demo.environment},${Date.now()}
+    WHERE ${guard}`)
+      .onConflictDoNothing(),
+  ];
 }
 
 async function readReport(db: Database, id: string) {
@@ -192,8 +256,19 @@ export async function createVisit(
   const data = parsed.data;
   // Never let an RPC caller supply attribution. Authorization is checked before
   // replay AND inside the INSERT's D1 batch, serializing against account changes.
-  const guard = telegram
-    ? sql`EXISTS (
+  const sessionGuard =
+    telegram?.demoSessionKey && identity.demo
+      ? sql`EXISTS (
+      SELECT 1 FROM telegram_demo_sessions ds JOIN users u ON u.id=ds.user_id
+      JOIN sales_force sf ON sf.id=u.sales_force_id
+      JOIN telegram_demo_visit_drafts d ON d.user_id=ds.telegram_user_id AND d.session_key=ds.session_key
+      WHERE ds.telegram_user_id=${telegram.telegramUserId} AND ds.session_key=${telegram.demoSessionKey}
+        AND ds.expires_at>unixepoch('subsec')*1000 AND u.id=${identity.demo.userId}
+        AND u.role='sales_force' AND sf.id=${identity.salesForceId} AND ${sql.raw(dedicatedDemoSql)}
+        AND d.sales_force_id=sf.id AND d.submission_key=${telegram.draftKey} AND d.submission_key=${key}
+        AND d.step IN ('submitting','submitted') AND ${sql.raw(demoEligibility)})`
+      : telegram
+        ? sql`EXISTS (
     SELECT 1 FROM users u
     JOIN telegram_identities t ON t.user_id = u.id
     JOIN sales_force sf ON sf.id = u.sales_force_id
@@ -203,16 +278,25 @@ export async function createVisit(
       AND sf.id = ${identity.salesForceId} AND d.sales_force_id = sf.id
       AND d.submission_key = ${telegram.draftKey} AND d.submission_key = ${key}
       AND d.step IN ('submitting', 'submitted')
+      AND NOT EXISTS(SELECT 1 FROM telegram_realm_routes route WHERE route.telegram_user_id = ${telegram.telegramUserId})
       AND NOT EXISTS(SELECT 1 FROM telegram_demo_sessions ds WHERE ds.telegram_user_id = ${telegram.telegramUserId})
   )`
-    : webWriteGuard(identity);
+        : webWriteGuard(identity);
+  if (identity.demo && !sessionGuard)
+    throw new OperationError(401, "Unauthorized");
+  const outletGuard = boundaryGuard(identity, data.outletId, true);
+  const guard = sql`${sessionGuard ?? sql`1=1`} AND ${outletGuard}`;
+  const checkOutlet = async () => {
+    if (!(await db.get(sql`SELECT 1 WHERE ${outletGuard}`)))
+      throw new OperationError(404, "Outlet not found or not assigned");
+  };
   if (guard) {
     if (
       telegram &&
       (identity.submissionChannel !== "telegram" || data.stockReport)
     )
       throw new OperationError(400, "Invalid Telegram submission");
-    if (!(await db.get(sql`SELECT 1 WHERE ${guard}`)))
+    if (sessionGuard && !(await db.get(sql`SELECT 1 WHERE ${sessionGuard}`)))
       throw new OperationError(401, "Unauthorized");
   }
   const id = await submissionId(identity, key, "visit");
@@ -246,11 +330,13 @@ export async function createVisit(
     if (!row) return false;
     assertRetry(toVisit(row), visit);
     assertRetry(await readReport(db, `${id}-stock`), report);
+    await checkOutlet();
     return true;
   };
   // Check retries before references: changed payloads must still be conflicts.
   if (await retry()) return { data: result, replayed: true };
   await validateReferences(db, identity, data.outletId, data.stockReport);
+  await checkOutlet();
   try {
     // D1 batch is atomic; do not use unsupported interactive transactions.
     await db.batch([
@@ -268,13 +354,22 @@ export async function createVisit(
             .insert(visits)
             .values({ ...visit, visitedAt: new Date(visit.visitedAt) }),
       ...(report ? reportStatements(db, report, guard) : []),
+      ...demoAudit(db, identity, "visit.create", id, guard),
+      ...(report
+        ? demoAudit(db, identity, "stock-report.create", report.id, guard)
+        : []),
     ]);
   } catch (error) {
     // A concurrent identical request may have won the primary-key race.
     if (await retry()) return { data: result, replayed: true };
     throw error;
   }
-  if (guard && !(await retry())) throw new OperationError(401, "Unauthorized");
+  if (!(await retry())) {
+    // Distinguish a revoked assignment from an expired/revoked credential. The
+    // INSERT and all attached Stock Report/audit writes use the same SQL guard.
+    await checkOutlet();
+    throw new OperationError(401, "Unauthorized");
+  }
   return { data: result, replayed: false };
 }
 
@@ -288,9 +383,11 @@ export async function createStockReport(
   if (!parsed.success) throw new OperationError(400, "Invalid request");
   const data = parsed.data;
   const sessionGuard = webWriteGuard(identity);
-  const guard = sessionGuard
-    ? sql`${sessionGuard} AND (${data.visitId ?? null} IS NULL OR EXISTS(SELECT 1 FROM visits WHERE id=${data.visitId ?? null} AND sales_force_id=${identity.salesForceId}))`
-    : undefined;
+  if (identity.demo && !sessionGuard)
+    throw new OperationError(401, "Unauthorized");
+  const guard = sql`${sessionGuard ?? sql`1=1`} AND ${boundaryGuard(identity, data.outletId)}
+    AND (${data.visitId ?? null} IS NULL OR EXISTS(SELECT 1 FROM visits
+      WHERE id=${data.visitId ?? null} AND sales_force_id=${identity.salesForceId} AND outlet_id=${data.outletId}))`;
   if (sessionGuard && !(await db.get(sql`SELECT 1 WHERE ${sessionGuard}`)))
     throw new OperationError(401, "Unauthorized");
   const id = await submissionId(identity, key, "stock-report");
@@ -310,7 +407,10 @@ export async function createStockReport(
   if (await retry()) return { data: report, replayed: true };
   await validateReferences(db, identity, data.outletId, data);
   try {
-    await db.batch(reportStatements(db, report, guard));
+    await db.batch([
+      ...reportStatements(db, report, guard),
+      ...demoAudit(db, identity, "stock-report.create", id, guard),
+    ]);
   } catch (error) {
     if (await retry()) return { data: report, replayed: true };
     throw error;

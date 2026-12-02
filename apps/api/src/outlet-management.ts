@@ -10,9 +10,13 @@ import {
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
+import { businessDatabase, dedicatedDemoSql } from "./database-context.ts";
 import { webAdminGuard } from "./identity.ts";
 import { reportableOutletTimestamps, unreferencedOutlet } from "./outlets.ts";
-import { hashToken, sessionAccount, type WebEnv } from "./web-auth.ts";
+import { hashToken, authenticateWeb, type WebEnv } from "./web-auth.ts";
+const targetBoundary = `(${dedicatedDemoSql} OR outlets.demo_only=0)`;
+import { managementDenied } from "./admin-sandbox.ts";
+import { demoWriteEnabled } from "./demo-auth.ts";
 
 export const outletReferences = [
   ["visits", "outlet_id", "visit"],
@@ -35,15 +39,18 @@ const windowMs = 30000;
 const writeGuard = `${webAdminGuard} AND unixepoch('subsec') * 1000 < ?
   AND ? <= unixepoch('subsec') * 1000 + ${windowMs}
   AND NOT EXISTS (SELECT 1 FROM outlet_master_audit WHERE id > ? AND id < ?)`;
-const denied = async (request: Request, db: D1Database) =>
-  (await sessionAccount(request, db)) ? (403 as const) : (401 as const);
+const denied = managementDenied;
 
 export function outletManagementRoutes() {
   const app = new Hono<WebEnv>();
   app.use("*", async (c, next) => {
-    const account = await sessionAccount(c.req.raw, c.env.DB);
+    const account = await authenticateWeb(c);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
-    if (account.role !== "admin") return c.json({ error: "Forbidden" }, 403);
+    if (
+      account.role !== "admin" ||
+      (account.demo && c.req.method === "POST" && !demoWriteEnabled(c.env))
+    )
+      return c.json({ error: "Forbidden" }, 403);
     await next();
   });
   app.use(
@@ -55,7 +62,8 @@ export function outletManagementRoutes() {
   );
   app.get("/operations/new", async (c) => {
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
-    const row = await c.env.DB.withSession("first-primary")
+    const row = await businessDatabase(c)
+      .withSession("first-primary")
       .prepare(
         `SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS now WHERE ${webAdminGuard}`
       )
@@ -64,7 +72,7 @@ export function outletManagementRoutes() {
     if (!row)
       return c.json(
         { error: "Access denied" },
-        await denied(c.req.raw, c.env.DB)
+        await denied(c.req.raw, businessDatabase(c))
       );
     return c.json({
       operationId: `web:${row.now + windowMs}:${crypto.randomUUID()}`,
@@ -74,7 +82,8 @@ export function outletManagementRoutes() {
     const parsed = webOperationIdSchema.safeParse(c.req.param("operationId"));
     if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
-    const row = await c.env.DB.withSession("first-primary")
+    const row = await businessDatabase(c)
+      .withSession("first-primary")
       .prepare(`SELECT CASE
       WHEN EXISTS (SELECT 1 FROM outlet_master_audit WHERE id > ? AND id < ?) THEN 'committed'
       WHEN unixepoch('subsec') * 1000 >= ? THEN 'not_committed' ELSE 'pending' END AS status
@@ -84,7 +93,7 @@ export function outletManagementRoutes() {
     if (!row)
       return c.json(
         { error: "Access denied" },
-        await denied(c.req.raw, c.env.DB)
+        await denied(c.req.raw, businessDatabase(c))
       );
     return c.json(row);
   });
@@ -93,16 +102,20 @@ export function outletManagementRoutes() {
     if (!parsed.success || c.req.url.length > 16384)
       return c.json({ error: "Invalid request" }, 400);
     const hash = await hashToken(c.req.header("Authorization")!.slice(7));
-    const [permission, rows] = await c.env.DB.batch<Record<string, unknown>>([
-      c.env.DB.prepare(`SELECT 1 WHERE ${webAdminGuard}`).bind(hash),
-      c.env.DB.prepare(
-        `SELECT ${fields}, ${projection} FROM outlets WHERE id = ? AND ${webAdminGuard}`
-      ).bind(parsed.data, hash),
+    const [permission, rows] = await businessDatabase(c).batch<
+      Record<string, unknown>
+    >([
+      businessDatabase(c).prepare(`SELECT 1 WHERE ${webAdminGuard}`).bind(hash),
+      businessDatabase(c)
+        .prepare(
+          `SELECT ${fields}, ${projection} FROM outlets WHERE id = ? AND ${targetBoundary} AND ${webAdminGuard}`
+        )
+        .bind(parsed.data, hash),
     ]);
     if (!permission!.results.length)
       return c.json(
         { error: "Access denied" },
-        await denied(c.req.raw, c.env.DB)
+        await denied(c.req.raw, businessDatabase(c))
       );
     const row = rows!.results[0];
     if (!row) return c.json({ error: "not_found" }, 404);
@@ -139,7 +152,7 @@ export function outletManagementRoutes() {
           : [];
       const eventId = input.operationId + ":" + crypto.randomUUID();
       const hash = await hashToken(c.req.header("Authorization")!.slice(7));
-      const db = c.env.DB;
+      const db = businessDatabase(c);
       const bindings = [
         hash,
         webOperationDeadline(input.operationId),
@@ -158,7 +171,7 @@ export function outletManagementRoutes() {
               .prepare(`INSERT INTO outlet_master_audit(id,actor_user_id,outlet_id,action,"before","after")
             SELECT ?, (SELECT user_id FROM web_sessions WHERE token_hash = ?), id, ?, ${state},
             ${action === "update" ? "json_object('businessId', business_id, 'name', ?, 'noRs', COALESCE(?, no_rs))" : "NULL"}
-            FROM outlets WHERE id = ? AND ${writeGuard} AND ${reportableOutletTimestamps}
+            FROM outlets WHERE id = ? AND ${targetBoundary} AND ${writeGuard} AND ${reportableOutletTimestamps}
             ${action === "update" ? "AND name = ? AND no_rs IS ? AND (name <> ? OR no_rs IS NOT COALESCE(?, no_rs))" : `AND ${unreferencedOutlet}`}`)
               .bind(
                 eventId,
@@ -194,7 +207,7 @@ export function outletManagementRoutes() {
           db.prepare(`SELECT 1 WHERE ${webAdminGuard}`).bind(hash),
           db
             .prepare(
-              `SELECT name, no_rs AS noRs, (${reportableOutletTimestamps}) AS reportable, (${unreferencedOutlet}) AS unreferenced FROM outlets WHERE ${action === "create" ? "business_id" : "id"} = ? AND ${webAdminGuard}`
+              `SELECT name, no_rs AS noRs, (${reportableOutletTimestamps}) AS reportable, (${unreferencedOutlet}) AS unreferenced FROM outlets WHERE ${action === "create" ? "business_id" : "id"} = ? AND ${targetBoundary} AND ${webAdminGuard}`
             )
             .bind(action === "create" ? businessId : id, hash),
           audit,

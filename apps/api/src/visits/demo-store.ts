@@ -1,6 +1,9 @@
 import type { BotActor } from "@sales-visit/contracts";
+import { createDb } from "@sales-visit/db";
 
 import { demoEligibility } from "../demo-auth.ts";
+import { createVisit } from "../operations.ts";
+import { visitOutletAssignment } from "../visit-outlet-scope.ts";
 import type { WizardRow } from "./wizard.ts";
 
 // Constructed only from a live D1 credential by the API's demo routing boundary.
@@ -11,13 +14,13 @@ export interface DemoVisitSession {
   expiresAt: number;
 }
 
-/** Ephemeral storage adapter for the existing VisitWizard state machine.
- * Never imports or invokes operational write operations. All statements pin the
- * current session generation, selected eligible demo SF and expiry in SQL. */
+/** Session-isolated adapter for the shared VisitWizard state machine.
+ * All statements pin the session generation, selected persona and expiry. */
 export class DemoVisitStore {
   constructor(
     private readonly db: D1Database,
-    private readonly session: DemoVisitSession
+    private readonly session: DemoVisitSession,
+    private readonly capabilities = { writable: false, environment: "local" }
   ) {}
 
   private guard = `EXISTS(SELECT 1 FROM telegram_demo_sessions session
@@ -39,7 +42,7 @@ export class DemoVisitStore {
       .prepare(`SELECT session.telegram_user_id AS userId,
       ? AS currentSf,d.submission_key AS key,d.sales_force_id AS salesForceId,
       d.step,d.payload,d.revision,d.last_message AS lastMessage,
-      session.expires_at AS expiresAt,NULL AS visitId
+      session.expires_at AS expiresAt,d.visit_id AS visitId
       FROM telegram_demo_sessions session LEFT JOIN telegram_demo_visit_drafts d
         ON d.user_id=session.telegram_user_id AND d.session_key=session.session_key
       WHERE session.telegram_user_id=? AND session.session_key=? AND ${this.guard}`)
@@ -50,7 +53,14 @@ export class DemoVisitStore {
         ...this.values(actor)
       )
       .first<WizardRow>();
-    return row ? { ...row, simulation: true } : undefined;
+    if (!row) return undefined;
+    const persisted = !!row.visitId;
+    const simulation =
+      !persisted && (!this.capabilities.writable || row.step === "submitted");
+    return {
+      ...row,
+      ...(simulation ? { simulation: true as const } : { demo: true as const }),
+    };
   }
   async change(
     actor: BotActor,
@@ -83,7 +93,7 @@ export class DemoVisitStore {
         actor,
         row,
         messageId,
-        "submission_key=?,sales_force_id=?,step='outlet',payload='{}',expires_at=?",
+        "submission_key=?,sales_force_id=?,step='outlet',payload='{}',expires_at=?,visit_id=NULL",
         [key, this.session.salesForceId, this.session.expiresAt]
       );
     } else {
@@ -107,23 +117,79 @@ export class DemoVisitStore {
     return (
       await this.db
         .prepare(`SELECT id,name,business_id AS businessId FROM outlets
-      WHERE business_id=? COLLATE NOCASE AND demo_only=1 AND ${this.guard} LIMIT 2`)
-        .bind(businessId, ...this.values(actor))
+      WHERE business_id=? COLLATE NOCASE
+        AND ${visitOutletAssignment("?", "outlets.id", true)} AND ${this.guard} LIMIT 2`)
+        .bind(businessId, this.session.salesForceId, ...this.values(actor))
         .all<{ id: string; name: string; businessId: string }>()
     ).results;
   }
-  async confirm(actor: BotActor, row: WizardRow, outletId: string) {
+  async cancelSubmitting(
+    actor: BotActor,
+    row: WizardRow,
+    messageId: number,
+    visitId: string
+  ) {
+    await this.db
+      .prepare(`UPDATE telegram_demo_visit_drafts
+      SET step='cancelled',payload='{}',revision=revision+1,last_message=?
+      WHERE user_id=? AND session_key=? AND submission_key=? AND revision=?
+        AND last_message<? AND step='submitting'
+        AND NOT EXISTS(SELECT 1 FROM visits WHERE id=?) AND ${this.guard}`)
+      .bind(
+        messageId,
+        actor.telegramUserId,
+        this.session.key,
+        row.key,
+        row.revision,
+        messageId,
+        visitId,
+        ...this.values(actor)
+      )
+      .run();
+    return this.read(actor);
+  }
+  async confirm(actor: BotActor, row: WizardRow, input: { outletId: string }) {
+    // Never promote a completed simulation into an operational submission when
+    // configuration changes. Start a new draft to create a persisted report.
+    if (row.step === "submitted" && !row.visitId) return this.read(actor);
+    let visitId: string | null = null;
+    if (this.capabilities.writable) {
+      const result = await createVisit(
+        createDb(this.db),
+        {
+          salesForceId: this.session.salesForceId,
+          submissionChannel: "telegram",
+          demo: {
+            userId: this.session.userId,
+            actorId: `telegram:${actor.telegramUserId}`,
+            sessionId: this.session.key,
+            environment: this.capabilities.environment,
+          },
+        },
+        row.key,
+        input,
+        {
+          telegramUserId: actor.telegramUserId,
+          userId: this.session.userId,
+          draftKey: row.key!,
+          demoSessionKey: this.session.key,
+        }
+      );
+      visitId = result.data.id;
+    }
     if (row.step !== "submitted") {
       await this.db
-        .prepare(`UPDATE telegram_demo_visit_drafts SET step='submitted',revision=revision+1
+        .prepare(`UPDATE telegram_demo_visit_drafts SET step='submitted',visit_id=?,revision=revision+1
         WHERE user_id=? AND session_key=? AND submission_key=? AND revision=? AND step='submitting'
-        AND EXISTS(SELECT 1 FROM outlets WHERE id=? AND demo_only=1) AND ${this.guard}`)
+        AND ${visitOutletAssignment("?", "?", true)} AND ${this.guard}`)
         .bind(
+          visitId,
           actor.telegramUserId,
           this.session.key,
           row.key,
           row.revision,
-          outletId,
+          this.session.salesForceId,
+          input.outletId,
           ...this.values(actor)
         )
         .run();

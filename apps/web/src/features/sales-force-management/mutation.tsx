@@ -92,10 +92,10 @@ export function useMasterMutation(
                 ? action === "rename"
                   ? "Nama telah berubah atau operasi berakhir. Tutup dialog, perbarui data, lalu buka kembali untuk meninjau nama terbaru."
                   : action === "delete"
-                    ? "Sales Force masih dirujuk atau operasi berakhir. Perbarui data untuk memeriksa penggunaan."
+                    ? "Sales Force masih dirujuk atau operasi berakhir. Muat ulang halaman untuk memeriksa penggunaan."
                     : "Kode sudah digunakan atau operasi berakhir. Periksa daftar sebelum membuat permintaan baru."
                 : failure.status === 404
-                  ? "Sales Force tidak ditemukan. Perbarui data."
+                  ? "Sales Force tidak ditemukan. Muat ulang halaman untuk memeriksa daftar."
                   : failure.status === 400
                     ? "Kode atau nama tidak valid. Periksa isian."
                     : "Akses tidak diizinkan.";
@@ -119,7 +119,8 @@ export function useMasterMutation(
         await router.invalidate();
       } catch {
         onMessage(
-          message + " Daftar belum dapat diperbarui. Gunakan Perbarui data."
+          message +
+            " Daftar belum dapat diperbarui. Muat ulang halaman untuk mencoba lagi."
         );
       }
     }

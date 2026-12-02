@@ -11,6 +11,7 @@ import {
   type VisitSchedule,
 } from "@sales-visit/contracts";
 
+import { dedicatedDemoSql } from "./database-context.ts";
 import { demoSchedulePredicate } from "./demo-data.ts";
 import {
   planningBatch,
@@ -107,7 +108,7 @@ export class ScheduleOperations {
       SELECT 1 FROM sales_force_supervisors a JOIN actor ON actor.userId = a.supervisor_user_id
       WHERE actor.role = 'supervisor' AND a.sales_force_id = sf.id))`;
     const codeMatch = `SELECT sf.id FROM sales_force sf WHERE sf.id = ? COLLATE NOCASE
-      AND ${this.demo ? "sf.demo_only = 1 AND" : ""} ${codeScope}`;
+      AND (${dedicatedDemoSql} OR sf.demo_only=${this.demo ? 1 : 0}) AND ${codeScope}`;
     // Association availability is sensitive too: out-of-team and unknown
     // Telegram targets must yield the same result, even when no plan matches.
     const target = `SELECT target_link.sales_force_id FROM (${verifiedLinks}) target_link
@@ -133,7 +134,7 @@ export class ScheduleOperations {
         ${this.demo ? "NULL" : `(SELECT telegram_user_id FROM (${verifiedLinks}) WHERE sales_force_id = s.sales_force_id)`} AS telegramUserId
         FROM visit_schedules s JOIN outlets o ON o.id = s.outlet_id
         JOIN sales_force sf ON sf.id = s.sales_force_id
-        WHERE ${this.demo ? demoSchedulePredicate + " AND" : ""}
+        WHERE ${this.demo ? demoSchedulePredicate + " AND" : `(${dedicatedDemoSql} OR (s.demo_only=0 AND o.demo_only=0 AND sf.demo_only=0)) AND`}
           ${guard} AND ${scope} AND (? IS NULL OR s.weekday = ?) AND s.id > ?
           AND instr(lower(coalesce(o.business_id,'') || ' ' || o.name),lower(?)) > 0
         ORDER BY s.id LIMIT 51`,
@@ -160,9 +161,9 @@ export class ScheduleOperations {
       },
       {
         sql: `SELECT sf.id, (SELECT count(*) FROM sales_force collision WHERE collision.id = sf.id COLLATE NOCASE
-          ${this.demo ? "AND collision.demo_only = 1" : ""}) AS matches
+          AND (${dedicatedDemoSql} OR collision.demo_only=${this.demo ? 1 : 0})) AS matches
           FROM sales_force sf WHERE ${guard} AND sf.id = ? COLLATE NOCASE
-          AND ${this.demo ? "sf.demo_only = 1 AND" : ""} ${codeScope} LIMIT 2`,
+          AND (${dedicatedDemoSql} OR sf.demo_only=${this.demo ? 1 : 0}) AND ${codeScope} LIMIT 2`,
         values: [code],
       },
     ]);
@@ -197,8 +198,7 @@ export class ScheduleOperations {
     const parsed = createScheduleSchema.safeParse(input);
     if (!parsed.success) return { ok: false, code: "invalid" };
     const { salesForceId, outletId, weekday } = parsed.data;
-    const references =
-      "EXISTS (SELECT 1 FROM sales_force WHERE id = ?) AND EXISTS (SELECT 1 FROM outlets WHERE id = ?)";
+    const references = `EXISTS (SELECT 1 FROM sales_force WHERE id = ? AND (${dedicatedDemoSql} OR demo_only=0)) AND EXISTS (SELECT 1 FROM outlets WHERE id = ? AND (${dedicatedDemoSql} OR demo_only=0))`;
     const result = await planningBatch(this.db, actor, "admin", (guard) => [
       {
         sql: `INSERT INTO visit_schedules (id, sales_force_id, outlet_id, weekday)

@@ -14,6 +14,14 @@ import {
   operationWriteGuard,
   operationWriteBindings,
 } from "./admin-operation.ts";
+import {
+  managementGuard,
+  managementUserScope,
+  managementSfScope,
+  sandboxAudit,
+} from "./admin-sandbox.ts";
+import { dedicatedDemoSql } from "./database-context.ts";
+import type { DemoEnvironment } from "./demo-auth.ts";
 
 export const accountQuery = `SELECT u.id, t.telegram_user_id AS telegramUserId, u.status, u.role,
   u.sales_force_id AS salesForceId, t.username, t.first_name AS firstName,
@@ -21,6 +29,7 @@ export const accountQuery = `SELECT u.id, t.telegram_user_id AS telegramUserId, 
   FROM users u JOIN telegram_identities t ON t.user_id = u.id`;
 // Web accounts may have no Telegram identity. Bot projections remain unchanged.
 export const webAccountQuery = `SELECT u.id, u.display_name AS displayName,
+  (SELECT sandbox_identity FROM demo_user_ownership WHERE user_id=u.id) AS sandboxIdentity,
   t.telegram_user_id AS telegramUserId, u.status, u.role,
   u.sales_force_id AS salesForceId, t.username, t.first_name AS firstName,
   t.last_name AS lastName, u.created_at AS createdAt
@@ -29,15 +38,29 @@ const adminGuard = `EXISTS (SELECT 1 FROM users a JOIN telegram_identities ai ON
   WHERE ai.telegram_user_id = ? AND a.status = 'active' AND a.role = 'admin')`;
 export const webAdminGuard = `EXISTS (SELECT 1 FROM web_sessions session JOIN users a ON a.id = session.user_id
   WHERE session.token_hash = ? AND session.revoked_at IS NULL
-    AND session.expires_at > unixepoch('subsec') * 1000 AND a.status = 'active' AND a.role = 'admin')`;
-type Authority = BotActor | { sessionHash: string; operationId: string };
+    AND session.expires_at > unixepoch('subsec') * 1000 AND a.status = 'active' AND a.role = 'admin'
+    AND ((session.demo_mode=0 AND EXISTS(SELECT 1 FROM telegram_identities real_actor WHERE real_actor.user_id=a.id))
+      OR (session.demo_mode=1 AND ${dedicatedDemoSql})))`;
+type Authority =
+  | BotActor
+  | {
+      sessionHash: string;
+      operationId: string;
+      sandbox?: { env: DemoEnvironment; demo: boolean };
+    };
 function authority(actor: Authority) {
   if ("sessionHash" in actor) {
     if (!/^[a-f0-9]{64}$/.test(actor.sessionHash)) return null;
+    const demo = actor.sandbox?.demo ?? false;
+    const guard = managementGuard(actor.sandbox?.env ?? {}, demo);
+    const write = managementGuard(actor.sandbox?.env ?? {}, demo, true);
     return {
+      decisionJoin: demo ? "LEFT JOIN" : "JOIN",
+      userScope: managementUserScope("u", demo),
+      sfScope: managementSfScope("sales_force", demo),
       key: actor.sessionHash,
-      guard: webAdminGuard,
-      writeGuard: `${webAdminGuard} AND ${operationWriteGuard}`,
+      guard,
+      writeGuard: `${write} AND ${operationWriteGuard}`,
       writeBindings: [
         actor.sessionHash,
         ...operationWriteBindings(actor.operationId),
@@ -51,6 +74,9 @@ function authority(actor: Authority) {
   }
   if (!botActorSchema.safeParse(actor).success) return null;
   return {
+    decisionJoin: "JOIN",
+    userScope: managementUserScope("u", false),
+    sfScope: managementSfScope("sales_force", false),
     key: actor.telegramUserId,
     guard: adminGuard,
     writeGuard: adminGuard,
@@ -68,10 +94,89 @@ const state = `json_object('status', u.status, 'role', u.role, 'salesForceId', u
 // D1 batches are serialized transactions. No lifecycle decision relies on a stale
 // preflight read: the audit INSERT checks actor, target and claim in the transaction.
 // The following UPDATE is gated by this invocation's unique audit ID.
+export type BootstrapEnvironment = { ID_TELEGRAM_ADMIN_PERTAMA?: string };
+export class FirstAdminBootstrapError extends Error {}
+
 export class IdentityOperations {
   private db: D1Database;
-  constructor(db: D1Database) {
+  private bootstrapEnv: BootstrapEnvironment;
+  constructor(db: D1Database, bootstrapEnv: BootstrapEnvironment = {}) {
     this.db = db;
+    this.bootstrapEnv = bootstrapEnv;
+  }
+
+  // INTERNAL trusted-auth adapter only. Call after OIDC proof + challenge
+  // consumption, or from the capability-protected Bot RPC boundary. Never
+  // expose this method as an HTTP/RPC operation accepting browser profile IDs.
+  // This instance must hold the real DB, never a selected demo business DB.
+  async bootstrapVerifiedTelegram(actor: BotActor): Promise<Account | null> {
+    const configured = this.bootstrapEnv.ID_TELEGRAM_ADMIN_PERTAMA;
+    if (!configured) return null;
+    if (!telegramIdSchema.safeParse(configured).success)
+      throw new FirstAdminBootstrapError(
+        "Invalid ID_TELEGRAM_ADMIN_PERTAMA configuration"
+      );
+    const parsed = botActorSchema.safeParse(actor);
+    if (!parsed.success || parsed.data.telegramUserId !== configured)
+      return null;
+    const input = parsed.data;
+    const metadata = await this.db
+      .prepare("SELECT realm FROM database_metadata WHERE singleton=1")
+      .first<{ realm: string }>();
+    if (metadata?.realm !== "real")
+      throw new FirstAdminBootstrapError(
+        "First Admin bootstrap requires the real authentication database"
+      );
+    const id = crypto.randomUUID();
+    const eventId = crypto.randomUUID();
+    // Legacy demo Admins are not real Admins. Retain independently classified
+    // ownership evidence until the separate database transfer is complete.
+    const noAdmin = `NOT EXISTS (SELECT 1 FROM users a WHERE a.role='admin'
+      AND (EXISTS (SELECT 1 FROM telegram_identities t WHERE t.user_id=a.id)
+        OR NOT EXISTS (SELECT 1 FROM demo_owned_user_ids d WHERE d.user_id=a.id)))`;
+    await this.db.batch([
+      this.db
+        .prepare(`INSERT INTO users(id, status, role)
+        SELECT ?, 'active', 'admin' WHERE ${noAdmin}
+        AND NOT EXISTS (SELECT 1 FROM first_admin_bootstrap)
+        AND NOT EXISTS (SELECT 1 FROM telegram_identities WHERE telegram_user_id=?)`)
+        .bind(id, configured),
+      this.db
+        .prepare(`INSERT INTO telegram_identities
+        (user_id, telegram_user_id, username, first_name, last_name)
+        SELECT id, ?, ?, ?, ? FROM users WHERE id=?`)
+        .bind(
+          configured,
+          input.username ?? null,
+          input.firstName ?? null,
+          input.lastName ?? null,
+          id
+        ),
+      this.db
+        .prepare(`INSERT INTO first_admin_bootstrap(singleton, user_id, telegram_user_id)
+        SELECT 1, id, ? FROM users WHERE id=?`)
+        .bind(configured, id),
+      this.db
+        .prepare(`INSERT INTO access_audit
+        (id, actor_user_id, target_user_id, action, before_state, after_state)
+        SELECT ?, id, id, 'register', 'null',
+          json_object('status','active','role','admin','salesForceId',NULL,'bootstrap',1)
+        FROM users WHERE id=?`)
+        .bind(eventId, id),
+    ]);
+    const account = await this.account(configured);
+    if (account?.status === "active" && account.role === "admin")
+      return account;
+    if (
+      account ||
+      (await this.db.prepare("SELECT 1 FROM first_admin_bootstrap").first())
+    )
+      throw new FirstAdminBootstrapError(
+        "First Admin bootstrap conflict: inspect existing identity and initialization receipt; use audited operator recovery, not automatic promotion"
+      );
+    // An existing real Admin means initialization is closed. Normal login or
+    // pending registration applies; never silently create another Admin.
+    return null;
   }
 
   private account(telegramId: string) {
@@ -84,6 +189,7 @@ export class IdentityOperations {
   async me(actor: BotActor): Promise<IdentityResult<Account | null>> {
     const parsed = botActorSchema.safeParse(actor);
     if (!parsed.success) return { ok: false, code: "invalid" };
+    await this.bootstrapVerifiedTelegram(parsed.data);
     // Only fill unavailable metadata from the verified sender. Never alter account authority.
     await this.db
       .prepare(`UPDATE telegram_identities SET
@@ -108,6 +214,8 @@ export class IdentityOperations {
     const parsed = botActorSchema.safeParse(actor);
     if (!parsed.success) return { ok: false, code: "invalid" };
     const input = parsed.data;
+    const bootstrapped = await this.bootstrapVerifiedTelegram(input);
+    if (bootstrapped) return { ok: true, data: bootstrapped };
     const id = crypto.randomUUID();
     const eventId = crypto.randomUUID();
     await this.db.batch([
@@ -244,11 +352,12 @@ export class IdentityOperations {
     action: "approve" | "reject" | "setrole" | "disable" | "enable",
     role: Account["role"] = null,
     salesForceId: string | null,
-    operationId: string
+    operationId: string,
+    sandbox?: { env: DemoEnvironment; demo: boolean }
   ) {
     if (!webOperationIdSchema.safeParse(operationId).success)
       return Promise.resolve({ ok: false, code: "invalid" } as const);
-    const actor = { sessionHash, operationId };
+    const actor = { sessionHash, operationId, sandbox };
     return action === "approve" || action === "reject"
       ? this.decide(actor, target, action, role, salesForceId)
       : this.manage(actor, target, action, role, salesForceId);
@@ -269,7 +378,7 @@ export class IdentityOperations {
     const reducesAdmin =
       action === "disable" || (action === "setrole" && role !== "admin");
     const eventId = auth.eventId;
-    const [permission, audit, , rows, admins] = await this.db.batch([
+    const [permission, audit, , , rows, admins] = await this.db.batch([
       this.db.prepare("SELECT 1 WHERE " + auth.guard).bind(auth.key),
       this.db
         .prepare(`WITH desired AS (SELECT ? AS action, ? AS role, ? AS sf),
@@ -279,13 +388,13 @@ export class IdentityOperations {
             CASE WHEN d.action = 'setrole' THEN d.role ELSE u.role END AS next_role,
             CASE WHEN d.action = 'setrole' AND d.role = 'sales_force' THEN d.sf ELSE u.sales_force_id END AS next_sf
           FROM users u ${auth.join} telegram_identities t ON t.user_id = u.id CROSS JOIN desired d
-          WHERE ${auth.target} = ?
+          WHERE ${auth.target} = ? AND ${auth.userScope}
             AND ${auth.writeGuard}
             AND u.status = ?
             AND (? = 0 OR u.role <> 'admin')
             AND (? = 0 OR u.role <> 'admin' OR
               (SELECT count(*) FROM users WHERE status = 'active' AND role = 'admin') > 1)
-            AND (d.sf IS NULL OR (EXISTS (SELECT 1 FROM sales_force WHERE id = d.sf)
+            AND (d.sf IS NULL OR (EXISTS (SELECT 1 FROM sales_force WHERE id = d.sf AND ${auth.sfScope})
               AND (u.sales_force_id IS NULL OR u.sales_force_id = d.sf)
               AND NOT EXISTS (SELECT 1 FROM users other WHERE other.sales_force_id = d.sf AND other.id <> u.id)))
         )
@@ -307,6 +416,11 @@ export class IdentityOperations {
           auth.key
         ),
       this.db
+        .prepare(`INSERT INTO demo_user_ownership(user_id)
+        SELECT target_user_id FROM access_audit WHERE id=? AND ${"sessionHash" in actor && actor.sandbox?.demo ? 1 : 0}=1
+        ON CONFLICT(user_id) DO NOTHING`)
+        .bind(eventId),
+      this.db
         .prepare(`UPDATE users SET
         status = json_extract((SELECT after_state FROM access_audit WHERE id = ?), '$.status'),
         role = json_extract((SELECT after_state FROM access_audit WHERE id = ?), '$.role'),
@@ -315,11 +429,26 @@ export class IdentityOperations {
         WHERE id = (SELECT target_user_id FROM access_audit WHERE id = ?)`)
         .bind(eventId, eventId, eventId, eventId),
       this.db
-        .prepare(auth.query + ` WHERE ${auth.target} = ? AND ` + auth.guard)
+        .prepare(
+          auth.query +
+            ` WHERE ${auth.target} = ? AND ${auth.userScope} AND ` +
+            auth.guard
+        )
         .bind(target, auth.key),
       this.db.prepare(
-        "SELECT count(*) AS n FROM users WHERE status = 'active' AND role = 'admin'"
+        `SELECT count(*) AS n FROM users u WHERE status = 'active' AND role = 'admin' AND ${auth.userScope}`
       ),
+      ...("sessionHash" in actor && actor.sandbox?.demo
+        ? [
+            await sandboxAudit(
+              this.db,
+              actor.sessionHash,
+              [eventId],
+              actor.sandbox.env,
+              "access_audit"
+            ),
+          ]
+        : []),
     ]);
     if (!permission || !audit || !rows) throw new Error("Incomplete D1 batch");
     if (!permission.results.length) return { ok: false, code: "forbidden" };
@@ -382,11 +511,11 @@ export class IdentityOperations {
         SELECT ?, ${auth.actorId}, u.id, ?,
           json_object('status', u.status, 'role', u.role, 'salesForceId', u.sales_force_id),
           json_object('status', ?, 'role', ?, 'salesForceId', ?)
-        FROM users u JOIN telegram_identities t ON t.user_id = u.id
-        WHERE ${auth.target} = ? AND u.status = 'pending'
+        FROM users u ${auth.decisionJoin} telegram_identities t ON t.user_id = u.id
+        WHERE ${auth.target} = ? AND ${auth.userScope} AND u.status = 'pending'
           AND u.role IS NULL AND u.sales_force_id IS NULL
           AND ${auth.writeGuard}
-          AND (? IS NULL OR (EXISTS (SELECT 1 FROM sales_force WHERE id = ?)
+          AND (? IS NULL OR (EXISTS (SELECT 1 FROM sales_force WHERE id = ? AND ${auth.sfScope})
             AND NOT EXISTS (SELECT 1 FROM users WHERE sales_force_id = ?)))`)
         .bind(
           eventId,
@@ -405,6 +534,22 @@ export class IdentityOperations {
         .prepare(`UPDATE users SET status = ?, role = ?, sales_force_id = ?, updated_at = unixepoch() * 1000
         WHERE id = (SELECT target_user_id FROM access_audit WHERE id = ?) AND status = 'pending'`)
         .bind(status, role, salesForceId, eventId),
+      ...("sessionHash" in actor && actor.sandbox?.demo
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO demo_user_ownership(user_id) SELECT target_user_id FROM access_audit WHERE id=? ON CONFLICT(user_id) DO NOTHING`
+              )
+              .bind(eventId),
+            await sandboxAudit(
+              this.db,
+              actor.sessionHash,
+              [eventId],
+              actor.sandbox.env,
+              "access_audit"
+            ),
+          ]
+        : []),
     ]);
     if (!audit) throw new Error("Incomplete D1 batch");
     // Recheck live authority before returning target data, including after writes.
@@ -416,7 +561,10 @@ export class IdentityOperations {
       .first();
     if (!permitted) return { ok: false, code: "forbidden" };
     const account = await this.db
-      .prepare(accountQuery + ` WHERE ${auth.target} = ? AND ${auth.guard}`)
+      .prepare(
+        auth.query +
+          ` WHERE ${auth.target} = ? AND ${auth.userScope} AND ${auth.guard}`
+      )
       .bind(target, auth.key)
       .first<Account>();
     if (!account) return { ok: false, code: "not_found" };

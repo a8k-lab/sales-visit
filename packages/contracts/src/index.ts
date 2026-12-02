@@ -19,7 +19,12 @@ export {
   type StockReportItem,
   type StockReport,
 } from "./stock-report.ts";
-export { visitSchema, type Visit } from "./visit.ts";
+export {
+  visitSchema,
+  type Visit,
+  type VisitOutletOption,
+  type VisitOutletOptionsPage,
+} from "./visit.ts";
 export {
   createVisitSchema,
   createStockReportSchema,

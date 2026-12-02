@@ -12,8 +12,14 @@ import {
   operationWriteBindings,
   operationWriteGuard,
 } from "./admin-operation.ts";
-import { webAdminGuard } from "./identity.ts";
-import { hashToken, sessionAccount, type WebEnv } from "./web-auth.ts";
+import {
+  managementGuard,
+  managementSfScope,
+  sandboxAudit,
+} from "./admin-sandbox.ts";
+import { businessDatabase } from "./database-context.ts";
+import { demoWriteEnabled } from "./demo-auth.ts";
+import { hashToken, authenticateWeb, type WebEnv } from "./web-auth.ts";
 
 const headers = ["telegram_id", "nama", "role", "kode_sf"];
 const maxRows = 50;
@@ -27,7 +33,7 @@ export type ImportRow = {
   errors: string[];
   duplicate: boolean;
 };
-export function importTemplate() {
+export function importTemplate(demo = false) {
   const book = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([headers]);
   sheet["!cols"] = headers.map(() => ({ wch: 26 }));
@@ -40,7 +46,11 @@ export function importTemplate() {
   XLSX.utils.book_append_sheet(
     book,
     XLSX.utils.aoa_to_sheet([
-      ["Petunjuk (jangan impor lembar ini)"],
+      [
+        demo
+          ? "Petunjuk sandbox: telegram_id hanya ID uji lokal, bukan tautan identitas Telegram nyata."
+          : "Petunjuk (jangan impor lembar ini)",
+      ],
       [
         "Isi lembar Pengguna. Maksimal 50 pengguna per berkas, .xlsx maksimal 256 KiB.",
       ],
@@ -143,12 +153,16 @@ export function parseImport(bytes: Uint8Array): ImportRow[] {
     throw new Error("Isi 1–50 baris pengguna.");
   return rows;
 }
-export async function validateImport(db: D1Database, rows: ImportRow[]) {
+export async function validateImport(
+  db: D1Database,
+  rows: ImportRow[],
+  demo = false
+) {
   const found = await db
     .prepare(`SELECT input.key AS idx,
-    EXISTS (SELECT 1 FROM telegram_identities WHERE telegram_user_id = json_extract(input.value, '$.telegramId')) AS registered,
-    (SELECT count(*) FROM sales_force WHERE id = json_extract(input.value, '$.code') COLLATE NOCASE AND demo_only = 0) AS matches,
-    (SELECT id FROM sales_force WHERE id = json_extract(input.value, '$.code') COLLATE NOCASE AND demo_only = 0 LIMIT 1) AS sf
+    ${demo ? "EXISTS (SELECT 1 FROM demo_user_ownership WHERE sandbox_identity = json_extract(input.value, '$.telegramId'))" : "EXISTS (SELECT 1 FROM telegram_identities WHERE telegram_user_id = json_extract(input.value, '$.telegramId'))"} AS registered,
+    (SELECT count(*) FROM sales_force WHERE id = json_extract(input.value, '$.code') COLLATE NOCASE AND ${managementSfScope("sales_force", demo)}) AS matches,
+    (SELECT id FROM sales_force WHERE id = json_extract(input.value, '$.code') COLLATE NOCASE AND ${managementSfScope("sales_force", demo)} LIMIT 1) AS sf
     FROM json_each(?) input`)
     .bind(JSON.stringify(rows))
     .all<{
@@ -166,7 +180,9 @@ export async function validateImport(db: D1Database, rows: ImportRow[]) {
     const row = rows[match.idx]!;
     if (match.registered)
       row.errors.push(
-        "Telegram ID sudah terdaftar (termasuk akun nonaktif/ditolak)."
+        demo
+          ? "ID Sandbox sudah terdaftar (termasuk akun nonaktif/ditolak)."
+          : "Telegram ID sudah terdaftar (termasuk akun nonaktif/ditolak)."
       );
     if (row.role === "sales_force") {
       if (match.matches !== 1)
@@ -202,16 +218,22 @@ export async function validateImport(db: D1Database, rows: ImportRow[]) {
 export function userImportRoutes() {
   const app = new Hono<WebEnv>();
   app.use("*", async (c, next) => {
-    const account = await sessionAccount(c.req.raw, c.env.DB);
+    const account = await authenticateWeb(c);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
-    // Real Telegram-backed Admin only: demo accounts cannot import real users.
-    const real = await c.env.DB.prepare(
-      "SELECT 1 FROM telegram_identities WHERE user_id = ?"
+    if (account.role !== "admin") return c.json({ error: "Forbidden" }, 403);
+    const guard = managementGuard(c.env, !!account.demo);
+    const hash = await hashToken(c.req.header("Authorization")!.slice(7));
+    if (
+      !(await businessDatabase(c)
+        .prepare(`SELECT 1 WHERE ${guard}`)
+        .bind(hash)
+        .first()) ||
+      (account.demo &&
+        c.req.path.endsWith("/commit") &&
+        !demoWriteEnabled(c.env))
     )
-      .bind(account.id)
-      .first();
-    if (account.role !== "admin" || !real)
       return c.json({ error: "Forbidden" }, 403);
+    c.set("account", account);
     await next();
   });
   app.use(
@@ -223,12 +245,18 @@ export function userImportRoutes() {
   );
   app.get("/template", (c) =>
     c.json({
-      content: btoa(String.fromCharCode(...new Uint8Array(importTemplate()))),
+      content: btoa(
+        String.fromCharCode(
+          ...new Uint8Array(importTemplate(!!c.get("account").demo))
+        )
+      ),
     })
   );
   for (const mode of ["preview", "commit"] as const)
     app.post("/" + mode, async (c) => {
       try {
+        const demo = !!c.get("account").demo;
+        const webAdminGuard = managementGuard(c.env, demo, true);
         const input = await c.req.json<{
           filename: string;
           content: string;
@@ -251,9 +279,10 @@ export function userImportRoutes() {
             input.confirm !== true
           )
             return c.json({ error: "Konfirmasi impor diperlukan." }, 400);
-          const previous = await c.env.DB.prepare(
-            `SELECT count(*) AS total, sum(CASE WHEN json_extract(after_state, '$.importHash') = ? THEN 1 ELSE 0 END) AS matching FROM access_audit WHERE id > ? AND id < ? AND actor_user_id = (SELECT user_id FROM web_sessions WHERE token_hash = ?)`
-          )
+          const previous = await businessDatabase(c)
+            .prepare(
+              `SELECT count(*) AS total, sum(CASE WHEN json_extract(after_state, '$.importHash') = ? THEN 1 ELSE 0 END) AS matching FROM access_audit WHERE id > ? AND id < ? AND actor_user_id = (SELECT user_id FROM web_sessions WHERE token_hash = ?) AND EXISTS(SELECT 1 FROM demo_write_audit context WHERE context.id=access_audit.id||':demo') = ${demo ? 1 : 0}`
+            )
             .bind(importHash, ...operationRange(input.operationId!), hash)
             .first<{ total: number; matching: number }>();
           if (previous?.total)
@@ -265,10 +294,11 @@ export function userImportRoutes() {
                 );
         }
         const preview = await validateImport(
-          c.env.DB,
+          businessDatabase(c),
           parseImport(
             Uint8Array.from(atob(input.content), (ch) => ch.charCodeAt(0))
-          )
+          ),
+          demo
         );
         if (mode === "preview") return c.json(preview);
         if (preview.invalid)
@@ -289,31 +319,41 @@ export function userImportRoutes() {
         // One all-or-nothing eligibility gate for the entire file, inside the write transaction.
         const gate = `${webAdminGuard} AND ${operationWriteGuard} AND NOT EXISTS (
         SELECT 1 FROM json_each(?) entry WHERE
-          EXISTS (SELECT 1 FROM telegram_identities WHERE telegram_user_id = json_extract(entry.value, '$.telegramId')) OR
+          ${demo ? "EXISTS (SELECT 1 FROM demo_user_ownership WHERE sandbox_identity = json_extract(entry.value, '$.telegramId'))" : "EXISTS (SELECT 1 FROM telegram_identities WHERE telegram_user_id = json_extract(entry.value, '$.telegramId'))"} OR
           (json_extract(entry.value, '$.salesForceId') IS NOT NULL AND (
-            (SELECT count(*) FROM sales_force WHERE id = json_extract(entry.value, '$.salesForceId') COLLATE NOCASE AND demo_only = 0) <> 1 OR
+            (SELECT count(*) FROM sales_force WHERE id = json_extract(entry.value, '$.salesForceId') COLLATE NOCASE AND ${managementSfScope("sales_force", demo)}) <> 1 OR
             EXISTS (SELECT 1 FROM users WHERE sales_force_id = json_extract(entry.value, '$.salesForceId')))))`;
-        const [created] = await c.env.DB.batch([
-          c.env.DB.prepare(`INSERT INTO users (id, display_name, status, role, sales_force_id)
-          SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), 'active', json_extract(value, '$.role'), json_extract(value, '$.salesForceId') FROM json_each(?) WHERE ${gate} RETURNING id`).bind(
-            data,
-            hash,
-            ...operationWriteBindings(input.operationId!),
-            data
-          ),
-          c.env.DB.prepare(`INSERT INTO telegram_identities (user_id, telegram_user_id)
-          SELECT u.id, json_extract(entry.value, '$.telegramId') FROM json_each(?) entry JOIN users u ON u.id = json_extract(entry.value, '$.id')`).bind(
-            data
-          ),
-          c.env.DB.prepare(`INSERT INTO access_audit (id, actor_user_id, target_user_id, action, before_state, after_state)
+        const [created] = await businessDatabase(c).batch([
+          businessDatabase(c)
+            .prepare(`INSERT INTO users (id, display_name, status, role, sales_force_id)
+          SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), 'active', json_extract(value, '$.role'), json_extract(value, '$.salesForceId') FROM json_each(?) WHERE ${gate} RETURNING id`)
+            .bind(
+              data,
+              hash,
+              ...operationWriteBindings(input.operationId!),
+              data
+            ),
+          businessDatabase(c)
+            .prepare(`INSERT INTO ${demo ? "demo_user_ownership (user_id, sandbox_identity)" : "telegram_identities (user_id, telegram_user_id)"}
+          SELECT u.id, json_extract(entry.value, '$.telegramId') FROM json_each(?) entry JOIN users u ON u.id = json_extract(entry.value, '$.id')`)
+            .bind(data),
+          businessDatabase(c)
+            .prepare(`INSERT INTO access_audit (id, actor_user_id, target_user_id, action, before_state, after_state)
           SELECT ? || ':' || u.id, (SELECT user_id FROM web_sessions WHERE token_hash = ?), u.id, 'register', 'null',
           json_object('status', u.status, 'role', u.role, 'salesForceId', u.sales_force_id, 'displayName', u.display_name, 'channel', 'excel_import', 'importHash', ?)
-          FROM json_each(?) entry JOIN users u ON u.id = json_extract(entry.value, '$.id')`).bind(
-            input.operationId!,
-            hash,
-            importHash,
-            data
-          ),
+          FROM json_each(?) entry JOIN users u ON u.id = json_extract(entry.value, '$.id')`)
+            .bind(input.operationId!, hash, importHash, data),
+          ...(demo
+            ? [
+                await sandboxAudit(
+                  businessDatabase(c),
+                  hash,
+                  rows.map((row) => `${input.operationId}:${row.id}`),
+                  c.env,
+                  "access_audit"
+                ),
+              ]
+            : []),
         ]);
         if (created!.results.length !== rows.length)
           return c.json(

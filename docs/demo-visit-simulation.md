@@ -1,4 +1,12 @@
-# Sales Force demo Visit simulation
+# Sales Force demo Visit simulation (read-only fallback)
+
+> Simulation behavior is preserved. Current [database/session routing](demo-database.md)
+> stores demo credentials and drafts in DEMO_DB, with fail-closed real-DB routing
+> tombstones. Historical shared-DB storage details below are superseded.
+
+This document describes the `DEMO_WRITE_ENABLED` missing/false fallback and its
+original implementation. With authorized `DEMO_WRITE_ENABLED=true`, demo SF reports
+persist real Visits instead. See [current reporting architecture and limitations](demo-writable-reporting.md).
 
 Implemented on clean `main` at `78e5892`. No deployment, remote migration, demo
 refresh, commit or push was performed.
@@ -45,8 +53,10 @@ The shared wizard handles demo outlet lookup/name retrieval, week selection,
 all numeric/Rupiah fields, explicit Ya/Tidak flags, review, confirmation and
 cancellation. Existing shared Zod contracts, question ordering, progress, inline
 keyboards, calendar rules and formatting remain the source of truth. Only marked
-`demo_only=1` outlets can be selected. Eligible custom unlinked demo SF accounts
-also work without changing Sales Force master records or creating identities.
+`demo_only=1` outlets currently scheduled for that demo SF can be selected, across
+all weekdays. Custom unlinked demo SF accounts require an explicitly demo-owned
+SF master and matching demo schedules; no Telegram identity is created. See
+[shared Visit outlet authorization](visit-outlet-authorization.md).
 
 The final receipt contains the complete submitted report, date, outlet ID/name and
 reporting period, prefixed by:

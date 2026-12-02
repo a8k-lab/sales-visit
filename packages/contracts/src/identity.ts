@@ -15,6 +15,8 @@ export const botActorSchema = z
   .strict();
 export type BotActor = z.infer<typeof botActorSchema>;
 export interface Account {
+  // Server-attested result metadata. Never accepted as actor authorization.
+  realm?: "real" | "demo";
   id: string;
   telegramUserId: string;
   status: "pending" | "active" | "rejected" | "disabled";
@@ -48,7 +50,14 @@ export interface DemoAccount {
 }
 export type BotDemoResult =
   | { ok: false; code: "disabled" | "invalid" | "expired" | "unavailable" }
-  | { ok: true; data: { account: DemoAccount; expiresAt: number } | null };
+  | {
+      ok: true;
+      data: {
+        account: DemoAccount;
+        expiresAt: number;
+        writable?: boolean;
+      } | null;
+    };
 export interface BotIdentityService
   extends BotPlanningService, BotVisitService {
   business(
@@ -132,6 +141,7 @@ export interface WebUserAccount extends Omit<Account, "telegramUserId"> {
   displayName: string | null;
 }
 export interface ManagedAccount extends WebUserAccount {
+  sandboxIdentity?: string | null;
   salesForceName: string | null;
 }
 export const demoAccountCreateSchema = z
@@ -150,12 +160,15 @@ export const demoAccountCreateSchema = z
     role: z.enum(["admin", "supervisor", "sales_force"]),
     salesForceId: z.string().min(1).max(256).optional(),
     operationId: webOperationIdSchema,
+    pending: z.boolean().optional(),
   })
   .strict()
   .refine((input) =>
-    input.role === "sales_force"
-      ? !!input.salesForceId
-      : input.salesForceId === undefined
+    input.pending
+      ? input.salesForceId === undefined
+      : input.role === "sales_force"
+        ? !!input.salesForceId
+        : input.salesForceId === undefined
   );
 export interface UserPage {
   items: ManagedAccount[];

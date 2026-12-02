@@ -2,6 +2,7 @@ import {
   ArrowRightIcon,
   ClipboardTextIcon,
   MagnifyingGlassIcon,
+  FileXlsIcon,
 } from "@phosphor-icons/react";
 import { formatRupiah, type VisitListItem } from "@sales-visit/contracts";
 import {
@@ -10,9 +11,9 @@ import {
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 
 import { ChannelBadge } from "@/components/channel-badge";
-import { OperationalRefresh } from "@/components/operational-state";
 import { ReadPagination } from "@/components/read-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,9 +46,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { api, ApiError, type DownloadFile } from "@/features/auth/session";
 import { useAccount } from "@/features/auth/session";
 import { FilterSelect } from "@/features/visits/components/filter-select";
 import type { VisitFilters } from "@/features/visits/lib/filter-visits";
+import { visitFilterQuery } from "@/features/visits/lib/visit-reads";
 
 function visitContext(visit: VisitListItem) {
   return {
@@ -67,6 +70,59 @@ export function VisitsPage() {
   const navigate = useNavigate({ from: "/visits" });
   const data = useLoaderData({ from: "/dashboard/visits" });
   const results = data.items;
+  const [exporting, setExporting] = useState(false),
+    [exportMessage, setExportMessage] = useState("");
+  const exportBusy = useRef(false);
+  const exportExcel = async () => {
+    if (exportBusy.current) return;
+    setExportMessage("");
+    if (!data.total) {
+      setExportMessage(
+        "Tidak ada laporan kunjungan yang sesuai dengan filter."
+      );
+      return;
+    }
+    exportBusy.current = true;
+    setExporting(true);
+    try {
+      const file = await api<DownloadFile>(
+        `/visits/export.xlsx?${visitFilterQuery(filters)}`,
+        {},
+        "download"
+      );
+      if (
+        !file.blob.size ||
+        !file.blob.type.startsWith(
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+      )
+        throw new Error("Invalid Excel response");
+      const url = URL.createObjectURL(file.blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = file.filename;
+      try {
+        document.body.append(anchor);
+        anchor.click();
+      } finally {
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      setExportMessage("Laporan kunjungan berhasil diekspor.");
+    } catch (error) {
+      const detail =
+        error instanceof ApiError
+          ? (error.details as { error?: string } | null)
+          : null;
+      setExportMessage(
+        detail?.error ??
+          "Ekspor belum berhasil. Periksa koneksi lalu coba lagi."
+      );
+    } finally {
+      exportBusy.current = false;
+      setExporting(false);
+    }
+  };
   const update = (key: keyof VisitFilters, value: string) =>
     void navigate({
       search: (previous: VisitFilters) => ({
@@ -95,7 +151,15 @@ export function VisitsPage() {
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <OperationalRefresh />
+        <Button
+          variant="outline"
+          disabled={exporting}
+          aria-busy={exporting}
+          onClick={() => void exportExcel()}
+        >
+          <FileXlsIcon data-icon="inline-start" />
+          {exporting ? "Mengekspor…" : "Export Excel"}
+        </Button>
         {own && (
           <Button
             nativeButton={false}
@@ -105,6 +169,7 @@ export function VisitsPage() {
           </Button>
         )}
       </div>
+      {exportMessage && <p role="status">{exportMessage}</p>}
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">

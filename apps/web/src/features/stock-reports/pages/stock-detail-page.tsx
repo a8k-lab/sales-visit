@@ -1,6 +1,5 @@
 import { Link, useLoaderData } from "@tanstack/react-router";
 
-import { OperationalRefresh } from "@/components/operational-state";
 import { Button } from "@/components/ui/button";
 
 import { StockReportCard } from "../components/stock-report-card";
@@ -17,7 +16,6 @@ export function StockDetailPage() {
         >
           Riwayat stok
         </Button>
-        <OperationalRefresh />
       </div>
       <StockReportCard report={report} />
       {report.visitId && (

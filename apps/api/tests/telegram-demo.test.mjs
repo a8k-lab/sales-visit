@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
+import { migrateDatabase } from "./helpers/dual-d1.mjs";
+
 // Match the Worker bundling boundary, including existing TypeScript parameter properties.
 const bundle = await build({
   entryPoints: [
@@ -28,11 +30,13 @@ async function setup(t) {
       modules: true,
       compatibilityDate: "2026-11-02",
       script: 'export default {fetch(){return new Response("fixture")}}',
-      d1Databases: { DB: "telegram-demo" },
+      d1Databases: { DB: "telegram-real", DEMO_DB: "telegram-demo" },
     })
   );
   t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB");
+  const db = await mf.getD1Database("DEMO_DB"),
+    real = await mf.getD1Database("DB");
+  await migrateDatabase(real);
   const apply = (sql) =>
     db.batch(
       sql
@@ -47,10 +51,25 @@ async function setup(t) {
     .filter((f) => f.endsWith(".sql"))
     .toSorted())
     await apply(readFileSync(new URL(file, dir), "utf8"));
+  await apply("UPDATE database_metadata SET realm='demo'");
   await apply(
     readFileSync(new URL("../seeds/demo.sql", import.meta.url), "utf8")
   );
-  const env = { DB: db, APP_ENV: "local", DEMO_AUTH_ENABLED: "true" };
+  await real.batch(
+    readFileSync(new URL("../seeds/demo.sql", import.meta.url), "utf8")
+      .replace(/^\s*--.*$/gm, "")
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => real.prepare(s))
+  );
+  const env = {
+    DB: real,
+    DEMO_DB: db,
+    ACCOUNT_REALM_MODE: "dual-d1",
+    APP_ENV: "local",
+    DEMO_AUTH_ENABLED: "true",
+  };
   const api = botService(env);
   const actor = { telegramUserId: "900" };
   const login = async (id, sender = actor) => {
@@ -60,19 +79,21 @@ async function setup(t) {
   };
   const count = async (table) =>
     (await db.prepare(`SELECT count(*) AS n FROM ${table}`).first()).n;
-  return { api, db, env, actor, login, count };
+  return { api, db, real, env, actor, login, count };
 }
 
 test("demo sessions persist, take precedence, switch accounts, expire and logout without relinking identities", async (t) => {
   const f = await setup(t);
   await f.api.register(f.actor);
-  await f.db
+  await f.real
     .prepare(
       "UPDATE users SET status='active', role='admin' WHERE id=(SELECT user_id FROM telegram_identities WHERE telegram_user_id='900')"
     )
     .run();
   const real = (await f.api.me(f.actor)).data;
-  const before = await f.db.prepare("SELECT * FROM telegram_identities").all();
+  const before = await f.real
+    .prepare("SELECT * FROM telegram_identities")
+    .all();
   const session = await f.login("demo-sf-01");
   assert.ok(session.expiresAt > Date.now() + 3590000);
   assert.equal((await botService(f.env).me(f.actor)).data.id, "demo-sf-01");
@@ -93,10 +114,13 @@ test("demo sessions persist, take precedence, switch accounts, expire and logout
     )
     .bind(expiredAt - 3600000, expiredAt)
     .run();
+  assert.equal((await f.api.me(f.actor)).data, null);
+  assert.equal((await f.api.demoStatus(f.actor)).code, "expired");
+  assert.equal((await f.api.disable(f.actor, {})).code, "forbidden");
+  await f.api.demoLogout(f.actor);
   assert.equal((await f.api.me(f.actor)).data.id, real.id);
-  assert.equal((await f.api.demoStatus(f.actor)).data, null);
   assert.deepEqual(
-    (await f.db.prepare("SELECT * FROM telegram_identities").all()).results,
+    (await f.real.prepare("SELECT * FROM telegram_identities").all()).results,
     before.results
   );
 });
@@ -180,18 +204,18 @@ test("text login validates IDs, rechecks eligibility, and binds sessions only to
 
 test("read-only isolation rejects all mutations and real targets; role/team scopes still apply", async (t) => {
   const f = await setup(t);
-  await f.db.batch([
-    f.db.prepare(
+  await f.real.batch([
+    f.real.prepare(
       "INSERT INTO outlets(id,name,business_id) VALUES ('real-out','Private outlet','PRIVATE')"
     ),
-    f.db.prepare(
+    f.real.prepare(
       "INSERT INTO sales_force(id,name) VALUES ('real-sf','Private SF')"
     ),
-    f.db.prepare(
+    f.real.prepare(
       "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('real-plan','demo-sf-01','real-out',1)"
     ),
-    // Even marked plans cannot expose an unmarked real SF or Outlet.
-    f.db.prepare(
+    // Mixed legacy records remain in the real source and never enter DEMO_DB.
+    f.real.prepare(
       "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday,demo_only) VALUES ('mixed-plan','real-sf','demo-out-01',1,1)"
     ),
   ]);
@@ -217,8 +241,7 @@ test("read-only isolation rejects all mutations and real targets; role/team scop
   );
   for (const method of [
     "register",
-    "users",
-    "pending",
+
     "approve",
     "reject",
     "setRole",
@@ -231,11 +254,13 @@ test("read-only isolation rejects all mutations and real targets; role/team scop
     "visitWizard",
   ])
     assert.equal((await f.api[method](f.actor, {})).code, "forbidden", method);
+  assert.equal((await f.api.users(f.actor)).ok, true);
+  assert.equal((await f.api.pending(f.actor)).ok, true);
   assert.equal(await f.count("telegram_identities"), 0);
   assert.equal(await f.count("telegram_visit_drafts"), 0);
   assert.equal(await f.count("access_audit"), 0);
   assert.ok(
-    await f.db.prepare("SELECT 1 FROM outlets WHERE id='real-out'").first()
+    await f.real.prepare("SELECT 1 FROM outlets WHERE id='real-out'").first()
   );
   await f.login("demo-supervisor-01");
   const team = (await f.api.listSchedules(f.actor)).data.items;
@@ -271,6 +296,7 @@ test("gate defaults off and always rejects production; existing credentials cann
     { DEMO_AUTH_ENABLED: "TRUE" },
     { DEMO_AUTH_ENABLED: "false" },
   ]) {
+    await f.login("demo-admin-01");
     const api = botService({ ...f.env, ...config });
     assert.equal((await api.demoAccounts(f.actor)).ok, false);
     assert.equal(
@@ -278,8 +304,9 @@ test("gate defaults off and always rejects production; existing credentials cann
       "disabled"
     );
     assert.equal((await api.demoStatus(f.actor)).code, "disabled");
-    assert.equal((await api.demoLogout(f.actor)).code, "disabled");
-    assert.equal((await api.me(f.actor)).data, null);
+    assert.equal((await api.me(f.actor)).code, "forbidden");
+    // Explicit logout is always permitted to clear the fail-closed tombstone.
+    assert.equal((await api.demoLogout(f.actor)).ok, true);
   }
   assert.equal(
     (await botService({ ...f.env, APP_ENV: "staging" }).demoStatus(f.actor)).ok,

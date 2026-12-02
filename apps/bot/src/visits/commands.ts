@@ -15,7 +15,7 @@ import { replyBlocks } from "../planning/shared.ts";
 import { demoVisitNotice, demoVisitSuccess } from "./messages.ts";
 
 function buttonData(draft: VisitDraftView, choice: string) {
-  return `${draft.simulation ? "dv" : "vw"}:${draft.draftKey}:${draft.revision}:${choice}`;
+  return `${draft.simulation || draft.demo ? "dv" : "vw"}:${draft.draftKey}:${draft.revision}:${choice}`;
 }
 function keyboard(draft: VisitDraftView) {
   const buttons = new InlineKeyboard();
@@ -62,6 +62,10 @@ async function render(
   }
   const { draft, notice } = result.data;
   const blocks: string[] = [];
+  if (draft?.demo)
+    blocks.push(
+      "🧪 Demo Mode — Data tersimpan di lingkungan Demo Development."
+    );
   if (draft?.simulation && draft.step !== "submitted")
     blocks.push(
       starting

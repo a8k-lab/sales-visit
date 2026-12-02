@@ -155,8 +155,32 @@ test("Demo role overrides real Admin; only SF visit simulation is advertised", (
     ...assignments,
     ...writes,
     ...demoCommands,
-    "tambahakundemo",
   ]);
+  check(
+    account("admin"),
+    {
+      ok: true,
+      data: {
+        account: {
+          id: "demo-admin",
+          name: "Demo",
+          role: "admin",
+          salesForceId: null,
+        },
+        expiresAt: Date.now() + 3600000,
+        writable: true,
+      },
+    },
+    [
+      ...general,
+      ...monitor,
+      ...reports,
+      ...assignments,
+      ...writes,
+      ...demoCommands,
+      "tambahakundemo",
+    ]
+  );
   for (const role of ["admin", "supervisor", "sales_force"]) {
     const selected = {
       ok: true,
@@ -170,7 +194,9 @@ test("Demo role overrides real Admin; only SF visit simulation is advertised", (
       ...demoCommands,
       ...reports,
       ...(role === "sales_force" ? ["jadwal", "outlet", ...visit] : monitor),
-      ...(role === "admin" ? assignments : []),
+      ...(role === "admin"
+        ? [...assignments, "pending", "user", "templatepengguna"]
+        : []),
     ];
     check(account("admin"), selected, expected);
     check(null, selected, expected);

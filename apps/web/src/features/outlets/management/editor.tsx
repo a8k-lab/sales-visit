@@ -120,11 +120,12 @@ export function OutletEditor({
               </p>
             ) : (
               <Field data-invalid={invalid("businessId")}>
-                <FieldLabel htmlFor={fieldId + "-business"}>
+                <FieldLabel htmlFor={fieldId + "-business"} required>
                   ID bisnis
                 </FieldLabel>
                 <Input
                   id={fieldId + "-business"}
+                  required
                   value={businessId}
                   onChange={(e) => setBusinessId(e.target.value)}
                   maxLength={256}
@@ -135,9 +136,12 @@ export function OutletEditor({
               </Field>
             )}
             <Field data-invalid={invalid("name")}>
-              <FieldLabel htmlFor={fieldId + "-name"}>Nama Outlet</FieldLabel>
+              <FieldLabel htmlFor={fieldId + "-name"} required>
+                Nama Outlet
+              </FieldLabel>
               <Input
                 id={fieldId + "-name"}
+                required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={256}
@@ -154,9 +158,15 @@ export function OutletEditor({
               </p>
             </Field>
             <Field data-invalid={invalid("noRs")}>
-              <FieldLabel htmlFor={fieldId + "-rs"}>No. RS</FieldLabel>
+              <FieldLabel
+                htmlFor={fieldId + "-rs"}
+                required={!row || row.noRs !== null}
+              >
+                No. RS
+              </FieldLabel>
               <Input
                 id={fieldId + "-rs"}
+                required={!row || row.noRs !== null}
                 value={noRs}
                 onChange={(e) => setNoRs(e.target.value)}
                 maxLength={256}

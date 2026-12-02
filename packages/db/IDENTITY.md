@@ -1,14 +1,18 @@
 # Identity foundation and operator bootstrap
 
-Identity storage now supports Bot registration and Admin approval/rejection via
-an internal API Service Binding. Audited user listing, role changes and
-disable/enable are also implemented; see the [parity handoff](../../docs/design/telegram-bot-parity.md).
-OIDC, recovery and SF reassignment remain deferred. The Visit/Stock Report write resolver remains deny-by-default. Existing public business reads must not join or return
-these tables; protect operational reads before using real identities/data.
-The independently operated Telegraf/PostgreSQL bot is unchanged and remains
-operational until a separately verified cutover. No import or original-bot
-cutover occurs. For the independent test deployment's remote operator steps, see
-[the deployment runbook](../../docs/deployment.md).
+Identity storage supports trusted Bot registration and audited Admin lifecycle
+operations through the internal API Service Binding, plus verified Telegram OIDC
+Web login and session-protected business operations. Recovery and Sales Force
+identity reassignment still require a separate reviewed policy.
+
+For the active deployment's verified first-Admin initialization and current
+limitations, see the [delivery report](../../docs/first-admin-and-login-delivery.md).
+Real authentication/bootstrap uses `sales-visit-dev` exclusively; it is
+production-critical, not a disposable sandbox. Demo business/session records use
+independent `sales-visit-demo`; see the [database runbook](../../docs/demo-database.md).
+Migration 0021 adds the database marker, routing tombstones and maintenance
+archive. Demo initialization is explicitly rejected by first-Admin bootstrap. The reserved future `sales-visit` database is outside this
+change. No independent-bot import, remote migration or live cutover is performed.
 
 ## Stored invariants
 
@@ -55,9 +59,25 @@ protection. These are enforced by API lifecycle operations, not by CHECKs.
 No RBAC hierarchy is implied. Active SF submission requires a verified current
 SF association at the API boundary; storage alone does not grant access.
 
-## Controlled first-Admin provisioning
+## Verified first-Admin initialization (active deployment)
 
-Documentation-only operator procedure, not an application service. Use a
+The active deployment now uses `ID_TELEGRAM_ADMIN_PERTAMA=871331604` through
+`IdentityOperations`, after verified Web proof + one-use challenge consumption
+or trusted Bot sender authentication. Migration `0020_first_admin_bootstrap.sql`
+adds the singleton receipt. User, identity, receipt and audit commit atomically;
+existing identities are never silently promoted. Web-first and Bot-first login
+resolve the same account. No real Admin may already exist, and initialization
+cannot be repeated after a role/status change. See the
+[current behavior, conflicts, tests and rollback](../../docs/first-admin-and-login-delivery.md).
+
+Do not use the legacy SQL below for the active deployment. It remains historical
+compatibility documentation and a regression fixture, not a competing setup or
+recovery mechanism. Preserve any existing Admin structure and initialization
+receipt; conflicts require audited operator investigation.
+
+## Legacy controlled first-Admin provisioning (historical)
+
+Historical documentation-only operator procedure, not an application service. Use a
 restricted change record and an authorized D1 operator; no public endpoint,
 secret allowlist, privileged environment switch or application bypass exists.
 Remote execution requires the separate explicit operator target/approval steps in
@@ -153,9 +173,11 @@ disable and non-SF role changes; replacing links is not supported. All active
 Admins are protected against demotion/disable, with an explicit transaction-time
 last-active-Admin count guard. Future lifecycle writers must preserve this policy.
 
-The bootstrap SQL above is intentionally unchanged. Operator accountability
-remains an external restricted change record, not an application audit event or
-a tamper-proof database guarantee. If that process cannot be provided, do not
+The historical bootstrap SQL above is intentionally unchanged as a compatibility
+fixture. Its operator accountability was an external restricted change record,
+not an application audit event or a tamper-proof database guarantee. Current
+automatic initialization instead writes an atomic application audit and singleton
+receipt, as documented above. If that process cannot be provided, do not
 provision. Audit access is internal/operator-only; agree restricted retention
 and backup policy before production use. Link reassignment and recovery require
 separately reviewed audited operations; the Bot offers no bypass for active Admins.

@@ -12,7 +12,8 @@ import {
   canonical,
 } from "./demo-fixtures.mjs";
 import { sqlStatements } from "./demo-refresh-preflight.mjs";
-import { refresh, validateRefreshTarget } from "./demo-refresh.mjs";
+import { validateRefreshTarget } from "./demo-refresh.mjs";
+import { refresh, demoUUID } from "./fixtures/demo-refresh.mjs";
 const now = Date.parse("2027-03-15T08:00:00Z"),
   fixture = fixtureState(now);
 function database(t, seed = false) {
@@ -28,6 +29,7 @@ function database(t, seed = false) {
     );
     db.prepare("INSERT INTO d1_migrations VALUES (?)").run(file);
   }
+  db.exec("UPDATE database_metadata SET realm='demo'");
   if (seed)
     db.exec(
       readFileSync(
@@ -228,8 +230,8 @@ test("Development dry-run verifies remote identity and uses read-only REST queri
         return execute(db, body.sql);
       }
       return {
-        uuid: "66aadb98-21f9-413e-8646-7347555b2268",
-        name: "sales-visit-dev",
+        uuid: demoUUID,
+        name: "sales-visit-demo",
       };
     },
     output: () => {},

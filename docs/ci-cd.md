@@ -1,5 +1,12 @@
 # GitHub Actions CI/CD
 
+> Active two-database release instructions: [dedicated DB runbook](demo-database.md).
+> The existing `deploy:*:dev` commands validate both DBs and refuse the unknown demo
+> UUID. `scripts/ci/targets.mjs` exposes the active validator separately; its reserved
+> future deployment policy/names below remain unchanged and are not repointed to
+> the active production-critical real DB. Do not run reserved-target deployment
+> or remote migration commands for this rollout.
+
 ## State and safety boundary
 
 Automatic deployment is **OFF** unless repository variable `ENABLE_AUTO_DEPLOY`

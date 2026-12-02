@@ -5,7 +5,6 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 
-import { OperationalRefresh } from "@/components/operational-state";
 import { ReadPagination } from "@/components/read-pagination";
 import { Button } from "@/components/ui/button";
 import {
@@ -57,61 +56,16 @@ export function DirectoryPage() {
             : "Data referensi sesuai akses Anda."}
         </p>
       </div>
-      <nav aria-label="Jenis data" className="flex flex-wrap gap-2">
-        {(["sales-force", "products", "stock-reports"] as const)
-          .filter(
-            (kind) => account?.role !== "sales_force" || kind !== "sales-force"
-          )
-          .map((kind) => (
-            <Button
-              key={kind}
-              nativeButton={false}
-              variant={search.kind === kind ? "secondary" : "outline"}
-              render={
-                <Link
-                  to="/directory"
-                  search={{ kind }}
-                  aria-current={search.kind === kind ? "page" : undefined}
-                />
-              }
-            >
-              {
-                {
-                  "sales-force": "Sales Force",
-                  products: "Produk",
-                  "stock-reports": "Laporan stok",
-                }[kind]
-              }
-            </Button>
-          ))}
-        <Button
-          nativeButton={false}
-          variant="outline"
-          render={<Link to="/outlets" search={{}} />}
-        >
-          Outlet
-        </Button>
-        {account?.role === "admin" && search.kind === "sales-force" && (
-          <Button
-            nativeButton={false}
-            variant="outline"
-            render={
-              <Link to="/master/sales-force" search={{ q: "", after: "" }} />
-            }
-          >
-            Kelola Sales Force
-          </Button>
-        )}
-        {account?.role === "sales_force" && search.kind === "stock-reports" && (
+      {account?.role === "sales_force" && search.kind === "stock-reports" && (
+        <div className="flex flex-wrap gap-2">
           <Button
             nativeButton={false}
             render={<Link to="/stock-reports/new" />}
           >
-            Input laporan stok
+            Buat Laporan Stok
           </Button>
-        )}
-        <OperationalRefresh />
-      </nav>
+        </div>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>{title}</CardTitle>

@@ -1,6 +1,7 @@
 import { createDb, sql, visits, stockReports } from "@sales-visit/db";
 import type { Context } from "hono";
 
+import { businessDatabase } from "./database-context.ts";
 import { operationalScope } from "./read-scope.ts";
 import { toVisit } from "./records.ts";
 import { businessClock } from "./summary.ts";
@@ -18,7 +19,7 @@ export async function dashboardOverview(c: Context<WebEnv>) {
     return c.json({ error: "Forbidden" }, 403);
   if (Object.keys(c.req.query()).length)
     return c.json({ error: "Invalid request" }, 400);
-  const db = createDb(c.env.DB);
+  const db = createDb(businessDatabase(c));
   const user = c.get("account").id;
   const { start, end } = reportingWindow();
   const visitWhere = sql`${operationalScope(user, visits.salesForceId)} and ${visits.visitedAt} >= ${start} and ${visits.visitedAt} < ${end}`;

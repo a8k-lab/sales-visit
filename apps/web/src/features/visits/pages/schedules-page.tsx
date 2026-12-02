@@ -5,7 +5,6 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 
-import { OperationalRefresh } from "@/components/operational-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,7 +33,6 @@ export function SchedulesPage() {
           jadwal pada minggu berjalan (Senin–Minggu).
         </p>
       </header>
-      <OperationalRefresh />
       <Field>
         <FieldLabel htmlFor="schedule-search">
           Cari ID atau nama outlet
@@ -53,6 +51,7 @@ export function SchedulesPage() {
       </Field>
       <EntrySelect
         id="schedule-day"
+        required={false}
         label="Tampilan jadwal"
         value={search.weekday || "today"}
         options={[

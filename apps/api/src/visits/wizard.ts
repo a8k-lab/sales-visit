@@ -18,6 +18,7 @@ import {
   planningBatch as scopedBatch,
   type PlanningStatement,
 } from "../planning-access.ts";
+import { visitOutletAssignment } from "../visit-outlet-scope.ts";
 import type { DemoVisitStore } from "./demo-store.ts";
 
 // Pin real-draft access at every D1 statement, not only the routing preflight.
@@ -32,6 +33,8 @@ function planningBatch(
   return scopedBatch(db, actor, policy, (guard) =>
     statements(`(${guard}) AND NOT EXISTS(
     SELECT 1 FROM telegram_demo_sessions ds WHERE ds.telegram_user_id =
+      (SELECT t.telegram_user_id FROM telegram_identities t JOIN actor a ON a.userId=t.user_id))
+      AND NOT EXISTS(SELECT 1 FROM telegram_realm_routes route WHERE route.telegram_user_id =
       (SELECT t.telegram_user_id FROM telegram_identities t JOIN actor a ON a.userId=t.user_id))`)
   );
 }
@@ -40,6 +43,7 @@ const TTL = 24 * 3600000;
 const active = new Set(["outlet", "time", "notes", "followUp", "review"]);
 export type WizardRow = {
   simulation?: true;
+  demo?: true;
   userId: string;
   currentSf: string;
   key: string | null;
@@ -63,6 +67,7 @@ const view = (row: Row): VisitDraftView | null =>
   row.key
     ? {
         ...(row.simulation ? { simulation: true as const } : {}),
+        ...(row.demo ? { demo: true as const } : {}),
         draftKey: row.key,
         revision: row.revision,
         step: row.step,
@@ -231,15 +236,21 @@ export class VisitWizard {
     if (row.step === "submitting") {
       if (action !== "cancel") return success(row, "busy");
       if (this.demo) {
-        await this.change(
+        const id = await submissionId(
+          { salesForceId: row.salesForceId, submissionChannel: "telegram" },
+          row.key,
+          "visit"
+        );
+        const latest = await this.demo.cancelSubmitting(
           actor,
           row,
           messageId,
-          "step='cancelled',payload='{}'",
-          []
+          id
         );
-        const latest = await this.read(actor);
-        return latest ? success(latest) : { ok: false, code: "demo_expired" };
+        if (!latest) return { ok: false, code: "demo_expired" };
+        return latest.step === "submitting"
+          ? this.submit(actor, latest)
+          : success(latest);
       }
       const id = await submissionId(
         { salesForceId: row.salesForceId, submissionChannel: "telegram" },
@@ -339,7 +350,8 @@ export class VisitWizard {
         else {
           const result = await planningBatch(this.db, actor, "own", (guard) => [
             {
-              sql: `SELECT id, name, business_id AS businessId FROM outlets WHERE business_id = ? COLLATE NOCASE AND ${guard} LIMIT 2`,
+              sql: `SELECT id, name, business_id AS businessId FROM outlets WHERE business_id = ? COLLATE NOCASE
+                AND ${visitOutletAssignment("(SELECT salesForceId FROM actor)", "outlets.id", false)} AND ${guard} LIMIT 2`,
               values: [id.data!],
             },
           ]);
@@ -400,8 +412,8 @@ export class VisitWizard {
     if (row.step === "submitted" && row.visitId) return success(row);
     const payload = readPayload(row.payload);
     if (this.demo) {
-      // Same report and timestamp contract as real writes, but a dedicated
-      // ephemeral receipt. Never call createVisit or construct an operational ID.
+      // The adapter retains simulation fallback, or invokes the same guarded
+      // createVisit operation as Web when writable development is authorized.
       const report = visitReportSchema.safeParse(payload);
       const parsed = report.success
         ? createVisitSchema.safeParse({
@@ -413,13 +425,21 @@ export class VisitWizard {
           })
         : null;
       if (!parsed?.success) return success(row, "invalid_input");
-      const latest = await this.demo.confirm(actor, row, parsed.data.outletId);
-      if (!latest) return { ok: false, code: "demo_expired" };
-      if (latest.key !== row.key) return success(latest, "stale");
-      return success(
-        latest,
-        latest.step === "submitted" ? undefined : "outlet_missing"
-      );
+      try {
+        const latest = await this.demo.confirm(actor, row, parsed.data);
+        if (!latest) return { ok: false, code: "demo_expired" };
+        if (latest.key !== row.key) return success(latest, "stale");
+        return success(
+          latest,
+          latest.step === "submitted" ? undefined : "outlet_missing"
+        );
+      } catch (error) {
+        if (error instanceof OperationError) {
+          if (error.status === 404) return success(row, "outlet_missing");
+          if (error.status === 401) return { ok: false, code: "demo_expired" };
+        }
+        throw error;
+      }
     }
     try {
       const report = visitReportSchema.safeParse(payload);

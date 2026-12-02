@@ -52,6 +52,19 @@ _Avoid_: Equating reporter identity with the interface used to submit.
 The interface through which a report was created, initially **Telegram Bot** or **Web Dashboard**.
 _Avoid_: Treating Web and Telegram as separate reporting systems or sources of truth.
 
+**Account realm**:
+The real or demo business-data partition associated with an authenticated account.
+_Avoid_: Treating a deployment environment or submission channel as an account realm.
+
+**Authenticated actor**:
+The verified identity initiating an operation, such as the actual Telegram sender.
+_Avoid_: Replacing the actor's identity with a selected demo persona.
+
+**Effective account**:
+The account whose current role, ownership and assignments govern an operation.
+It may be a selected demo persona without becoming a real Telegram identity.
+_Avoid_: Assuming account switching changes an unrelated browser session.
+
 **Telegram Bot**:
 The chat-based interface that Sales Force can use to enter reports.
 _Avoid_: The only permitted Sales Force interface.

@@ -127,7 +127,7 @@ export function useOutletMutation(
                 ? action === "update"
                   ? "Data telah berubah atau operasi berakhir. Tutup dialog, perbarui data, lalu tinjau kembali."
                   : action === "delete"
-                    ? "Outlet masih dirujuk atau operasi berakhir. Perbarui data untuk memeriksa penggunaan."
+                    ? "Outlet masih dirujuk atau operasi berakhir. Muat ulang halaman untuk memeriksa penggunaan."
                     : "ID bisnis sudah digunakan atau operasi berakhir. Periksa daftar sebelum permintaan baru."
                 : failure.status === 404
                   ? "Outlet tidak ditemukan. Kembali ke daftar dan perbarui data."
@@ -155,7 +155,8 @@ export function useOutletMutation(
         await router.invalidate();
       } catch {
         onMessage(
-          message + " Data belum dapat diperbarui. Gunakan Perbarui data."
+          message +
+            " Data belum dapat diperbarui. Muat ulang halaman untuk mencoba lagi."
         );
       }
     }

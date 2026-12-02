@@ -10,6 +10,8 @@ import type { JWTVerifyGetKey } from "jose";
 import { adminUserRoutes } from "./admin-users.ts";
 import { catalogPage, outletDetail } from "./catalog-reads.ts";
 import { dashboardOverview } from "./dashboard.ts";
+import { businessDatabase, DatabaseUnavailable } from "./database-context.ts";
+import { demoWriteEnabled } from "./demo-auth.ts";
 import { demoOutletPredicate, webDemoCatalogScope } from "./demo-data.ts";
 import {
   createVisit,
@@ -24,10 +26,12 @@ import { salesForceManagementRoutes } from "./sales-force-management.ts";
 import { operationalSummary } from "./summary.ts";
 import { supervisorAssignmentRoutes } from "./supervisor-assignments.ts";
 import { userImportRoutes } from "./user-import.ts";
+import { exportVisits } from "./visit-export.ts";
+import { visitOutletOptions } from "./visit-outlet-options.ts";
 import { listVisits, validReadQuery, visitDetail } from "./visit-reads.ts";
 import {
   authRoutes,
-  sessionAccount,
+  authenticateWeb,
   hashToken,
   type WebEnv,
 } from "./web-auth.ts";
@@ -95,23 +99,35 @@ export function createApp(
     app.post(path, async (c) => {
       try {
         let identity = await resolveIdentity(c.req.raw, c.env);
+        // Injectable resolver is an in-process test seam, never request input.
+        const injected = !!identity;
         if (!identity) {
-          const account = await sessionAccount(c.req.raw, c.env.DB);
+          const account = await authenticateWeb(c);
           if (!account) return c.json({ error: "Unauthorized" }, 401);
-          // Demo personas have no Telegram identity and remain read-only.
-          const real = await c.env.DB.prepare(
-            "SELECT 1 FROM telegram_identities WHERE user_id = ?"
+          if (
+            account.role !== "sales_force" ||
+            !account.salesForceId ||
+            (account.demo && !demoWriteEnabled(c.env))
           )
-            .bind(account.id)
-            .first();
-          if (account.role !== "sales_force" || !account.salesForceId || !real)
             return c.json({ error: "Forbidden" }, 403);
+          const sessionHash = await hashToken(
+            c.req.header("Authorization")!.slice(7)
+          );
+          const sessionId = await hashToken(`demo-audit:${sessionHash}`);
           identity = {
             salesForceId: account.salesForceId,
             submissionChannel: "web",
-            sessionHash: await hashToken(
-              c.req.header("Authorization")!.slice(7)
-            ),
+            sessionHash,
+            ...(account.demo
+              ? {
+                  demo: {
+                    userId: account.id,
+                    actorId: `browser:${sessionId}`,
+                    sessionId,
+                    environment: c.env.APP_ENV!,
+                  },
+                }
+              : {}),
           };
         }
         if (!identity) return c.json({ error: "Unauthorized" }, 401);
@@ -122,13 +138,15 @@ export function createApp(
           return c.json({ error: "Invalid request" }, 400);
         }
         const result = await operation(
-          createDb(c.env.DB),
+          createDb(injected ? c.env.DB : businessDatabase(c)),
           identity,
           c.req.header("Idempotency-Key"),
           input
         );
         return c.json(result.data, result.replayed ? 200 : 201);
       } catch (error) {
+        if (error instanceof DatabaseUnavailable)
+          return c.json({ error: "Database demo tidak tersedia." }, 503);
         if (error instanceof OperationError)
           return c.json({ error: error.message }, error.status);
         return c.json({ error: "Internal server error" }, 500);
@@ -147,7 +165,7 @@ export function createApp(
       )
     )
       return next();
-    const account = await sessionAccount(c.req.raw, c.env.DB);
+    const account = await authenticateWeb(c);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
     c.set("account", account);
     if (
@@ -178,7 +196,7 @@ export function createApp(
   app.get("/dashboard/summary", operationalSummary);
   app.get("/sales-force", async (c) => {
     if (c.req.query("view") === "page") return catalogPage(c, "salesForce");
-    const rows = await createDb(c.env.DB).query.salesForce.findMany({
+    const rows = await createDb(businessDatabase(c)).query.salesForce.findMany({
       ...page(c),
       columns: { id: true, name: true },
       where: (table) =>
@@ -189,7 +207,7 @@ export function createApp(
   });
 
   app.get("/sales-force/:id", async (c) => {
-    const row = await createDb(c.env.DB).query.salesForce.findFirst({
+    const row = await createDb(businessDatabase(c)).query.salesForce.findFirst({
       columns: { id: true, name: true },
       where: (table, { and, eq }) =>
         and(
@@ -203,7 +221,7 @@ export function createApp(
 
   app.get("/outlets", async (c) => {
     if (c.req.query("view") === "page") return catalogPage(c, "outlets");
-    const rows = await createDb(c.env.DB).query.outlets.findMany({
+    const rows = await createDb(businessDatabase(c)).query.outlets.findMany({
       ...page(c),
       columns: { id: true, name: true },
       where: () =>
@@ -217,7 +235,7 @@ export function createApp(
   app.get("/outlets/:id", outletDetail);
   app.get("/products", async (c) => {
     if (c.req.query("view") === "page") return catalogPage(c, "products");
-    const rows = await createDb(c.env.DB).query.products.findMany({
+    const rows = await createDb(businessDatabase(c)).query.products.findMany({
       ...page(c),
       columns: { id: true, name: true },
       orderBy: (table, { asc }) => [asc(table.id)],
@@ -227,21 +245,23 @@ export function createApp(
 
   app.get("/visits/entry-permission", async (c) => {
     const account = c.get("account");
-    const real = await c.env.DB.prepare(
-      "SELECT 1 FROM telegram_identities WHERE user_id = ?"
-    )
-      .bind(account.id)
-      .first();
     return c.json({
       allowed:
-        account.role === "sales_force" && !!account.salesForceId && !!real,
+        account.role === "sales_force" &&
+        !!account.salesForceId &&
+        (!account.demo || demoWriteEnabled(c.env)),
+      demo: account.demo ?? null,
     });
   });
+  app.get("/visits/export.xlsx", exportVisits);
+  app.get("/visits/outlet-options", visitOutletOptions);
   app.get("/visits", listVisits);
   app.get("/visits/:id", visitDetail);
 
   app.get("/stock-reports/:id", async (c) => {
-    const row = await createDb(c.env.DB).query.stockReports.findFirst({
+    const row = await createDb(
+      businessDatabase(c)
+    ).query.stockReports.findFirst({
       where: (t, { and, eq }) =>
         and(
           eq(t.id, c.req.param("id")!),
@@ -270,7 +290,7 @@ export function createApp(
   });
 
   app.get("/stock-reports", async (c) => {
-    const query = createDb(c.env.DB).query.stockReports.findMany({
+    const query = createDb(businessDatabase(c)).query.stockReports.findMany({
       ...page(c),
       where: (table, { and, eq }) =>
         and(
@@ -313,9 +333,9 @@ export function createApp(
     }
     const outletId = c.req.query("outletId");
     if (outletId) conditions.push(sql`${stockReports.outletId} = ${outletId}`);
-    const [rows, totals] = await createDb(c.env.DB).batch([
+    const [rows, totals] = await createDb(businessDatabase(c)).batch([
       query,
-      createDb(c.env.DB)
+      createDb(businessDatabase(c))
         .select({ total: sql<number>`count(*)` })
         .from(stockReports)
         .where(sql.join(conditions, sql` and `)),

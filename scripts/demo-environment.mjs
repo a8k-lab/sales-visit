@@ -1,9 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { readJSON, cloudflare } from "./ci/targets.mjs";
-
-const root = new URL("../", import.meta.url);
+import { readJSON } from "./ci/targets.mjs";
 export function validateStaging(api, web, production, env) {
   const uuid = env.STAGING_D1_ID;
   const webOrigin = URL.parse(env.STAGING_WEB_ORIGIN ?? "");
@@ -77,9 +74,10 @@ export function validateStaging(api, web, production, env) {
     api.main !== "src/worker.ts" ||
     api.vars?.APP_ENV !== "staging" ||
     api.vars.DEMO_AUTH_ENABLED !== "true" ||
+    api.vars.DEMO_WRITE_ENABLED !== "false" ||
     api.vars.WEB_ORIGINS !== webOrigin.origin ||
     api.vars.TELEGRAM_CLIENT_ID !== "" ||
-    Object.keys(api.vars).length !== 4 ||
+    Object.keys(api.vars).length !== 5 ||
     Object.keys(db).length !== 4 ||
     web.d1_databases ||
     web.assets?.directory !== "./dist" ||
@@ -87,7 +85,13 @@ export function validateStaging(api, web, production, env) {
   )
     throw new Error("Invalid staging bindings/environment");
 }
-export async function run(action, env = process.env, spawn = spawnSync) {
+export async function run(action, env = process.env) {
+  // Retired shared/staging seed entrypoints must fail before any API or process
+  // call. Dedicated demo commands use guarded provenance reconciliation instead.
+  if (["seed-local", "seed-staging"].includes(action))
+    throw new Error(
+      "Legacy demo seeding is disabled; use db:seed:demo:local or db:seed:demo:dev against DEMO_DB"
+    );
   if (!["seed-local", "check-staging", "seed-staging"].includes(action))
     throw new Error(
       "Use an explicit local or staging action; production is forbidden"
@@ -101,58 +105,14 @@ export async function run(action, env = process.env, spawn = spawnSync) {
     "CLOUDFLARE_API_KEY",
   ])
     if (env[key]) throw new Error("Environment overrides are forbidden");
-  const staging = action !== "seed-local";
-  if (staging) {
-    validateStaging(
-      readJSON("apps/api/wrangler.staging.jsonc"),
-      readJSON("apps/web/wrangler.staging.jsonc"),
-      readJSON("apps/api/wrangler.jsonc"),
-      env
-    );
-    if (action === "check-staging") return 0;
-    if (
-      env.STAGING_SEED_CONFIRM !== "sales-visit-staging" ||
-      env.STAGING_ACCESS_CONFIRMED !== "true"
-    )
-      throw new Error(
-        "Confirm staging seed and Access protection before remote writes"
-      );
-    const api = cloudflare(env.CLOUDFLARE_ACCOUNT_ID, env.CLOUDFLARE_API_TOKEN);
-    const db = await api(`/d1/database/${env.STAGING_D1_ID}`);
-    if (db.uuid !== env.STAGING_D1_ID || db.name !== "sales-visit-staging")
-      throw new Error("Remote staging D1 mismatch");
-  }
-  const result = spawn(
-    "pnpm",
-    [
-      "exec",
-      "wrangler",
-      "d1",
-      "execute",
-      "DB",
-      staging ? "--remote" : "--local",
-      "--config",
-      staging ? "wrangler.staging.jsonc" : "wrangler.jsonc",
-      "--env-file",
-      "/dev/null",
-      "--file",
-      "seeds/demo.sql",
-    ],
-    {
-      cwd: fileURLToPath(new URL("apps/api/", root)),
-      stdio: "inherit",
-      env: {
-        PATH: env.PATH,
-        HOME: env.HOME,
-        PNPM_HOME: env.PNPM_HOME,
-        CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID,
-        CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,
-        WRANGLER_SEND_METRICS: "false",
-      },
-    }
+  // Historical template validation remains available, with no executor or
+  // credentialed API path. No third staging dataset is active in this rollout.
+  validateStaging(
+    readJSON("apps/api/wrangler.staging.jsonc"),
+    readJSON("apps/web/wrangler.staging.jsonc"),
+    readJSON("apps/api/wrangler.jsonc"),
+    env
   );
-  if (result.error || result.status !== 0)
-    throw new Error("Demo seed failed; no reset or overwrite attempted");
   return 0;
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

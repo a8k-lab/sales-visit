@@ -9,12 +9,8 @@ import { api, currentAccount } from "@/features/auth/session";
 
 import type { VisitFilters } from "./filter-visits";
 
-export async function loadVisits(filters: VisitFilters) {
-  const query = new URLSearchParams({
-    view: "page",
-    limit: "25",
-    offset: filters.offset || "0",
-  });
+export function visitFilterQuery(filters: VisitFilters) {
+  const query = new URLSearchParams();
   for (const [key, value] of Object.entries({
     q: filters.q.trim(),
     channel: filters.channel,
@@ -29,6 +25,13 @@ export async function loadVisits(filters: VisitFilters) {
     reportingYear: filters.reportingYear,
   }))
     if (value) query.set(key, value);
+  return query;
+}
+export async function loadVisits(filters: VisitFilters) {
+  const query = visitFilterQuery(filters);
+  query.set("view", "page");
+  query.set("limit", "25");
+  query.set("offset", filters.offset || "0");
   const [page, members, outlets] = await Promise.all([
     api<ReadPage<VisitListItem>>(`/visits?${query}`),
     currentAccount()?.role === "sales_force"

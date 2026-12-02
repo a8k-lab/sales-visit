@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 
-import { isDemoAccount } from "./demo-data.ts";
+import { businessDatabase } from "./database-context.ts";
 import { ScheduleOperations } from "./schedules.ts";
 import { businessClock } from "./summary.ts";
 import type { WebEnv } from "./web-auth.ts";
@@ -26,8 +26,8 @@ export async function webSchedules(c: Context<WebEnv>) {
       : { salesForceId: c.req.query("salesForceId") }),
   };
   const result = await new ScheduleOperations(
-    c.env.DB,
-    await isDemoAccount(c.env.DB, account.id)
+    businessDatabase(c),
+    !!account.demo
   ).web(account.id, input, own, c.req.query("q")?.trim() ?? "");
   if (!result.ok)
     return c.json(
@@ -43,7 +43,8 @@ export async function webSchedules(c: Context<WebEnv>) {
     outlet: item.outletId,
     start: clock.start + (item.weekday - clock.weekday) * 86400000,
   }));
-  const completed = await c.env.DB.prepare(`
+  const completed = await businessDatabase(c)
+    .prepare(`
     SELECT json_extract(target.value,'$.id') AS scheduleId,
       (SELECT id FROM visits WHERE sales_force_id=json_extract(target.value,'$.sf')
         AND outlet_id=json_extract(target.value,'$.outlet')

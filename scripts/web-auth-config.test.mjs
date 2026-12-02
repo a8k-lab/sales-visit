@@ -159,7 +159,12 @@ test("strict API config permits only reviewed nonsecret Web auth settings", () =
       "api",
       {
         ...config,
-        vars: { APP_ENV: "production", DEMO_AUTH_ENABLED: "false", ...vars },
+        vars: {
+          APP_ENV: "production",
+          DEMO_AUTH_ENABLED: "false",
+          DEMO_WRITE_ENABLED: "false",
+          ...vars,
+        },
       },
       account
     );

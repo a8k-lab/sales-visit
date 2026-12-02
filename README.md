@@ -6,7 +6,10 @@ role-based monitoring and administration; the Telegram Bot supports guided Visit
 submission. Web Sales Force reporting now uses the same D1 operation and shared
 validation as Telegram, using a dedicated single-submit Web form. The Sales
 workspace includes scoped metrics, schedules, histories and stock reporting.
-See [Sales workspace, safe demo refresh and Development release](docs/sales-workspace.md).
+See [Sales workspace](docs/sales-workspace.md) and the current
+[dedicated demo database architecture and operator runbook](docs/demo-database.md).
+The existing `sales-visit-dev` DB is production-critical; demo business data uses
+`sales-visit-demo`. Remote release is blocked until its owner-provided UUID is set.
 
 ## Tech stack and workspace
 
@@ -67,19 +70,21 @@ For Web + API **without Telegram**, set `APP_ENV="local"` and
 Leave `TELEGRAM_CLIENT_ID` empty and skip all Bot configuration/startup. After
 seeding below, open `/login` and choose an account under **Demo Login**.
 These are real D1 Users and sessions with live role-based authorization.
-Telegram Login remains available separately; its SDK initializes only on demand.
+Telegram Login remains available separately; preparation starts automatically,
+while the popup opens only after an explicit **Masuk dengan Telegram** click.
 See [demo/staging setup and safety](docs/demo-environment.md).
 
 ### 3. Prepare local D1
 
 ```sh
 pnpm db:migrate:local
+pnpm db:migrate:demo:local
 pnpm db:seed:local # optional original synthetic fixtures
 pnpm db:seed:demo:local # 20 demo accounts + operational fixtures
 ```
 
-Both seeds are deterministic and repeatable; neither resets or overwrites
-existing data. Demo personas have no Telegram identity. The demo seed includes
+The real and demo seeds use distinct local bindings. Demo seeding uses guarded
+fixture reconciliation: user-created/modified data is protected, not overwritten. Demo personas have no Telegram identity. The demo seed includes
 2 Admins, 4 Supervisors and 14 Sales Force users with distinct associations.
 For Telegram-only registration/approval, see
 [Bot account setup](apps/bot/README.md#local-accounts).

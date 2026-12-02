@@ -98,11 +98,12 @@ export function MasterEditor({
               </p>
             ) : (
               <Field data-invalid={submitted && idInvalid}>
-                <FieldLabel htmlFor={fieldId + "-id"}>
+                <FieldLabel htmlFor={fieldId + "-id"} required>
                   Kode Sales Force
                 </FieldLabel>
                 <Input
                   id={fieldId + "-id"}
+                  required
                   value={id}
                   onChange={(e) => setId(e.target.value)}
                   maxLength={128}
@@ -121,11 +122,12 @@ export function MasterEditor({
               </Field>
             )}
             <Field data-invalid={submitted && nameInvalid}>
-              <FieldLabel htmlFor={fieldId + "-name"}>
+              <FieldLabel htmlFor={fieldId + "-name"} required>
                 Nama Sales Force
               </FieldLabel>
               <Input
                 id={fieldId + "-name"}
+                required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={200}

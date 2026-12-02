@@ -292,7 +292,7 @@ export function AssignmentsPage() {
     } catch {
       setNeedsReload(true);
       setError(
-        "Hasil penyimpanan belum dapat dipastikan. Muat ulang untuk memeriksa penugasan sebelum melakukan perubahan lagi."
+        "Hasil penyimpanan belum dapat dipastikan. Coba lagi untuk memeriksa penugasan sebelum melakukan perubahan lagi."
       );
     } finally {
       saving.current = false;
@@ -319,13 +319,15 @@ export function AssignmentsPage() {
       <p role="status" aria-live="polite">
         {busy ? "Menyimpan penugasan…" : message}
       </p>
-      <Button
-        variant="outline"
-        disabled={busy || loading}
-        onClick={() => setRevision((value) => value + 1)}
-      >
-        Muat ulang
-      </Button>
+      {error && (
+        <Button
+          variant="outline"
+          disabled={busy || loading}
+          onClick={() => setRevision((value) => value + 1)}
+        >
+          Coba lagi
+        </Button>
+      )}
       {loading ? (
         <div role="status" className="flex flex-col gap-2">
           <p>Memuat penugasan…</p>

@@ -24,7 +24,7 @@ import {
   sqlMetrics,
   sqlStatements,
 } from "./demo-refresh-preflight.mjs";
-import { refresh } from "./demo-refresh.mjs";
+import { refresh } from "./fixtures/demo-refresh.mjs";
 const fixture = fixtureState(Date.parse("2026-11-26T08:00:00Z"));
 function database(t) {
   const db = new DatabaseSync(":memory:");
@@ -39,6 +39,7 @@ function database(t) {
     );
     db.prepare("INSERT INTO d1_migrations VALUES (?)").run(file);
   }
+  db.exec("UPDATE database_metadata SET realm='demo'");
   db.exec(
     readFileSync(new URL("../apps/api/seeds/demo.sql", import.meta.url), "utf8")
   );

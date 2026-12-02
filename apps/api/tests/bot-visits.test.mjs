@@ -146,7 +146,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
     );
   }
   await db.exec(
-    "INSERT INTO sales_force(id,name) VALUES ('sf','SF'),('other','Other'); INSERT INTO outlets(id,name,business_id) VALUES ('opaque','ASDA CELL','000aBc'),('second','Other','002'); INSERT INTO products(id,name) VALUES ('p','Product');"
+    "INSERT INTO sales_force(id,name) VALUES ('sf','SF'),('other','Other'); INSERT INTO outlets(id,name,business_id) VALUES ('opaque','ASDA CELL','000aBc'),('second','Other','002'); INSERT INTO products(id,name) VALUES ('p','Product'); INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('sf-plan','sf','opaque',1),('other-plan','other','opaque',7);"
   );
   for (const [id, role, status, sf] of [
     [1, "admin", "active", null],
@@ -394,9 +394,10 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       const data = {
         ...visitReport,
         outletId: "opaque",
-        visitedAt: "2026-11-30T18:00:00Z",
+        // A fixed historical period independent of current-clock wizard reports.
+        visitedAt: "2012-11-30T18:00:00Z",
         stockReport: {
-          reportedAt: "2026-11-30T18:00:00Z",
+          reportedAt: "2012-11-30T18:00:00Z",
           items: [{ productId: "p", quantity: 0 }],
         },
       };
@@ -410,7 +411,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal(response.status, 201);
       const saved = await response.json();
       assert.equal(saved.reportingMonth, 12);
-      assert.equal(saved.reportingYear, 2026);
+      assert.equal(saved.reportingYear, 2012);
       assert.match(await command(3, "/summary"), /RINGKASAN SALES/);
       assert.match(await command(2, "/summary"), /RINGKASAN SUPERVISOR/);
       assert.match(await command(1, "/summary"), /RINGKASAN SISTEM/);
@@ -459,7 +460,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal(historical.digiposBalance, undefined);
       const filtered = await (
         await app.request(
-          "/visits?view=page&reportingWeek=1&reportingMonth=12&reportingYear=2026",
+          "/visits?view=page&reportingWeek=1&reportingMonth=12&reportingYear=2012",
           { headers },
           env
         )

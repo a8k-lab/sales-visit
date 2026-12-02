@@ -4,6 +4,10 @@ import { parse } from "jsonc-parser";
 
 import { validateRemoteTarget } from "../cloudflare-remote.mjs";
 
+// Reserved future deployment policy remains deliberately separate and strict.
+// The approved active -dev Workers serve BOTH account realms, validated here:
+export { validateDevSandbox as validateActiveDeployment } from "../dev-sandbox-config.mjs";
+
 export const names = {
   web: "sales-visit",
   api: "sales-visit-api",
@@ -95,9 +99,10 @@ export function validateConfig(worker, config, account, overrides = []) {
     const vars = config.vars;
     if (
       !vars ||
-      Object.keys(vars).length !== 4 ||
+      Object.keys(vars).length !== 5 ||
       vars.APP_ENV !== "production" ||
       vars.DEMO_AUTH_ENABLED !== "false" ||
+      vars.DEMO_WRITE_ENABLED !== "false" ||
       typeof vars.TELEGRAM_CLIENT_ID !== "string" ||
       (vars.TELEGRAM_CLIENT_ID !== "" &&
         (!/^[1-9][0-9]*$/.test(vars.TELEGRAM_CLIENT_ID) ||

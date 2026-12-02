@@ -41,8 +41,11 @@ access and response shapes. See [shared seed repair and bindings](telegram-demo-
 See [Web authentication and release setup](./web-auth.md) for Telegram
 OIDC, challenge/session contracts, CORS, role scoping and migration 0007.
 Only `/health` is public among the business GETs below. All others require a
-valid Web Bearer session. `POST /visits` permits real active SF sessions; demo,
-Admin and Supervisor sessions cannot submit. Standalone Stock Report HTTP writes now use the same live SF session boundary.
+valid Web Bearer session. `POST /visits` permits active real SF sessions and
+eligible writable demo SF sessions in explicitly authorized development environments;
+Admin and Supervisor sessions cannot submit. Visit creation additionally requires
+an existing schedule assignment to that Outlet, on any weekday. Standalone Stock
+Report HTTP writes use the existing live SF session boundary.
 Admin can monitor all operational data; Supervisor sees only currently assigned
 Sales Force members' records (Stock Reports scoped independently by reporter).
 Sales Force cannot list Sales Force and can read only their own Visits/Stock Reports
@@ -53,6 +56,24 @@ migration 0008, lifecycle policy, assignment API, permission matrix and rollout 
 See [Admin user management (A1)](./admin-user-management.md) for
 `/admin/users` list/options/current-state reads, strict JSON lifecycle mutations,
 Web/Bot invariants, transactional session authorization, and staged rollout.
+
+Demo Admin Web User/SF management now supports owned sandbox targets through the
+same routes, including operation tickets, lifecycle decisions and import. Reads
+are available in read-only demo mode; mutations require the existing write gate.
+Migration 0019 separates ownership and sandbox identity aliases from real Telegram
+identities. Real Admin general management remains non-demo scoped; the explicit
+development demo-account creation operation is retained. See the
+[capability/isolation matrix and runbook](demo-admin-and-visit-export.md).
+
+### `GET /visits/export.xlsx`
+
+Exports all authorized visits matching the same filters as `/visits`, excluding
+pagination. Returns actual XLSX with `Laporan Kunjungan`, 24 typed/formatted columns,
+bold frozen headers and autofilter. Read-only demo is allowed. Up to 2,000 matches
+are exported from bounded pages in a single D1 snapshot; overflow returns 413 with
+an instruction to narrow filters, empty results return 404. Download headers use
+the XLSX MIME type and `laporan-kunjungan-YYYY-MM.xlsx` filename. IDs are text,
+financial/quantity cells numeric, dates WIB, and unknown legacy fields blank.
 
 See [Web Outlet management (A4)](./outlet-management.md) for Admin-only
 `/admin/outlets` create/update/delete/detail routes, dedicated operation outcomes,
@@ -101,13 +122,27 @@ curl http://localhost:8787/stock-reports
 curl -i http://localhost:8787/visits/unknown # 401 without session; 404 if authorized
 ```
 
+## Visit outlet options
+
+`GET /visits/outlet-options?after=<last internal Outlet ID>` returns
+`{ items: [{ id, businessId, name }], next }` to the authenticated effective Sales
+Force only. Pages contain at most 100 unique outlets, sorted by string ID; clients
+follow `next` until null. No SF identity parameter is accepted. Only current
+schedules across all weekdays grant access; historical reports do not. SF, Outlet
+and schedule demo markers must match the session's boundary. Web schedule
+preselection and Telegram entry follow this same scope. The write batch rechecks
+assignments, including on retries. Unassigned outlets produce 404 with no writes.
+Unrelated directory endpoint pagination and historical read access are unchanged.
+
+See [implementation, regression results and deployment checklist](visit-outlet-authorization.md).
+
 ## Write contracts
 
 No `/api` or version prefix. Both POST endpoints require an `Idempotency-Key`
 header containing a UUID generated once per logical submission. These requests
 use shared operations. `POST /visits` resolves live SF Bearer sessions and
 atomically rechecks them on insertion; `POST /stock-reports` now accepts the same
-real-SF session authority, with an optional own-Visit reference.
+SF session authority (including gated writable demo SF), with an optional own-Visit reference.
 
 ### `POST /visits`
 

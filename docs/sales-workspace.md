@@ -1,5 +1,10 @@
 # Sales workspace, shared summary and safe demo refresh
 
+> Reporting definitions remain shared. Deployment/database instructions are
+> superseded by the [dedicated demo DB runbook](demo-database.md). Demo maintenance
+> must target `sales-visit-demo`, never production-critical `sales-visit-dev`.
+> Historical refresh confirmations below must not be executed.
+
 This handoff supersedes the earlier minimal workspace and two-stage Web Visit form.
 The Telegram Visit wizard, append-only reports, audit rules and idempotency keys
 remain. No remote migration, refresh, deployment, commit or push is automatic.

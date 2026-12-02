@@ -1,6 +1,4 @@
-import { ArrowClockwiseIcon } from "@phosphor-icons/react";
-import { useRouter, useRouterState } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -30,33 +28,5 @@ export function OperationalError() {
       </EmptyHeader>
       <Button onClick={() => void router.invalidate()}>Coba lagi</Button>
     </Empty>
-  );
-}
-export function OperationalRefresh() {
-  const router = useRouter();
-  const routeBusy = useRouterState({ select: (state) => state.isLoading });
-  const [refreshing, setRefreshing] = useState(false);
-  const inFlight = useRef(false);
-  const busy = refreshing || routeBusy;
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      disabled={busy}
-      aria-label={busy ? "Memperbarui data" : "Perbarui data"}
-      aria-busy={busy}
-      onClick={() => {
-        if (inFlight.current) return;
-        inFlight.current = true;
-        setRefreshing(true);
-        void router.invalidate({ sync: true }).finally(() => {
-          inFlight.current = false;
-          setRefreshing(false);
-        });
-      }}
-    >
-      <ArrowClockwiseIcon data-icon="inline-start" aria-hidden="true" />
-      Perbarui data
-    </Button>
   );
 }

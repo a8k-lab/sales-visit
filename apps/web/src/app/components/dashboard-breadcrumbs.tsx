@@ -23,21 +23,29 @@ export function DashboardBreadcrumbs() {
   });
   const page = dashboardBreadcrumb(location.pathname, account?.role, kind);
   if (!page) return null;
-  const parent = page.parent;
+  const list = page.list;
   return (
     <Breadcrumb className="min-w-0">
       <BreadcrumbList className="flex-nowrap">
-        {parent && (
+        <BreadcrumbItem className="min-w-0 shrink">
+          <span className="truncate" title={page.parent.title}>
+            {page.parent.title}
+          </span>
+        </BreadcrumbItem>
+        <BreadcrumbSeparator />
+        {list && (
           <>
             <BreadcrumbItem className="min-w-0 shrink">
               <BreadcrumbLink
+                className="truncate"
+                title={list.title}
                 render={
                   <Link
-                    to={parent.to}
+                    to={list.to}
                     search={
-                      parent.kind
-                        ? { kind: parent.kind }
-                        : parent.to === "/visits"
+                      list.kind
+                        ? { kind: list.kind }
+                        : list.to === "/visits"
                           ? validateVisitSearch({
                               ...location.search,
                               offset:
@@ -49,10 +57,8 @@ export function DashboardBreadcrumbs() {
                     }
                   />
                 }
-                className="truncate"
-                title={parent.title}
               >
-                {parent.title}
+                {list.title}
               </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />

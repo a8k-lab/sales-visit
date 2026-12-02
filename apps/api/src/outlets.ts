@@ -10,8 +10,10 @@ import {
   type PlanningPage,
 } from "@sales-visit/contracts";
 
+import { dedicatedDemoSql } from "./database-context.ts";
 import { demoOutletPredicate } from "./demo-data.ts";
 import { planningBatch } from "./planning-access.ts";
+const outletBoundary = `(${dedicatedDemoSql} OR outlets.demo_only=0)`;
 
 const fields =
   "id, name, business_id AS businessId, no_rs AS noRs, created_at AS createdAt, updated_at AS updatedAt";
@@ -50,7 +52,7 @@ export class OutletOperations {
       "catalog",
       (guard) => [
         {
-          sql: `SELECT ${fields} FROM outlets WHERE id > ? AND ${this.demo ? demoOutletPredicate() + " AND" : ""} ${guard} ORDER BY id LIMIT 51`,
+          sql: `SELECT ${fields} FROM outlets WHERE id > ? AND ${this.demo ? demoOutletPredicate() : outletBoundary} AND ${guard} ORDER BY id LIMIT 51`,
           values: [parsed.data.after ?? ""],
         },
       ],
@@ -80,7 +82,7 @@ export class OutletOperations {
       "catalog",
       (guard) => [
         {
-          sql: `SELECT ${fields} FROM outlets WHERE ${selected.column} = ? ${selected.column === "business_id" ? "COLLATE NOCASE" : ""} AND ${this.demo ? demoOutletPredicate() + " AND" : ""} ${guard} LIMIT 2`,
+          sql: `SELECT ${fields} FROM outlets WHERE ${selected.column} = ? ${selected.column === "business_id" ? "COLLATE NOCASE" : ""} AND ${this.demo ? demoOutletPredicate() : outletBoundary} AND ${guard} LIMIT 2`,
           values: [selected.value],
         },
       ],
@@ -128,11 +130,11 @@ export class OutletOperations {
     const selected = key(parsed.data);
     const result = await planningBatch(this.db, actor, "admin", (guard) => [
       {
-        sql: `UPDATE outlets SET name = ?, no_rs = COALESCE(?, no_rs), updated_at = unixepoch() * 1000 WHERE ${selected.column} = ? AND ${guard} AND ${reportableOutletTimestamps} RETURNING ${fields}`,
+        sql: `UPDATE outlets SET name = ?, no_rs = COALESCE(?, no_rs), updated_at = unixepoch() * 1000 WHERE ${selected.column} = ? AND ${guard} AND ${outletBoundary} AND ${reportableOutletTimestamps} RETURNING ${fields}`,
         values: [parsed.data.name, parsed.data.noRs ?? null, selected.value],
       },
       {
-        sql: `SELECT id FROM outlets WHERE ${selected.column} = ? AND ${guard}`,
+        sql: `SELECT id FROM outlets WHERE ${selected.column} = ? AND ${outletBoundary} AND ${guard}`,
         values: [selected.value],
       },
     ]);
@@ -154,11 +156,11 @@ export class OutletOperations {
     const selected = key(parsed.data);
     const result = await planningBatch(this.db, actor, "admin", (guard) => [
       {
-        sql: `DELETE FROM outlets WHERE ${selected.column} = ? AND ${guard} AND ${reportableOutletTimestamps} AND ${unreferencedOutlet} RETURNING ${fields}`,
+        sql: `DELETE FROM outlets WHERE ${selected.column} = ? AND ${guard} AND ${outletBoundary} AND ${reportableOutletTimestamps} AND ${unreferencedOutlet} RETURNING ${fields}`,
         values: [selected.value],
       },
       {
-        sql: `SELECT (${reportableOutletTimestamps}) AS reportable FROM outlets WHERE ${selected.column} = ? AND ${guard}`,
+        sql: `SELECT (${reportableOutletTimestamps}) AS reportable FROM outlets WHERE ${selected.column} = ? AND ${outletBoundary} AND ${guard}`,
         values: [selected.value],
       },
     ]);

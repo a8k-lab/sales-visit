@@ -33,6 +33,9 @@ async function executeSql(db, sql) {
 }
 
 async function verifyWrites(t, env, json) {
+  await env.DB.prepare(
+    "INSERT INTO visit_schedules(id,sales_force_id,outlet_id,weekday) VALUES ('write-assignment','sf-01','out-01',1)"
+  ).run();
   const identity = { salesForceId: "sf-01", submissionChannel: "web" };
   const authenticated = createApp(async (request, bindings) => {
     assert.ok(request instanceof Request);

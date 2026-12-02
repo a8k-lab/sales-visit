@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url";
 
 import { readJSON } from "./ci/targets.mjs";
 import {
+  validateDatabasePair,
+  rejectOverrides,
+  demoName,
+} from "./database-targets.mjs";
+import {
   fixtureState,
   tables,
   keyOf,
@@ -26,11 +31,7 @@ import {
   preflightReconciliation,
   sqlMetrics,
 } from "./demo-refresh-preflight.mjs";
-
-const development = {
-  id: "66aadb98-21f9-413e-8646-7347555b2268",
-  name: "sales-visit-dev",
-};
+const development = { name: demoName };
 export function validateRefreshTarget(target, config, production, env) {
   if (!["local", "dev"].includes(target))
     throw new Error(
@@ -48,11 +49,12 @@ export function validateRefreshTarget(target, config, production, env) {
     "CLOUDFLARE_API_KEY",
   ])
     if (env[name]) throw new Error("Environment overrides are forbidden");
-  if (config.env || config.routes || config.d1_databases?.length !== 1)
+  rejectOverrides(env);
+  if (config.env || config.routes)
     throw new Error("Unexpected database configuration");
-  const db = config.d1_databases[0];
+  const db = validateDatabasePair(config, { local: target === "local" }).demo;
   if (
-    db.binding !== "DB" ||
+    db.binding !== "DEMO_DB" ||
     db.migrations_dir !== "../../packages/db/migrations" ||
     Object.keys(db).some(
       (k) =>
@@ -68,7 +70,7 @@ export function validateRefreshTarget(target, config, production, env) {
       config.vars?.APP_ENV !== "staging" ||
       config.vars?.DEMO_AUTH_ENABLED !== "true" ||
       db.database_name !== development.name ||
-      db.database_id !== development.id ||
+      db.database_id === "66aadb98-21f9-413e-8646-7347555b2268" ||
       production.d1_databases.some((d) => d.database_id === db.database_id))
   )
     throw new Error("Refusing non-Development target");
@@ -91,9 +93,9 @@ function successfulResults(result, count) {
 }
 const stageReason = {
   "target.validation":
-    "Target/configuration was refused. Only local or the reviewed Development DB is allowed; remove configuration overrides.",
+    "Target/configuration was refused. Only the dedicated sales-visit-demo database is allowed; remove configuration overrides.",
   "confirmation.validation":
-    "Remote apply requires --apply --confirm=sales-visit-dev after reviewing a dry-run.",
+    "Remote apply requires --apply --confirm=sales-visit-demo after reviewing a dry-run.",
   "identity.account":
     "Cloudflare account verification failed; check the approved account and token read permissions.",
   "identity.database":
@@ -135,6 +137,8 @@ export async function refresh({
   // Internal process seam for isolated tests only. No CLI target/persistence overrides.
   spawn,
   persistTo,
+  // Internal validated configuration seam for offline tests; never a CLI option.
+  configuration,
 }) {
   let stage = "target.validation",
     outcome = "not_started",
@@ -166,9 +170,11 @@ export async function refresh({
       evidenceFixture = fixtureState(date);
     }
     const options = { repairProvenance, evidenceFixture };
-    const config = readJSON(
-        `apps/api/wrangler${target === "dev" ? ".dev" : ""}.jsonc`
-      ),
+    const config =
+        configuration ??
+        readJSON(
+          `apps/api/wrangler.${target === "dev" ? "dev" : "local"}.jsonc`
+        ),
       production = readJSON("apps/api/wrangler.jsonc");
     const db = validateRefreshTarget(target, config, production, env);
     let remoteApi;
@@ -185,7 +191,7 @@ export async function refresh({
         throw new Error("Cloudflare account mismatch");
       stage = "identity.database";
       const actual = await api(`/d1/database/${db.database_id}`);
-      if (actual.uuid !== development.id || actual.name !== development.name)
+      if (actual.uuid !== db.database_id || actual.name !== development.name)
         throw new Error("Remote D1 identity mismatch");
     }
     stage = "files.prepare";
@@ -205,7 +211,8 @@ export async function refresh({
           remoteApi(`/d1/database/${db.database_id}/query`, { sql }),
         validateWrite: () => {
           if (target === "dev") {
-            const current = readJSON("apps/api/wrangler.dev.jsonc");
+            const current =
+              configuration ?? readJSON("apps/api/wrangler.dev.jsonc");
             validateRefreshTarget(target, current, production, env);
             if (JSON.stringify(current) !== JSON.stringify(config))
               throw new Error(
@@ -224,6 +231,13 @@ export async function refresh({
       )
     )
       throw new Error("Required migrations are missing");
+    const marker = await run(
+      "SELECT realm FROM database_metadata WHERE singleton=1;",
+      false,
+      "realm.validate"
+    );
+    if (marker?.[0]?.results?.[0]?.realm !== "demo")
+      throw new Error("Dedicated demo database marker required");
     stage = "fixtures.generate";
     const fixture = fixtureState(now),
       queries = snapshotQueries(fixture);
@@ -488,7 +502,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           ![
             "--dry-run",
             "--apply",
-            "--confirm=sales-visit-dev",
+            "--confirm=sales-visit-demo",
             "--verify-only",
             "--repair-provenance",
             "--confirm-provenance-repair",
@@ -512,8 +526,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         .find((f) => f.startsWith("--fixture-date="))
         ?.slice("--fixture-date=".length),
       confirmProvenanceRepair: flags.includes("--confirm-provenance-repair"),
-      confirm: flags.includes("--confirm=sales-visit-dev")
-        ? "sales-visit-dev"
+      confirm: flags.includes("--confirm=sales-visit-demo")
+        ? "sales-visit-demo"
         : undefined,
     });
     if (

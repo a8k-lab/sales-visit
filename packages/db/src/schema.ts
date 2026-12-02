@@ -6,9 +6,46 @@ import {
   integer,
   primaryKey,
   sqliteTable,
+  sqliteView,
   text,
   unique,
 } from "drizzle-orm/sqlite-core";
+
+export const databaseMetadata = sqliteTable(
+  "database_metadata",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    realm: text("realm", { enum: ["real", "demo"] }).notNull(),
+  },
+  (table) => [
+    check("database_metadata_singleton", sql`${table.singleton}=1`),
+    check("database_metadata_realm", sql`${table.realm} IN ('real','demo')`),
+  ]
+);
+export const maintenanceArchive = sqliteTable(
+  "maintenance_archive",
+  {
+    operationId: text("operation_id").notNull(),
+    tableName: text("table_name").notNull(),
+    recordKey: text("record_key").notNull(),
+    recordJson: text("record_json").notNull(),
+    createdAt: integer("created_at")
+      .notNull()
+      .default(sql`(unixepoch()*1000)`),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.operationId, table.tableName, table.recordKey],
+    }),
+    check("maintenance_archive_json", sql`json_valid(${table.recordJson})`),
+  ]
+);
+export const telegramRealmRoutes = sqliteTable("telegram_realm_routes", {
+  telegramUserId: text("telegram_user_id").primaryKey().notNull(),
+  sessionKey: text("session_key").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
 
 export const demoFixtureState = sqliteTable(
   "demo_fixture_state",
@@ -93,6 +130,52 @@ export const users = sqliteTable(
   ]
 );
 
+export const firstAdminBootstrap = sqliteTable(
+  "first_admin_bootstrap",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    userId: text("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "restrict" }),
+    telegramUserId: text("telegram_user_id").notNull().unique(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check("first_admin_singleton", sql`${table.singleton} = 1`),
+    check(
+      "first_admin_telegram_id",
+      sql`length(${table.telegramUserId}) > 0 AND ${table.telegramUserId} NOT GLOB '*[^0-9]*' AND substr(${table.telegramUserId}, 1, 1) BETWEEN '1' AND '9'`
+    ),
+  ]
+);
+
+export const demoUserOwnership = sqliteTable("demo_user_ownership", {
+  userId: text("user_id")
+    .primaryKey()
+    .notNull()
+    .references(() => users.id, { onDelete: "restrict" }),
+  sandboxIdentity: text("sandbox_identity").unique(),
+  createdAt: createdAt(),
+});
+
+// The definition is hand-authored in 0019; UNION isolates bounded ownership
+// evidence from D1's expression-depth limit in administrative predicates.
+export const demoOwnedUserIds = sqliteView("demo_owned_user_ids", {
+  userId: text("user_id"),
+}).existing();
+export const managementUserScopeView = sqliteView("management_user_scope", {
+  userId: text("user_id"),
+  demoMode: integer("demo_mode"),
+}).existing();
+export const managementSalesForceScopeView = sqliteView(
+  "management_sales_force_scope",
+  {
+    salesForceId: text("sales_force_id"),
+    demoMode: integer("demo_mode"),
+  }
+).existing();
+
 // Demo credentials never create or replace Telegram identity associations.
 export const telegramDemoSessions = sqliteTable(
   "telegram_demo_sessions",
@@ -113,7 +196,7 @@ export const telegramDemoSessions = sqliteTable(
   ]
 );
 
-// Session-scoped simulation state, never an operational Visit or fixture receipt.
+// Session-scoped demo draft state, separate from real-account drafts and receipts.
 export const telegramDemoVisitDrafts = sqliteTable(
   "telegram_demo_visit_drafts",
   {
@@ -124,6 +207,9 @@ export const telegramDemoVisitDrafts = sqliteTable(
         onDelete: "cascade",
       }),
     sessionKey: text("session_key").notNull(),
+    visitId: text("visit_id").references(() => visits.id, {
+      onDelete: "restrict",
+    }),
     submissionKey: text("submission_key").notNull(),
     salesForceId: text("sales_force_id").notNull(),
     step: text("step").notNull(),
@@ -150,6 +236,35 @@ export const telegramDemoVisitDrafts = sqliteTable(
       "demo_visit_keys",
       sql`length(${t.sessionKey})>0 AND length(${t.submissionKey})>0`
     ),
+  ]
+);
+
+export const demoWriteAudit = sqliteTable(
+  "demo_write_audit",
+  {
+    id: id(),
+    actorId: text("actor_id").notNull(),
+    effectiveUserId: text("effective_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    effectiveRole: text("effective_role").notNull(),
+    operation: text("operation").notNull(),
+    targetId: text("target_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    environment: text("environment").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("demo_write_audit_target").on(t.targetId),
+    check(
+      "demo_write_role",
+      sql`${t.effectiveRole} IN ('admin','supervisor','sales_force')`
+    ),
+    check(
+      "demo_write_environment",
+      sql`${t.environment} IN ('local','staging')`
+    ),
+    check("demo_write_time", sql`typeof(${t.createdAt})='integer'`),
   ]
 );
 
@@ -309,6 +424,9 @@ export const webSessions = sqliteTable(
   "web_sessions",
   {
     tokenHash: text("token_hash").primaryKey().notNull(),
+    demoMode: integer("demo_mode").notNull().default(0),
+    telegramActorId: text("telegram_actor_id"),
+    telegramSessionKey: text("telegram_session_key"),
     userId: text("user_id")
       .notNull()
       .references(() => users.id, {
@@ -325,6 +443,7 @@ export const webSessions = sqliteTable(
       sql`length(${table.tokenHash}) = 64 and ${table.tokenHash} not glob '*[^0-9a-f]*'`
     ),
     check("web_session_expiry", sql`${table.expiresAt} > ${table.createdAt}`),
+    check("web_session_demo_mode", sql`${table.demoMode} IN (0,1)`),
     index("web_session_user_idx").on(table.userId),
     index("web_session_expiry_idx").on(table.expiresAt),
   ]
