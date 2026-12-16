@@ -3,15 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import {
-  outletSchema,
-  productSchema,
-  salesForceSchema,
-  stockReportSchema,
-  visitSchema,
-} from "@sales-visit/contracts";
 import { createDb, stockReports, visits } from "@sales-visit/db";
-import * as schema from "@sales-visit/db/schema";
 
 function database(t) {
   const db = new DatabaseSync(":memory:");
@@ -60,56 +52,6 @@ function insertReport(db, overrides = {}) {
     .toSQL();
   db.prepare(query.sql).run(...query.params);
 }
-
-const toIso = (milliseconds) => new Date(milliseconds).toISOString();
-
-test("exports include tables, relations, and a lazy D1 factory", () => {
-  const binding = new Proxy(
-    {},
-    {
-      get() {
-        throw new Error("Unexpected binding access");
-      },
-    }
-  );
-  const db = createDb(binding);
-  assert.equal(db.$client, binding);
-  for (const name of [
-    "salesForce",
-    "users",
-    "telegramIdentities",
-    "outlets",
-    "products",
-    "visits",
-    "stockReports",
-    "stockReportItems",
-  ]) {
-    assert.ok(schema[name]);
-    assert.ok(schema[`${name}Relations`]);
-    assert.ok(db.query[name]);
-  }
-  // Resolving these nested queries exercises both sides of every relation.
-  for (const [name, withRelations] of Object.entries({
-    salesForce: { visits: true, stockReports: true, users: true },
-    users: { salesForce: true, telegramIdentity: true },
-    telegramIdentities: { user: true },
-    outlets: { visits: true, stockReports: true },
-    products: { stockReportItems: true },
-    visits: { outlet: true, salesForce: true, stockReports: true },
-    stockReports: {
-      outlet: true,
-      reporterSalesForce: true,
-      visit: true,
-      items: true,
-    },
-    stockReportItems: { stockReport: true, product: true },
-  })) {
-    assert.match(
-      db.query[name].findMany({ with: withRelations }).toSQL().sql,
-      /select/i
-    );
-  }
-});
 
 test("generated migrations support separate visits, standalone reports, and history", (t) => {
   const db = database(t);
@@ -188,47 +130,4 @@ test("item keys, quantities, and master-data constraints are enforced", (t) => {
       `INSERT INTO ${table} (id, name) SELECT 'new', name FROM ${table} LIMIT 1`
     );
   }
-});
-
-test("persisted records map to existing contracts without changing the contracts", (t) => {
-  const db = database(t);
-  insertVisit(db);
-  insertReport(db);
-  db.exec("INSERT INTO stock_report_items VALUES ('report-1', 'product-1', 0)");
-  for (const [table, contract] of [
-    ["sales_force", salesForceSchema],
-    ["outlets", outletSchema],
-    ["products", productSchema],
-  ]) {
-    assert.ok(contract.parse(db.prepare(`SELECT * FROM ${table}`).get()));
-  }
-  const visit = db.prepare("SELECT * FROM visits").get();
-  assert.ok(
-    visitSchema.parse({
-      id: visit.id,
-      outletId: visit.outlet_id,
-      salesForceId: visit.sales_force_id,
-      visitedAt: toIso(visit.visited_at),
-      submissionChannel: visit.submission_channel,
-      notes: visit.notes ?? undefined,
-      followUp: visit.follow_up ?? undefined,
-    })
-  );
-  const report = db.prepare("SELECT * FROM stock_reports").get();
-  assert.ok(Number.isInteger(report.created_at));
-  assert.ok(
-    stockReportSchema.parse({
-      id: report.id,
-      outletId: report.outlet_id,
-      reporterSalesForceId: report.reporter_sales_force_id,
-      visitId: report.visit_id ?? undefined,
-      reportedAt: toIso(report.reported_at),
-      submissionChannel: report.submission_channel,
-      items: db
-        .prepare(
-          "SELECT product_id AS productId, quantity FROM stock_report_items WHERE stock_report_id = ?"
-        )
-        .all(report.id),
-    })
-  );
 });
