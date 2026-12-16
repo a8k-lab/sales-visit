@@ -33,12 +33,12 @@ const names: Record<string, string> = {
   supervisorUserId: "ID Supervisor",
   supervisorName: "Supervisor",
   supervisorStatus: "Status Supervisor",
-  supervisorRole: "Role Supervisor",
+  supervisorRole: "Peran Supervisor",
   accountStatus: "Status akun",
-  references: "Referensi penghapusan",
+  references: "Data terkait yang menghalangi penghapusan",
   createdAt: "Dibuat",
-  telegramId: "Telegram ID",
-  role: "Role",
+  telegramId: "ID Telegram",
+  role: "Peran",
   code: "Kode SF",
   row: "Baris",
   errors: "Validasi",
@@ -76,7 +76,7 @@ function continuation(
 }
 function stock(report: NamedStockReport): string[] {
   return [
-    `LAPORAN STOK ${displayId(report.id)}\nOutlet: ${displayId(report.outlet?.businessId ?? report.outletId)}${report.outlet?.name ? ` — ${label(report.outlet.name)}` : ""}\nPelapor: ${label(report.reporter?.name ?? report.reporterSalesForceId)}\n${report.reportedAt}\nVisit: ${report.visitId ? displayId(report.visitId) : "—"}`,
+    `Laporan stok ${displayId(report.id)}\nOutlet: ${displayId(report.outlet?.businessId ?? report.outletId)}${report.outlet?.name ? ` — ${label(report.outlet.name)}` : ""}\nPelapor: ${label(report.reporter?.name ?? report.reporterSalesForceId)}\n${report.reportedAt}\nKunjungan: ${report.visitId ? displayId(report.visitId) : "—"}`,
     ...report.items.map(
       (item) =>
         `${label(item.product?.name ?? item.productId)}: ${item.quantity}`
@@ -108,10 +108,11 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
     const data = await call<OperationalSummary>(ctx, "/dashboard/summary");
     if (data) await ctx.reply(summaryText(data));
   });
-  for (const [command, path, filters] of [
-    ["produk", "/products", ["q", "offset"]],
+  for (const [command, title, path, filters] of [
+    ["produk", "Produk", "/products", ["q", "offset"]],
     [
       "riwayatvisit",
+      "Riwayat kunjungan",
       "/visits",
       [
         "q",
@@ -135,7 +136,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
           .map((key) => key + "=NILAI")
           .join(
             " | "
-          )} [offset=ANGKA]\nIsi minimal satu filter. Nilai dengan spasi: salin token dari bot.`,
+          )} [offset=ANGKA]\nIsi minimal satu filter. Jika nilainya mengandung spasi, salin token dari bot.`,
         () => {
           const search = parameters(ctx.match, [...filters]);
           if (![...search.keys()].some((key) => key !== "offset"))
@@ -153,13 +154,13 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       );
       if (!page) return;
       await replyBlocks(ctx, [
-        `${command.toUpperCase()} — Total: ${page.total}`,
+        `${title} — Total: ${page.total}`,
         ...page.items.map((row) =>
           "visitedAt" in row
             ? `${displayId(row.id)}\n${label(row.member?.name ?? row.salesForceId)} → ${label(row.outlet?.name ?? row.outletId)}\n${row.visitedAt} · ${row.submissionChannel}\n${label(row.notes ?? "—")}\nLaporan stok: ${row.stockReportCount}`
             : `${label(row.name)} — ${displayId(row.id)}`
         ),
-        ...(!page.items.length ? ["Tidak ada data sesuai pencarian."] : []),
+        ...(!page.items.length ? ["Tidak ada hasil yang cocok."] : []),
         ...(Number(params.get("offset") ?? 0) + page.items.length < page.total
           ? [
               continuation(
@@ -208,7 +209,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
     await ctx.reply(
       row
         ? `${label(row.name)} — ${displayId(row.id)}`
-        : "Sales Force tidak ditemukan dalam cakupan akses."
+        : "Tidak ada Sales Force yang bisa Anda lihat dengan kode itu."
     );
   });
   bot.command("detailvisit", async (ctx) => {
@@ -224,7 +225,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
     );
     if (visit)
       await replyBlocks(ctx, [
-        `DETAIL VISIT ${displayId(visit.id)}\nSales Force: ${label(visit.member?.name ?? visit.salesForceId)}\nOutlet ID: ${label(visit.outlet?.businessId ?? visit.outletId)}\nNama Outlet: ${label(visit.outlet?.name ?? visit.outletId)}\nWaktu: ${visit.visitedAt}\nKanal: ${visit.submissionChannel}\nCatatan: ${label(visit.notes ?? "—")}\nTindak lanjut: ${label(visit.followUp ?? "—")}`,
+        `Detail kunjungan ${displayId(visit.id)}\nSales Force: ${label(visit.member?.name ?? visit.salesForceId)}\nID Outlet: ${label(visit.outlet?.businessId ?? visit.outletId)}\nNama Outlet: ${label(visit.outlet?.name ?? visit.outletId)}\nWaktu: ${visit.visitedAt}\nKanal pelaporan: ${visit.submissionChannel}\nCatatan: ${label(visit.notes ?? "—")}\nTindak lanjut: ${label(visit.followUp ?? "—")}`,
         visitReportSummary(visit),
         `Laporan stok terkait: ${visit.stockReports.length}${visit.stockReports.length === 100 ? "+" : ""}`,
         ...visit.stockReports
@@ -265,7 +266,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
     );
     if (page)
       await replyBlocks(ctx, [
-        `LAPORAN STOK — Total: ${page.total}`,
+        `Laporan stok — Total: ${page.total}`,
         ...page.items.map(
           (report) =>
             `${displayId(report.id)} · ${report.reportedAt}\nOutlet: ${displayId(report.outlet?.businessId ?? report.outletId)} · ${report.items.length} produk\nDetail: /detailstok ${displayId(report.id)}`
@@ -292,7 +293,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
         : !/^[1-9][0-9]{0,19}$/.test(id)
     )
       return ctx.reply(
-        "Penggunaan: /supervisor ID_TELEGRAM (atau ID Sandbox dalam Demo Mode)"
+        "Format: /supervisor ID_TELEGRAM\nDi mode demo, pakai ID sandbox."
       );
     const page = await call<{ items: Row[] }>(
       ctx,
@@ -307,15 +308,11 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       );
   });
   bot.command("detailstok", async (ctx) => {
-    const id = await parseOrUsage(
-      ctx,
-      "Penggunaan: /detailstok ID_LAPORAN",
-      () => {
-        const tokens = args(ctx.match);
-        if (tokens.length !== 1) throw new Error("args");
-        return decodeToken(tokens[0]!);
-      }
-    );
+    const id = await parseOrUsage(ctx, "Format: /detailstok ID_LAPORAN", () => {
+      const tokens = args(ctx.match);
+      if (tokens.length !== 1) throw new Error("args");
+      return decodeToken(tokens[0]!);
+    });
     if (!id) return;
     const report = await call<NamedStockReport>(
       ctx,
@@ -343,9 +340,9 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       );
       if (page)
         await replyBlocks(ctx, [
-          command.toUpperCase(),
+          "Penugasan Supervisor",
           ...page.items.map(record),
-          ...(!page.items.length ? ["Tidak ada data."] : []),
+          ...(!page.items.length ? ["Tidak ada penugasan yang cocok."] : []),
           ...(page.next
             ? [continuation(command, params, "after", page.next)]
             : []),
@@ -372,7 +369,8 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       );
       if (!input) return;
       const row = await call<Row>(ctx, "/supervisor-assignments", "PUT", input);
-      if (row) await ctx.reply(`Penugasan disimpan.\n${record(row)}`);
+      if (row)
+        await ctx.reply(`Perubahan penugasan tersimpan.\n${record(row)}`);
     });
   for (const [command, action] of [
     ["tambahsalesforce", "create"],
@@ -382,7 +380,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
     bot.command(command, async (ctx) => {
       const input = await parseOrUsage(
         ctx,
-        `Format: /${command} kode_sf ${action !== "delete" ? "nama " : ""}KONFIRMASI\nKode bisnis dipertahankan; hanya nama dapat diubah.`,
+        `Format: /${command} kode_sf ${action !== "delete" ? "nama " : ""}KONFIRMASI\nKode tetap. Jika mengubah data, hanya nama yang bisa diganti.`,
         () => {
           const tokens = args(ctx.match);
           if (
@@ -428,13 +426,13 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       );
       if (row !== undefined)
         await ctx.reply(
-          `Perubahan Sales Force disimpan. Periksa /salesforce.\nOperasi: ${op.operationId}`
+          `Perubahan Sales Force tersimpan.\nID permintaan: ${op.operationId}`
         );
     });
   bot.command("tambahakundemo", async (ctx) => {
     const input = await parseOrUsage(
       ctx,
-      "Format: /tambahakundemo admin|supervisor|sales_force TOKEN_NAMA [kode_sf] KONFIRMASI\nNama dengan spasi memakai token ~base64url. Hanya lingkungan demo yang diaktifkan.",
+      "Format: /tambahakundemo admin|supervisor|sales_force TOKEN_NAMA [kode_sf] KONFIRMASI\nJika nama mengandung spasi, pakai token ~base64url. Sertakan kode hanya untuk Sales Force. Hanya tersedia di mode demo yang mengizinkan perubahan.",
       () => {
         const tokens = args(ctx.match);
         if (
@@ -489,7 +487,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
   });
   bot.command("importpengguna", (ctx) =>
     ctx.reply(
-      "Kirim dokumen .xlsx (maksimal 256 KiB, 50 baris) dengan caption /importpengguna untuk pratinjau. Setelah memeriksa, kirim kembali dokumen dengan caption /importpengguna KONFIRMASI; tambah ADMIN jika ada role Admin. Unduh /templatepengguna."
+      "Unduh template dengan /templatepengguna.\nUntuk pratinjau, kirim berkas .xlsx (maksimal 256 KiB dan 50 baris) dengan keterangan /importpengguna.\nPeriksa hasilnya lalu kirim ulang berkas dengan keterangan /importpengguna KONFIRMASI. Jika ada akun Admin, gunakan /importpengguna KONFIRMASI ADMIN."
     )
   );
   bot.on("message:document", async (ctx) => {
@@ -501,14 +499,16 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       !doc.file_size ||
       doc.file_size > 262144
     )
-      return ctx.reply("Gunakan .xlsx maksimal 256 KiB.");
+      return ctx.reply("Kirim berkas .xlsx dengan ukuran maksimal 256 KiB.");
     const flags = args(caption).slice(1);
     if (
       flags.join(" ") !== "" &&
       flags.join(" ") !== "KONFIRMASI" &&
       flags.join(" ") !== "KONFIRMASI ADMIN"
     )
-      return ctx.reply("Caption: /importpengguna [KONFIRMASI [ADMIN]]");
+      return ctx.reply(
+        "Keterangan berkas: /importpengguna [KONFIRMASI [ADMIN]]"
+      );
     // Authorize before downloading Telegram content.
     const permitted = await call(ctx, "/admin/user-import/template");
     if (!permitted) return;
@@ -528,7 +528,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       length += value.length;
       if (length > 262144) {
         await reader.cancel();
-        return ctx.reply("Berkas terlalu besar.");
+        return ctx.reply("Ukuran berkas melebihi 256 KiB.");
       }
       chunks.push(value);
     }
@@ -546,7 +546,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       }>(ctx, "/admin/user-import/preview", "POST", input);
       if (preview)
         await replyBlocks(ctx, [
-          `PRATINJAU — Total ${preview.total}; valid ${preview.valid}; tidak valid ${preview.invalid}; duplikat ${preview.duplicates}`,
+          `Pratinjau impor — Total ${preview.total}; valid ${preview.valid}; tidak valid ${preview.invalid}; duplikat ${preview.duplicates}`,
           ...preview.rows.map((row) =>
             record({
               row: row.row,
@@ -557,7 +557,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
               errors: row.errors,
             })
           ),
-          "Belum disimpan. Periksa lalu kirim ulang dengan caption /importpengguna KONFIRMASI (tambahkan ADMIN jika ada akun Admin).",
+          "Impor belum disimpan. Periksa hasilnya, lalu kirim ulang berkas dengan keterangan /importpengguna KONFIRMASI. Jika ada akun Admin, gunakan /importpengguna KONFIRMASI ADMIN.",
         ]);
     } else {
       const op = await call<{ operationId: string; actorContext?: string }>(

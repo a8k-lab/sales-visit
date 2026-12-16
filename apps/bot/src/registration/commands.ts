@@ -22,35 +22,35 @@ const sandboxTargetSchema = rejectionSchema.safeExtend({
   telegramUserId: planningIdSchema,
 });
 const approvalUsage =
-  "Format: /approve TELEGRAM_ID admin|supervisor\natau /approve TELEGRAM_ID sales SALES_FORCE_ID\nPastikan identitas Sales Force sudah diverifikasi sebelum menyetujui.";
+  "Format: /approve TELEGRAM_ID admin|supervisor\natau /approve TELEGRAM_ID sales SALES_FORCE_ID\nVerifikasi identitas Sales Force sebelum menyetujui akun.";
 const errors = {
-  invalid: "Parameter tidak valid. Ketik /help untuk bantuan.",
-  forbidden: "Akses ditolak. Khusus administrator aktif.",
+  invalid: "Format perintah tidak sesuai. Ketik /help untuk bantuan.",
+  forbidden: "Akses ditolak. Perintah ini hanya untuk Admin aktif.",
   not_found: "Pengguna tidak ditemukan.",
   not_pending:
-    "Pengguna bukan berstatus pending. Keputusan tidak diubah (termasuk akun disabled).",
+    "Akun tidak sedang menunggu persetujuan. Keputusan sebelumnya tetap berlaku, termasuk untuk akun nonaktif.",
   sales_force_unavailable:
-    "Sales Force tidak ditemukan atau sudah terkait dengan akun lain. Hubungi administrator untuk verifikasi.",
+    "Sales Force tidak ditemukan atau sudah tertaut ke akun lain. Hubungi Admin untuk memeriksanya.",
   invalid_transition:
-    "Perubahan tidak valid. /setrole hanya untuk akun active; /disable dari active; /enable dari disabled. Akun pending harus disetujui, akun rejected tidak dapat diaktifkan.",
+    "Perubahan tidak berlaku untuk status akun ini. Pakai /setrole atau /disable untuk akun aktif, dan /enable untuk akun nonaktif. Setujui dulu akun yang masih menunggu. Akun yang ditolak tidak bisa diaktifkan.",
   protected_admin:
-    "Administrator aktif tidak dapat diturunkan role-nya atau dinonaktifkan melalui bot. Hubungi operator untuk prosedur pemulihan terpisah.",
+    "Bot tidak bisa menurunkan peran atau menonaktifkan Admin aktif. Hubungi operator untuk prosedur pemulihan.",
   last_admin:
-    "Admin aktif terakhir harus dipertahankan. Perubahan ditolak; gunakan prosedur pemulihan operator yang ditinjau terpisah.",
+    "Perubahan ditolak karena harus ada setidaknya satu Admin aktif. Hubungi operator untuk menjalankan prosedur pemulihan yang ditinjau terpisah.",
   association_locked:
-    "Asosiasi Sales Force yang sudah ada tidak dapat diganti melalui perintah ini. Verifikasi dan koordinasikan perubahan dengan operator.",
+    "Perintah ini tidak bisa mengganti tautan Sales Force yang sudah ada. Periksa tautan dan koordinasikan perubahan dengan operator.",
 };
 function statusMessage(account: Account | null): string {
-  if (!account) return "Kamu belum terdaftar. Gunakan /register.";
+  if (!account) return "Anda belum terdaftar. Ketik /register untuk mendaftar.";
   switch (account.status) {
     case "active":
-      return `Akun kamu sudah aktif dengan role ${account.role}.`;
+      return `Akun Anda aktif. Peran: ${account.role}.`;
     case "pending":
-      return "Registrasi berhasil atau sedang menunggu persetujuan admin (pending).";
+      return "Pendaftaran menunggu persetujuan Admin. Ketik /me untuk cek status.";
     case "rejected":
-      return "Registrasi kamu ditolak (rejected). Hubungi administrator; registrasi ulang belum tersedia.";
+      return "Pendaftaran Anda ditolak. Hubungi Admin. Pendaftaran ulang belum tersedia.";
     case "disabled":
-      return "Akun kamu sedang dinonaktifkan (disabled). Hubungi administrator.";
+      return "Akun Anda nonaktif. Hubungi Admin.";
   }
 }
 async function result<T>(
@@ -64,16 +64,16 @@ async function result<T>(
 function profile(account: Account): string {
   return [
     "━━━━━━━━━━━━━━━━━━━━",
-    "PROFIL PENGGUNA",
+    "Profil pengguna",
     "━━━━━━━━━━━━━━━━━━━━",
     account.realm === "demo"
-      ? `ID Akun Demo: ${account.id}\nReferensi sandbox / aktor: ${account.telegramUserId}`
-      : `Telegram ID: ${account.telegramUserId}`,
-    `Username: ${label(account.username ?? "-")}`,
+      ? `ID akun demo: ${account.id}\nID sandbox / aktor: ${account.telegramUserId}`
+      : `ID Telegram: ${account.telegramUserId}`,
+    `Nama pengguna: ${label(account.username ?? "-")}`,
     `Nama: ${label([account.firstName, account.lastName].filter(Boolean).join(" ")) || "-"}`,
-    `Role: ${account.role ?? "-"}`,
+    `Peran: ${account.role ?? "-"}`,
     `Status: ${account.status}`,
-    `Sales Force ID: ${label(account.salesForceId ?? "-")}`,
+    `Kode Sales Force: ${label(account.salesForceId ?? "-")}`,
     `Terdaftar: ${new Date(account.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`,
   ].join("\n");
 }
@@ -108,23 +108,21 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     );
     await ctx.reply(
       [
-        "Halo! Selamat datang di Sales Visit Bot.",
+        "Selamat datang di Sales Visit Bot.",
         "",
-        ...(!response.data
-          ? ["Gunakan /register untuk mendaftarkan akun."]
-          : []),
-        "Gunakan /me untuk melihat profil.",
-        "Gunakan /help untuk melihat panduan.",
+        ...(!response.data ? ["Ketik /register untuk mendaftar."] : []),
+        "Ketik /me untuk melihat profil.",
+        "Ketik /help untuk melihat perintah.",
         ...(canCreateVisit
           ? [
               demo.ok && demo.data && !demo.data.writable
-                ? "Gunakan /buatlaporankunjungan untuk mencoba simulasi laporan kunjungan tanpa mengubah data operasional. /salesvisit tetap dapat digunakan."
-                : "Gunakan /buatlaporankunjungan untuk membuat laporan kunjungan. /salesvisit tetap dapat digunakan.",
+                ? "Coba simulasi dengan /buatlaporankunjungan atau /salesvisit. Data operasional tidak berubah."
+                : "Buat laporan kunjungan dengan /buatlaporankunjungan atau /salesvisit.",
             ]
           : []),
         "",
         statusMessage(response.data),
-        "Layanan hanya melalui chat pribadi.",
+        "Gunakan bot di chat pribadi.",
       ].join("\n")
     );
   });
@@ -159,11 +157,11 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     const page = await result(ctx, await api.pending(actor(ctx), args[0]));
     if (!page) return;
     if (!page.accounts.length) {
-      await ctx.reply("Tidak ada permintaan registrasi.");
+      await ctx.reply("Tidak ada pendaftaran yang menunggu persetujuan.");
       return;
     }
     await replyBlocks(ctx, [
-      "DAFTAR PERMINTAAN REGISTRASI",
+      "Pendaftaran yang menunggu persetujuan",
       ...page.accounts.map(profile),
       ...(page.next ? [`Berikutnya: /pending ${page.next}`] : []),
     ]);
@@ -176,7 +174,9 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
         ? !planningIdSchema.safeParse(telegramId).success
         : !/^[1-9][0-9]{0,19}$/.test(telegramId)
     ) {
-      await ctx.reply("Penggunaan: /user ID_TELEGRAM");
+      await ctx.reply(
+        "Format: /user ID_TELEGRAM\nDi mode demo, pakai ID sandbox."
+      );
       return;
     }
     const response = await api.business(actor(ctx), {
@@ -188,16 +188,16 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     }
     const page = response.data as UserPage;
     await replyBlocks(ctx, [
-      page.items.length ? "DETAIL PENGGUNA" : "Pengguna tidak ditemukan.",
+      page.items.length ? "Detail pengguna" : "Pengguna tidak ditemukan.",
       ...page.items.map((account) =>
         [
           `Nama: ${label(account.displayName ?? [account.firstName, account.lastName].filter(Boolean).join(" ")) || "-"}`,
           account.realm === "demo"
             ? `ID Sandbox: ${account.sandboxIdentity ?? account.id}`
-            : `Telegram ID: ${account.telegramUserId}`,
-          `Role: ${account.role ?? "-"}`,
+            : `ID Telegram: ${account.telegramUserId}`,
+          `Peran: ${account.role ?? "-"}`,
           `Status: ${account.status}`,
-          `Sales Force ID: ${label(account.salesForceId ?? "-")}`,
+          `Kode Sales Force: ${label(account.salesForceId ?? "-")}`,
         ].join("\n")
       ),
     ]);
@@ -211,14 +211,14 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     };
     if (args.length > 3 || !(await validMutation(ctx, input, true))) {
       await ctx.reply(
-        "Format: /setrole TELEGRAM_ID admin|supervisor\natau /setrole TELEGRAM_ID sales SALES_FORCE_ID\nRole sales_force juga diterima. Verifikasi ID bisnis SF; asosiasi yang sudah ada tidak dapat diganti."
+        "Format: /setrole TELEGRAM_ID admin|supervisor\natau /setrole TELEGRAM_ID sales SALES_FORCE_ID\nAnda juga bisa memakai sales_force. Verifikasi kode Sales Force. Tautan yang sudah ada tidak bisa diganti."
       );
       return;
     }
     const account = await result(ctx, await api.setRole(actor(ctx), input));
     if (account)
       await ctx.reply(
-        `Role pengguna ${account.telegramUserId}: ${account.role}. Asosiasi Sales Force: ${label(account.salesForceId ?? "-")}.`
+        `Peran pengguna ${account.telegramUserId}: ${account.role}. Tautan Sales Force: ${label(account.salesForceId ?? "-")}.`
       );
   });
   for (const command of ["disable", "enable"] as const) {
@@ -232,7 +232,7 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
       const account = await result(ctx, await api[command](actor(ctx), input));
       if (account)
         await ctx.reply(
-          `Akun ${account.telegramUserId} ${account.status === "disabled" ? "dinonaktifkan" : "aktif kembali"}. Role dan asosiasi Sales Force dipertahankan. Pengulangan tidak membuat audit tambahan.`
+          `Akun ${account.telegramUserId} ${account.status === "disabled" ? "dinonaktifkan" : "aktif kembali"}. Peran dan tautan Sales Force tidak berubah. Mengulang perintah tidak menambah catatan audit.`
         );
     });
   }
@@ -250,12 +250,12 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     const account = await result(ctx, await api.approve(actor(ctx), input));
     if (!account) return;
     await ctx.reply(
-      `Pengguna ${account.telegramUserId} berhasil disetujui dengan role ${account.role}.`
+      `Pengguna ${account.telegramUserId} disetujui dengan peran ${account.role}.`
     );
     await notify(
       ctx,
       account,
-      `Registrasi kamu telah disetujui!\nRole: ${account.role}\nKetik /me untuk profil.`
+      `Pendaftaran Anda disetujui.\nPeran: ${account.role}\nKetik /me untuk profil.`
     );
   });
   bot.command("reject", async (ctx) => {
@@ -267,12 +267,8 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     }
     const account = await result(ctx, await api.reject(actor(ctx), input));
     if (!account) return;
-    await ctx.reply("Permintaan registrasi berhasil ditolak.");
-    await notify(
-      ctx,
-      account,
-      "Maaf, permintaan registrasi kamu ditolak oleh administrator."
-    );
+    await ctx.reply("Pendaftaran ditolak.");
+    await notify(ctx, account, "Admin menolak pendaftaran Anda.");
   });
 }
 async function notify(ctx: Context, account: Account, text: string) {
@@ -283,7 +279,7 @@ async function notify(ctx: Context, account: Account, text: string) {
     await ctx.api.sendMessage(account.telegramUserId, text);
   } catch {
     await ctx.reply(
-      "Keputusan tersimpan, tetapi notifikasi pengguna gagal. Pengguna dapat memeriksa /me."
+      "Keputusan tersimpan, tetapi notifikasi tidak terkirim. Pengguna bisa memeriksa status lewat /me."
     );
   }
 }

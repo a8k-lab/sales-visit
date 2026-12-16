@@ -107,11 +107,12 @@ export async function botBusiness(
   )
     return {
       ok: false,
-      error: "Akun telah berubah. Ulangi operasi dengan persona saat ini.",
+      error:
+        "Akun berganti. Jalankan lagi perintah dengan akun yang sedang aktif.",
     };
   const inDemo = selected !== "real";
   if (inDemo && !reading && !demoWriteEnabled(env))
-    return { ok: false, error: "Demo Mode hanya baca." };
+    return { ok: false, error: "Mode demo hanya baca." };
   const database = inDemo ? selected.database : env.DB;
   const identity = !inDemo
     ? await new IdentityOperations(env.DB, env).me(actor)
@@ -130,7 +131,8 @@ export async function botBusiness(
   if (expectedContext !== undefined && expectedContext !== actorContext)
     return {
       ok: false,
-      error: "Akun telah berubah. Ulangi operasi dengan persona saat ini.",
+      error:
+        "Akun berganti. Jalankan lagi perintah dengan akun yang sedang aktif.",
     };
   const issued = await issueSession(
     database,
@@ -181,10 +183,10 @@ export async function botBusiness(
               : undefined,
           error:
             response.status === 403 || response.status === 401
-              ? "Akses ditolak sesuai role atau cakupan penugasan."
+              ? "Akses ditolak. Periksa peran dan penugasan akun Anda."
               : response.status === 404
                 ? "Data tidak ditemukan."
-                : "Parameter, konflik data, atau operasi kedaluwarsa. Periksa data sebelum mencoba kembali.",
+                : "Permintaan tidak bisa diproses. Periksa format perintah dan data terbaru sebelum mencoba lagi. Permintaan lama mungkin sudah kedaluwarsa.",
         };
   } finally {
     await database

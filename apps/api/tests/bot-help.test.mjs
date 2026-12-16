@@ -106,8 +106,8 @@ function check(profile, demo, expected) {
     assert.equal(
       create.description,
       demo?.ok && demo.data
-        ? "Simulasi laporan kunjungan outlet"
-        : "Membuat laporan kunjungan outlet"
+        ? "Coba simulasi laporan kunjungan."
+        : "Buat laporan kunjungan."
     );
   assert.doesNotMatch(
     text,

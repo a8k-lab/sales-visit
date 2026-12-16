@@ -322,7 +322,10 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       await boot();
       db = await mf.getD1Database("DB", "api");
       await deliver(confirmation);
-      assert.match(await command(3, "/konfirmasi"), /berhasil disimpan/);
+      assert.match(
+        await command(3, "/konfirmasi"),
+        /Laporan kunjungan tersimpan/
+      );
       assert.equal(await count(), 1);
       const row = await db.prepare("SELECT * FROM visits").first();
       assert.equal(row.is_cvm_active, 0);
@@ -412,15 +415,15 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       const saved = await response.json();
       assert.equal(saved.reportingMonth, 12);
       assert.equal(saved.reportingYear, 2012);
-      assert.match(await command(3, "/summary"), /RINGKASAN SALES/);
-      assert.match(await command(2, "/summary"), /RINGKASAN SUPERVISOR/);
-      assert.match(await command(1, "/summary"), /RINGKASAN SISTEM/);
+      assert.match(await command(3, "/summary"), /Ringkasan Sales Force/);
+      assert.match(await command(2, "/summary"), /Ringkasan Supervisor/);
+      assert.match(await command(1, "/summary"), /Ringkasan sistem/);
       assert.match(await command(3, "/summary argument"), /Format: \/summary/);
       assert.equal(saved.stockReports.length, 1);
       assert.equal(saved.stockReports[0].items[0].quantity, 0);
       assert.match(
         await command(3, `/detailvisit ${saved.id}`),
-        /Saldo Digipos: Rp 1.000.000/
+        /Saldo DigiPOS: Rp 1.000.000/
       );
       assert.match(
         await command(8, `/detailvisit ${saved.id}`),
@@ -428,7 +431,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       );
       assert.match(
         await command(3, `/detailstok ${saved.stockReports[0].id}`),
-        /LAPORAN STOK/
+        /Laporan stok/
       );
       assert.match(
         await command(8, `/detailstok ${saved.stockReports[0].id}`),
@@ -572,7 +575,10 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
         )
         .bind(JSON.stringify(payload))
         .run();
-      assert.match(await command(3, "/konfirmasi"), /berhasil disimpan/);
+      assert.match(
+        await command(3, "/konfirmasi"),
+        /Laporan kunjungan tersimpan/
+      );
       assert.equal((await draft()).visit_id, id);
       assert.equal(
         (
@@ -625,8 +631,8 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       await command(3, "Rp 1.234.000");
       assert.equal((await draft()).step, "review");
       assert.match(deliveries.at(-1).text, /Langkah 18\/18/);
-      const confirm = button("Konfirmasi dan Simpan");
-      const cancel = button("Batalkan");
+      const confirm = button("Simpan laporan");
+      const cancel = button("Batal");
       const confirmed = await press(confirm);
       assert.match(confirmed.text, /Tanggal:.*WIB/);
       assert.match(confirmed.text, /ID Outlet: 000aBc/);
@@ -658,7 +664,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal((await draft()).step, "cancelled");
       await command(3, "/salesvisit");
       assert.equal((await draft()).step, "outlet");
-      await press(button("Batalkan"));
+      await press(button("Batal"));
       assert.equal((await draft()).step, "cancelled");
       await command(3, "/help");
       assert.ok(

@@ -72,10 +72,10 @@ export function summaryText(s: OperationalSummary): string {
   const count = formatCount;
   const title =
     s.role === "sales_force"
-      ? "SALES"
+      ? "Sales Force"
       : s.role === "supervisor"
-        ? "SUPERVISOR"
-        : "SISTEM";
+        ? "Supervisor"
+        : "sistem";
   const period = new Intl.DateTimeFormat("id-ID", {
     month: "long",
     year: "numeric",
@@ -84,21 +84,21 @@ export function summaryText(s: OperationalSummary): string {
   const filled = Math.round(s.today.percentage / 10);
   const name = [...s.name.replace(/[\r\n\t]/g, " ")].slice(0, 100).join("");
   return [
-    `📊 RINGKASAN ${title}\n━━━━━━━━━━━━━━━━━━━━`,
-    `Nama: ${name}${s.salesForceId ? `\nKode SF: ${[...s.salesForceId].slice(0, 256).join("")}` : ""}\nPeriode: ${period}`,
+    `📊 Ringkasan ${title}\n━━━━━━━━━━━━━━━━━━━━`,
+    `Nama: ${name}${s.salesForceId ? `\nKode Sales Force: ${[...s.salesForceId].slice(0, 256).join("")}` : ""}\nPeriode: ${period}`,
     ...(s.users
       ? [
-          `👥 PENGGUNA\nAdmin: ${count(s.users.admin)}\nSupervisor: ${count(s.users.supervisor)}\nSales: ${count(s.users.sales_force)}\nPending: ${count(s.users.pending)}`,
+          `👥 Pengguna\nAdmin: ${count(s.users.admin)}\nSupervisor: ${count(s.users.supervisor)}\nSales Force: ${count(s.users.sales_force)}\nMenunggu persetujuan: ${count(s.users.pending)}`,
         ]
-      : [`👥 CAKUPAN\nSales Force: ${count(s.salesForce)}`]),
+      : [`👥 Cakupan\nSales Force: ${count(s.salesForce)}`]),
     `Outlet terjadwal: ${count(s.assignedOutlets)}`,
-    `📅 KUNJUNGAN HARI INI\nJadwal: ${count(s.today.scheduled)} outlet\nSelesai: ${count(s.today.completed)} outlet\nBelum Visit: ${count(s.today.remaining)} outlet\nProgress: ${formatProgress(s.today.percentage)}\n${"█".repeat(filled)}${"░".repeat(10 - filled)}`,
-    `📋 KUNJUNGAN BULAN INI\nTotal Visit: ${count(s.month.visits)}\nOutlet Visit: ${count(s.month.outlets)}\nTotal Belanja: ${s.month.totalPurchase === null ? "—" : formatRupiah(s.month.totalPurchase)}${s.month.missingPurchaseReports ? `\nBelanja belum tersedia: ${count(s.month.missingPurchaseReports)} laporan` : ""}`,
-    `🏪 OUTLET AKTIF\nCVM: ${count(s.activity.cvm)} outlet\nVoice: ${count(s.activity.voice)} outlet\nDigital: ${count(s.activity.digital)} outlet\nStatus belum tersedia: ${count(s.activity.unknown)} outlet`,
-    `📦 LAPORAN STOK\nHari Ini: ${count(s.stock.today)} laporan\nBulan Ini: ${count(s.stock.month)} laporan`,
+    `📅 Kunjungan hari ini\nJadwal: ${count(s.today.scheduled)} Outlet\nSelesai: ${count(s.today.completed)} Outlet\nBelum dikunjungi: ${count(s.today.remaining)} Outlet\nProgres: ${formatProgress(s.today.percentage)}\n${"█".repeat(filled)}${"░".repeat(10 - filled)}`,
+    `📋 Kunjungan bulan ini\nTotal kunjungan: ${count(s.month.visits)}\nOutlet berbeda yang dikunjungi: ${count(s.month.outlets)}\nTotal Belanja: ${s.month.totalPurchase === null ? "—" : formatRupiah(s.month.totalPurchase)}${s.month.missingPurchaseReports ? `\nBelanja belum tersedia: ${count(s.month.missingPurchaseReports)} laporan` : ""}`,
+    `🏪 Outlet aktif\nCVM: ${count(s.activity.cvm)} Outlet\nVoice: ${count(s.activity.voice)} Outlet\nDigital: ${count(s.activity.digital)} Outlet\nStatus belum tersedia: ${count(s.activity.unknown)} Outlet`,
+    `📦 Laporan stok\nHari ini: ${count(s.stock.today)} laporan\nBulan ini: ${count(s.stock.month)} laporan`,
     ...(s.role === "sales_force"
       ? [
-          `/jadwal — Jadwal kunjungan${s.readOnly ? "" : "\n/salesvisit — Input kunjungan"}`,
+          `/jadwal — Jadwal kunjungan${s.readOnly ? "" : "\n/salesvisit — Buat laporan kunjungan"}`,
         ]
       : []),
   ].join("\n\n");

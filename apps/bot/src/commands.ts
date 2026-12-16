@@ -23,7 +23,7 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
     ) {
       await ctx
         .answerCallbackQuery({
-          text: "Gunakan tombol di chat pribadi milikmu.",
+          text: "Gunakan tombol di chat pribadi Anda dengan bot.",
         })
         .catch(() => {});
       return;
@@ -36,7 +36,7 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
         )
       ) {
         await ctx.reply(
-          "Gunakan chat pribadi dengan bot untuk registrasi dan administrasi."
+          "Buka chat pribadi dengan bot untuk mendaftar atau mengelola akun."
         );
       }
       return;
@@ -49,7 +49,7 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
   bot.on("callback_query", async (ctx) => {
     await ctx
       .answerCallbackQuery({
-        text: "Tombol tidak tersedia. Ketik /help untuk perintah saat ini.",
+        text: "Tombol ini tidak tersedia. Ketik /help untuk melihat perintah yang bisa dipakai.",
       })
       .catch(() => {});
   });
@@ -67,7 +67,7 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
   businessCommands(bot, api);
   bot.on("message:text", (ctx) =>
     ctx.reply(
-      "Ketik /help untuk melihat perintah. Sales Force aktif dapat membuat laporan: /buatlaporankunjungan (atau /salesvisit). Jawab pertanyaan dengan teks biasa; /batal untuk membatalkan."
+      "Ketik /help untuk melihat perintah. Sales Force aktif bisa membuat laporan lewat /buatlaporankunjungan atau /salesvisit. Jawab dengan teks biasa. Ketik /batal untuk berhenti."
     )
   );
 }

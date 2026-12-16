@@ -326,18 +326,15 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       }
       assert.match(
         menu().find((c) => c.command === "buatlaporankunjungan").description,
-        /Simulasi/
+        /simulasi laporan kunjungan/
       );
       await command("/help");
       for (const name of visitCommands)
         assert.match(text(), new RegExp("/" + name));
       await command("/start");
-      assert.match(text(), /simulasi laporan kunjungan/);
+      assert.match(text(), /Coba simulasi dengan \/buatlaporankunjungan/);
       await command("/buatlaporankunjungan");
-      assert.match(
-        text(),
-        /Anda dapat mencoba seluruh proses pembuatan laporan kunjungan/
-      );
+      assert.match(text(), /Coba proses laporan kunjungan sampai selesai/);
       const key = (await demoDraft()).submission_key;
       await command("/salesvisit");
       assert.equal((await demoDraft()).submission_key, key);
@@ -375,15 +372,15 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       await deliver(callback(button("Ya")));
       await command("Rp 1.234.000");
       assert.equal((await demoDraft()).step, "review");
-      assert.match(text(), /KONFIRMASI SIMULASI/);
-      confirmation = callback(button("Konfirmasi Simulasi"));
+      assert.match(text(), /Konfirmasi simulasi/);
+      confirmation = callback(button("Konfirmasi simulasi"));
       await Promise.all([deliver(confirmation), deliver(confirmation)]);
       assert.match(
         text(),
-        /✅ Simulasi laporan kunjungan berhasil\.\n\nLaporan ini merupakan simulasi dalam Demo Mode dan tidak disimpan sebagai data operasional\./
+        /✅ Simulasi laporan kunjungan selesai\. Laporan tidak disimpan sebagai data operasional\./
       );
       for (const label of [
-        "Saldo Digipos: Rp 0",
+        "Saldo DigiPOS: Rp 0",
         "Perdana SA",
         "VF Data",
         "VF Voice",
@@ -394,7 +391,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
         "Minggu ke-2",
       ])
         assert.ok(text().includes(label), label);
-      assert.doesNotMatch(text(), /Kunjungan berhasil disimpan|ID: visit-/);
+      assert.doesNotMatch(text(), /Laporan kunjungan tersimpan|ID: visit-/);
       assert.equal((await demoDraft()).step, "submitted");
       const revision = (await demoDraft()).revision;
       await deliver(confirmation);
@@ -435,7 +432,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       await command("/batal");
       assert.equal((await demoDraft()).step, "cancelled");
       await command("/salesvisit");
-      await deliver(callback(button("Batalkan")));
+      await deliver(callback(button("Batal")));
       assert.equal((await demoDraft()).step, "cancelled");
       await command("/demo_login demo-sf-01", 901);
       await command("/salesvisit", 901);
@@ -449,10 +446,10 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       assert.ok(hasCommands());
       assert.equal(
         menu().find((c) => c.command === "buatlaporankunjungan").description,
-        "Membuat laporan kunjungan outlet"
+        "Buat laporan kunjungan."
       );
       await deliver(confirmation);
-      assert.match(text(), /Sesi simulasi telah berakhir/);
+      assert.match(text(), /Sesi simulasi berakhir/);
       assert.deepEqual(await realDraft(), frozenReal);
       assert.deepEqual(await snapshot(), baseline);
     }
@@ -470,12 +467,9 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
         )
         .bind(expired - 3600000, expired)
         .run();
-      assert.match(
-        await command("/konfirmasi"),
-        /Sesi simulasi telah berakhir/
-      );
+      assert.match(await command("/konfirmasi"), /Sesi simulasi berakhir/);
       assert.equal(await demoDraft(), null);
-      assert.match(await command("0"), /Sesi simulasi telah berakhir/);
+      assert.match(await command("0"), /Sesi simulasi berakhir/);
       assert.equal(
         (
           await rpc({
@@ -515,9 +509,9 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
           kind === "boolean" ? "Tidak" : kind === "week" ? "1" : "0"
         );
       assert.equal((await realDraft()).step, "review");
-      assert.match(button("Konfirmasi dan Simpan"), /^vw:/);
-      await deliver(callback(button("Konfirmasi dan Simpan")));
-      assert.match(text(), /Kunjungan berhasil disimpan/);
+      assert.match(button("Simpan laporan"), /^vw:/);
+      await deliver(callback(button("Simpan laporan")));
+      assert.match(text(), /Laporan kunjungan tersimpan/);
       const real = await realDraft();
       assert.ok(real.visit_id);
       const token = "a".repeat(64);
@@ -556,7 +550,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       await command("/demo_login custom-demo");
       assert.ok(hasCommands());
       await command("/salesvisit");
-      assert.match(text(), /Anda dapat mencoba seluruh proses/);
+      assert.match(text(), /Coba proses laporan kunjungan/);
       await command(demoOutlet.business_id);
       assert.equal((await demoDraft()).sales_force_id, "custom-sf");
       await command("/batal");

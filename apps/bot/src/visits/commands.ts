@@ -22,10 +22,10 @@ function keyboard(draft: VisitDraftView) {
   if (draft.step === "review")
     return buttons
       .text(
-        draft.simulation ? "Konfirmasi Simulasi" : "Konfirmasi dan Simpan",
+        draft.simulation ? "Konfirmasi simulasi" : "Simpan laporan",
         buttonData(draft, "c")
       )
-      .text("Batalkan", buttonData(draft, "x"));
+      .text("Batal", buttonData(draft, "x"));
   if (["submitted", "cancelled", "expired", "submitting"].includes(draft.step))
     return undefined;
   const question = visitQuestions.find(
@@ -41,7 +41,7 @@ function keyboard(draft: VisitDraftView) {
       .text("Tidak", buttonData(draft, "n"))
       .row();
   }
-  return buttons.text("Batalkan", buttonData(draft, "x"));
+  return buttons.text("Batal", buttonData(draft, "x"));
 }
 async function render(
   ctx: Context,
@@ -53,10 +53,10 @@ async function render(
       throw new Error("Visit service unavailable");
     await ctx.reply(
       result.code === "demo_expired"
-        ? "Sesi simulasi telah berakhir atau berubah. Gunakan /demo_login account_id untuk simulasi baru, atau /demo_logout untuk kembali ke akun Telegram."
+        ? "Sesi simulasi berakhir atau berubah. Gunakan /demo_login account_id untuk mulai lagi atau /demo_logout untuk kembali ke akun Telegram."
         : result.code === "forbidden"
-          ? "Akses ditolak. Hanya Sales Force aktif dapat melaporkan. Periksa /me."
-          : "Parameter tidak valid. Periksa /help."
+          ? "Akses ditolak. Hanya Sales Force aktif yang bisa membuat laporan. Ketik /me untuk memeriksa akun."
+          : "Perintah tidak sesuai. Ketik /help untuk bantuan."
     );
     return;
   }
@@ -64,25 +64,25 @@ async function render(
   const blocks: string[] = [];
   if (draft?.demo)
     blocks.push(
-      "🧪 Demo Mode — Data tersimpan di lingkungan Demo Development."
+      "🧪 Mode demo. Data hanya tersimpan di lingkungan demo Development."
     );
   if (draft?.simulation && draft.step !== "submitted")
     blocks.push(
       starting
         ? demoVisitNotice
-        : "🧪 Simulasi Demo Mode — tidak mengubah data operasional."
+        : "🧪 Simulasi. Data operasional tidak berubah."
     );
   if (notice)
     blocks.push(
       notice === "outlet_missing"
-        ? "Outlet tidak ditemukan atau tidak dapat diakses. Masukkan ID Outlet lain."
+        ? "Outlet tidak ditemukan atau tidak bisa diakses. Masukkan ID Outlet lain."
         : notice === "invalid_input"
-          ? "Jawaban tidak valid. Jawaban sebelumnya tetap tersimpan; coba lagi."
+          ? "Jawaban tidak valid. Periksa formatnya lalu coba lagi. Jawaban sebelumnya tetap tersimpan."
           : notice === "link_changed"
-            ? "Tautan Sales Force berubah. Gunakan /batal lalu /buatlaporankunjungan."
+            ? "Tautan Sales Force berubah. Ketik /batal lalu /buatlaporankunjungan."
             : notice === "busy"
-              ? "Pengiriman masih diproses. Periksa /konfirmasi."
-              : "Pesan atau tombol lama tidak diterapkan. Periksa langkah terbaru di bawah."
+              ? "Laporan masih diproses. Ketik /konfirmasi untuk memeriksa hasilnya."
+              : "Pesan atau tombol lama tidak berlaku. Ikuti langkah terbaru di bawah."
     );
   if (!draft)
     blocks.push("Mulai laporan dengan /buatlaporankunjungan atau /salesvisit.");
@@ -103,19 +103,19 @@ async function render(
       );
     } else
       blocks.push(
-        `Kunjungan berhasil disimpan. ID: ${draft.visitId}\nTanggal: ${date} WIB\nID Outlet: ${p.outletBusinessId ?? p.outletId ?? "—"}\nNama Outlet: ${p.outletName ?? "—"}\nPeriode: ${p.reportingWeek === undefined ? "—" : `Minggu ${p.reportingWeek}`} · ${calendar ? `${calendar.reportingMonth}/${calendar.reportingYear}` : "—"}\nTotal Belanja: ${p.totalPurchase === undefined ? "—" : formatRupiah(p.totalPurchase)}`
+        `Laporan kunjungan tersimpan. ID: ${draft.visitId}\nTanggal: ${date} WIB\nID Outlet: ${p.outletBusinessId ?? p.outletId ?? "—"}\nNama Outlet: ${p.outletName ?? "—"}\nPeriode: ${p.reportingWeek === undefined ? "—" : `Minggu ${p.reportingWeek}`} · ${calendar ? `${calendar.reportingMonth}/${calendar.reportingYear}` : "—"}\nTotal Belanja: ${p.totalPurchase === undefined ? "—" : formatRupiah(p.totalPurchase)}`
       );
   } else if (draft.step === "cancelled" || draft.step === "expired")
     blocks.push(
-      "Draf dibatalkan atau kedaluwarsa. Mulai lagi: /buatlaporankunjungan (atau /salesvisit)."
+      "Draf dibatalkan atau kedaluwarsa. Mulai lagi dengan /buatlaporankunjungan atau /salesvisit."
     );
   else if (draft.step === "submitting")
     blocks.push(
-      "Pengiriman sedang diproses. /konfirmasi untuk memeriksa hasil dengan aman."
+      "Laporan masih diproses. Ketik /konfirmasi untuk memeriksa hasilnya."
     );
   else if (draft.step === "outlet")
     blocks.push(
-      "Langkah 1/18 — Masukkan ID Outlet:\nNama outlet akan diambil otomatis. /batal untuk membatalkan."
+      "Langkah 1/18 — Masukkan ID Outlet.\nBot akan menampilkan nama Outlet. Ketik /batal untuk membatalkan."
     );
   else if (draft.step === "review") {
     const date = new Intl.DateTimeFormat("id-ID", {
@@ -124,7 +124,7 @@ async function render(
       timeStyle: "short",
     }).format(new Date(draft.payload.visitedAt!));
     blocks.push(
-      `Langkah 18/18 — 📋 ${draft.simulation ? "KONFIRMASI SIMULASI" : "KONFIRMASI KUNJUNGAN SALES"}\n\nOutlet ID: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...draft.payload, ...reportingCalendar(draft.payload.visitedAt!) })}\n\nApakah data sudah benar?\nKetik Y untuk ${draft.simulation ? "mengonfirmasi simulasi" : "menyimpan"} atau N untuk membatalkan, atau gunakan tombol.`
+      `Langkah 18/18 — 📋 ${draft.simulation ? "Konfirmasi simulasi" : "Konfirmasi laporan kunjungan"}\n\nID Outlet: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...draft.payload, ...reportingCalendar(draft.payload.visitedAt!) })}\n\nPeriksa data laporan.\nKetik Y untuk ${draft.simulation ? "mengonfirmasi simulasi" : "menyimpan"} atau N untuk membatalkan, atau gunakan tombol.`
     );
   } else {
     const index = visitQuestions.findIndex(
@@ -139,8 +139,8 @@ async function render(
       blocks.push(
         `Langkah ${index + 3}/18 — ${
           question[2] === "week"
-            ? "Pilih periode kunjungan:\n\n1. Minggu ke-1\n2. Minggu ke-2\n3. Minggu ke-3\n4. Minggu ke-4\n\nMasukkan angka 1–4 atau gunakan tombol."
-            : `${question[1]}:\n${question[2] === "boolean" ? "Pilih Ya atau Tidak (teks Y/N juga diterima)." : question[2] === "currency" ? "Masukkan Rupiah bulat, misalnya Rp 1.000.000. Nol diperbolehkan." : "Masukkan bilangan bulat nol atau lebih."}`
+            ? "Pilih minggu pelaporan. Ketik angka 1 sampai 4 atau gunakan tombol.\n\n1. Minggu ke-1\n2. Minggu ke-2\n3. Minggu ke-3\n4. Minggu ke-4"
+            : `${question[1]}:\n${question[2] === "boolean" ? "Pilih Ya atau Tidak, atau ketik Y atau N." : question[2] === "currency" ? "Masukkan rupiah tanpa pecahan, misalnya Rp1.000.000. Boleh isi 0." : "Masukkan bilangan bulat mulai dari 0."}`
         }`
       );
     }
@@ -178,7 +178,7 @@ export function visitCommands(bot: Bot, api: BotIdentityService) {
     );
     if (!match) {
       await ctx.reply(
-        "Tombol tidak valid. Gunakan /buatlaporankunjungan untuk melanjutkan draf."
+        "Tombol ini tidak berlaku. Ketik /buatlaporankunjungan untuk melanjutkan draf."
       );
       return;
     }
@@ -194,7 +194,7 @@ export function visitCommands(bot: Bot, api: BotIdentityService) {
       });
     } catch {
       await ctx.reply(
-        "Layanan belum tersedia. Draf tetap tersimpan. Gunakan /buatlaporankunjungan untuk melanjutkan atau /konfirmasi untuk memeriksa pengiriman."
+        "Layanan tidak tersedia. Draf tetap tersimpan. Ketik /buatlaporankunjungan untuk melanjutkan atau /konfirmasi untuk memeriksa hasil."
       );
     }
   });

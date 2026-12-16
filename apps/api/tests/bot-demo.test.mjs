@@ -109,7 +109,7 @@ test("demo uses grouped text IDs and explicit login; malformed commands, old cal
   );
   assert.match(
     last(),
-    /\/demo_login account_id[\s\S]*60 menit[\s\S]*konfigurasi Development/
+    /\/demo_login account_id[\s\S]*60 menit[\s\S]*\/demo_status/
   );
   assert.ok(deliveries.every((d) => !d.payload.reply_markup));
   const before = calls.length;
@@ -145,18 +145,18 @@ test("demo uses grouped text IDs and explicit login; malformed commands, old cal
   assert.equal(calls.at(-1)[2], "dynamic-2");
   assert.match(
     last(),
-    /Demo Mode aktif[\s\S]*Dynamic Name[\s\S]*Role: Sales Force[\s\S]*Sesi: 60 menit/
+    /Mode demo aktif[\s\S]*Dynamic Name[\s\S]*Peran: Sales Force[\s\S]*Sesi: 60 menit/
   );
   await message("/demo_login missing");
-  assert.match(last(), /tidak tersedia/);
+  assert.match(last(), /tidak bisa digunakan/);
   await message("/demo_status");
   assert.equal(calls.at(-1)[0], "status");
   await message("/demo_logout");
   assert.equal(calls.at(-1)[0], "logout");
-  assert.match(last(), /normal/);
+  assert.match(last(), /Bot memakai akun Telegram Anda/);
   unavailable = true;
   await message("/demo_login dynamic-2");
-  assert.match(last(), /Periksa \/demo_status/);
+  assert.match(last(), /Ketik \/demo_status/);
   items = Array.from({ length: 60 }, (_, i) => ({
     ...account,
     id: `account-${i}`,

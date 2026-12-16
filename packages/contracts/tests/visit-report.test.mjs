@@ -123,7 +123,7 @@ test("historical fields stay unavailable rather than zero", () => {
     submissionChannel: "web",
   });
   assert.equal(legacy.digiposBalance, undefined);
-  assert.match(visitReportSummary(legacy), /Saldo Digipos: —/);
+  assert.match(visitReportSummary(legacy), /Saldo DigiPOS: —/);
   assert.match(visitReportSummary(visitReport), /Stok: 0/);
   assert.match(visitReportSummary(visitReport), /CVM: Tidak/);
 });
