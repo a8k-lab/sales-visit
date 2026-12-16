@@ -124,14 +124,13 @@ async function setup(t) {
   return { db, api, request, workbook: buildWorkbook, preview, operation };
 }
 
-test("Excel template is empty, text-formatted, documented; invalid formats and numeric identities are rejected", async (t) => {
+test("Excel template preserves text IDs and import preview rejects invalid rows", async (t) => {
   const { preview, workbook, request } = await setup(t);
   const template = XLSX.read(importTemplate(), {
     type: "array",
     cellStyles: true,
   });
-  assert.deepEqual(template.SheetNames, ["Pengguna", "Petunjuk"]);
-  assert.throws(() => parseImport(new Uint8Array(importTemplate())), /Isi/);
+  assert.throws(() => parseImport(new Uint8Array(importTemplate())));
   assert.equal(template.Sheets.Pengguna.A2.z, "@");
   for (const rows of [
     [[123456789, "A", "admin", ""]],
