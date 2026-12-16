@@ -137,7 +137,7 @@ test("mount prepares once under Strict Mode; only an explicit click opens Telegr
   const { container } = await mount(t);
   assert.equal(calls, 1);
   assert.equal(button(container).disabled, true);
-  assert.equal(button(container).textContent, "Memuat...");
+  assert.equal(button(container).textContent, "Memuat…");
   assert.ok(!container.textContent.includes("Siapkan Login Telegram"));
   assert.equal(opens, 0);
   await act(async () => release(challenge()));
@@ -161,7 +161,9 @@ test("mount prepares once under Strict Mode; only an explicit click opens Telegr
   });
   assert.equal(finishes, 1);
   assert.equal(calls, 2, "a failed callback obtains a new challenge");
-  assert.ok(container.textContent.includes("Login ditolak"));
+  assert.ok(
+    container.textContent.includes("Tidak bisa masuk atau sesi berakhir")
+  );
 });
 
 test("initialization failure recovers through the primary interaction without the old preparation button", async (t) => {
@@ -174,7 +176,7 @@ test("initialization failure recovers through the primary interaction without th
   fixture.auth = () => assert.fail("must not open automatically");
   const { container } = await mount(t);
   await tick();
-  assert.ok(container.textContent.includes("Login tidak tersedia"));
+  assert.ok(container.textContent.includes("Belum bisa masuk"));
   assert.equal(button(container).textContent, "Masuk dengan Telegram");
   assert.ok(!container.textContent.includes("Siapkan Login Telegram"));
   await act(async () => button(container).click());
@@ -191,7 +193,7 @@ test("expired preparation is rejected, and a remount does not reuse a settled ch
   fixture.auth = () => assert.fail("must not open automatically");
   const first = await mount(t);
   await tick();
-  assert.ok(first.container.textContent.includes("Login tidak tersedia"));
+  assert.ok(first.container.textContent.includes("Belum bisa masuk"));
   await act(async () => button(first.container).click());
   assert.equal(calls, 2);
   // Test an actual fresh mount as the equivalent of a page reload. Unmount

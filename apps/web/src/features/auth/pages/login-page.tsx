@@ -23,7 +23,7 @@ export function LoginPage() {
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Ganti tema warna"
+            aria-label="Ganti tema"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           >
             <SunIcon className="hidden dark:block" />

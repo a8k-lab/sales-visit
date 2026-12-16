@@ -49,8 +49,8 @@ export function OutletsPage() {
         </h1>
         <p className="text-muted-foreground text-sm">
           {account?.role === "sales_force"
-            ? "Outlet terjadwal atau pernah Anda laporkan, beserta riwayat milik Anda."
-            : "Master Outlet dan riwayat operasional sesuai akses Anda."}
+            ? "Outlet yang terjadwal atau pernah Anda laporkan, beserta riwayat laporan Anda."
+            : "Data Outlet dan riwayat yang bisa Anda lihat."}
         </p>
       </div>
       {account?.role === "admin" && (
@@ -73,8 +73,7 @@ export function OutletsPage() {
             </Badge>
           </CardTitle>
           <CardDescription>
-            Nama dan ID bisnis Outlet. Buka detail untuk melihat No. RS dan
-            riwayat sesuai akses.
+            Buka detail Outlet untuk melihat No. RS dan riwayatnya.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
@@ -126,7 +125,7 @@ export function OutletsPage() {
           ) : (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>Tidak ada Outlet yang sesuai</EmptyTitle>
+                <EmptyTitle>Tidak ada Outlet yang cocok</EmptyTitle>
               </EmptyHeader>
             </Empty>
           )}

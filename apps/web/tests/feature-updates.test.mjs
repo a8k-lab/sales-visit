@@ -192,11 +192,11 @@ test("Supervisor grouped UI loading, full-team/SF search, empty/error and restor
   await act(async () => release());
   await tick();
   assert.match(view.container.textContent, /Supervisor: Andi Pratama/);
-  assert.match(view.container.textContent, /Total Sales Force: 2/);
-  assert.match(view.container.textContent, /Belum Ditugaskan/);
+  assert.match(view.container.textContent, /Jumlah Sales Force: 2/);
+  assert.match(view.container.textContent, /Belum ditugaskan/);
   assert.match(view.container.textContent, /Belum ada Sales Force/);
   const search = view.container.querySelector(
-    'input[placeholder="Cari nama Supervisor atau Sales Force..."]'
+    'input[placeholder="Cari nama Supervisor atau Sales Force"]'
   );
   await input(search, "  Andi  ");
   await tick(300);
@@ -260,18 +260,18 @@ test("User import dialog has accessible instructions, file limits and template a
   const view = await mount(ImportUsersDialog);
   await click(
     [...view.container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Import Pengguna"
+      (button) => button.textContent === "Impor pengguna"
     )
   );
   await tick();
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog);
   assert.match(dialog.textContent, /50 baris/);
-  assert.match(dialog.textContent, /Contoh hanya ada di lembar Petunjuk/);
+  assert.match(dialog.textContent, /Lihat contoh di lembar Petunjuk/);
   assert.equal(dialog.querySelector('input[type="file"]').accept, ".xlsx");
   assert.ok(
     [...dialog.querySelectorAll("button")].some(
-      (button) => button.textContent === "Download Template Excel"
+      (button) => button.textContent === "Unduh template Excel"
     )
   );
   await view.dispose();

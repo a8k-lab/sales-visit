@@ -26,11 +26,11 @@ import { EntrySelect } from "../components/entry-select";
 import { RupiahInput } from "../components/rupiah-input";
 import { loadVisitOutletOptions } from "../lib/visit-outlet-options";
 const sections = [
-  "Saldo Digipos",
+  "Saldo DigiPOS",
   "Perdana SA",
   "VF Data",
   "VF Voice",
-  "Outlet Aktif",
+  "Outlet aktif",
   "Total Belanja",
 ];
 export function NewVisitPage() {
@@ -65,9 +65,7 @@ export function NewVisitPage() {
       })
       .catch(() => {
         if (active)
-          setError(
-            "Izin pelaporan belum dapat diperiksa. Muat ulang untuk mencoba lagi."
-          );
+          setError("Izin pelaporan belum bisa diperiksa. Muat ulang halaman.");
       });
     return () => {
       active = false;
@@ -88,7 +86,7 @@ export function NewVisitPage() {
         if (active) {
           setOptions([]);
           setOptionsError(
-            "Daftar outlet belum dapat dimuat. Periksa koneksi lalu coba lagi."
+            "Daftar Outlet tidak bisa dimuat. Periksa koneksi lalu coba lagi."
           );
         }
       })
@@ -170,14 +168,14 @@ export function NewVisitPage() {
       for (const issue of parsed.error.issues)
         nextErrors[String(issue.path[0])] =
           issue.path[0] === "outletId"
-            ? "Pilih outlet yang dapat Anda akses."
+            ? "Pilih Outlet yang bisa Anda akses."
             : issue.path[0] === "visitedAt"
-              ? "Isi tanggal kunjungan yang valid."
+              ? "Periksa tanggal dan waktu kunjungan."
               : String(issue.path[0]).startsWith("is")
                 ? "Pilih Ya atau Tidak."
                 : issue.path[0] === "reportingWeek"
-                  ? "Pilih Minggu 1 sampai Minggu 4."
-                  : "Isi bilangan bulat 0 sampai 9.007.199.254.740.991; pecahan dan nilai negatif tidak diperbolehkan.";
+                  ? "Pilih minggu ke-1 sampai ke-4."
+                  : "Isi bilangan bulat dari 0 sampai 9.007.199.254.740.991.";
     setErrors(nextErrors);
     setError("");
     return !Object.keys(nextErrors).length && parsed.success
@@ -188,7 +186,7 @@ export function NewVisitPage() {
     if (sending.current) return;
     if (!allowed) {
       setError(
-        "Pratinjau valid. Demo Mode hanya baca; tidak ada data disimpan."
+        "Isian sudah sesuai. Mode demo hanya baca, jadi data tidak disimpan."
       );
       return;
     }
@@ -217,11 +215,11 @@ export function NewVisitPage() {
         key.current = crypto.randomUUID();
         if (cause.status === 404) setOptionsRevision((value) => value + 1);
         setError(
-          "Data atau izin tidak valid. Jawaban tetap tersimpan; periksa lalu coba lagi."
+          "Isian atau izin tidak sesuai. Isian Anda masih ada. Periksa lalu coba lagi."
         );
       } else
         setError(
-          "Hasil penyimpanan belum dapat dipastikan. Coba simpan lagi dengan data yang sama; duplikat dicegah."
+          "Hasil penyimpanan belum pasti. Simpan lagi dengan data yang sama agar tidak membuat laporan ganda."
         );
     } finally {
       sending.current = false;
@@ -229,15 +227,15 @@ export function NewVisitPage() {
     }
   }
   if (account?.role !== "sales_force")
-    return <p>Pelaporan hanya tersedia untuk Sales Force.</p>;
+    return <p>Hanya Sales Force yang bisa membuat laporan ini.</p>;
   if (allowed === null)
     return <p role="status">{error || "Memeriksa izin pelaporan…"}</p>;
   return (
     <section className="flex max-w-3xl flex-col gap-5">
-      <h1 className="text-2xl font-semibold">Buat Laporan Kunjungan</h1>
+      <h1 className="text-2xl font-semibold">Buat laporan kunjungan</h1>
       {!allowed && (
         <p role="status">
-          Demo Mode hanya baca. Anda dapat mencoba formulir tanpa menyimpan.
+          Mode demo hanya baca. Anda bisa mencoba formulir tanpa menyimpan.
         </p>
       )}
       {error && <p role="alert">{error}</p>}
@@ -248,7 +246,7 @@ export function NewVisitPage() {
           if (optionsLoading || optionsError || !selected) {
             setErrors((old) => ({
               ...old,
-              outletId: "Pilih outlet yang ditugaskan kepada Anda.",
+              outletId: "Pilih Outlet dari daftar tugas Anda.",
             }));
             return;
           }
@@ -262,7 +260,7 @@ export function NewVisitPage() {
             className="flex min-w-0 flex-col gap-6"
           >
             <FieldSet>
-              <FieldLegend>Informasi Kunjungan</FieldLegend>
+              <FieldLegend>Informasi kunjungan</FieldLegend>
               <p className="text-muted-foreground text-sm">
                 Sales Force: {account.name} · {account.salesForceId}
               </p>
@@ -273,7 +271,7 @@ export function NewVisitPage() {
                 disabled={optionsLoading || !!optionsError || !options.length}
                 error={
                   selectionUnavailable
-                    ? "Outlet yang dipilih tidak lagi ditugaskan kepada Anda. Pilih outlet lain."
+                    ? "Outlet ini tidak lagi ada di daftar tugas Anda. Pilih Outlet lain."
                     : errors.outletId
                 }
                 onChange={(id) => {
@@ -285,13 +283,9 @@ export function NewVisitPage() {
                   label: `${o.businessId ?? o.id} — ${o.name}`,
                 }))}
               />
-              {optionsLoading && (
-                <p role="status">Memuat outlet yang ditugaskan…</p>
-              )}
+              {optionsLoading && <p role="status">Memuat Outlet tugas Anda…</p>}
               {!optionsLoading && !optionsError && !options.length && (
-                <p role="status">
-                  Belum ada outlet yang ditugaskan kepada Anda.
-                </p>
+                <p role="status">Belum ada Outlet dalam daftar tugas Anda.</p>
               )}
               {optionsError && (
                 <div>
@@ -308,7 +302,7 @@ export function NewVisitPage() {
               {input(visitQuestions[0])}
               <Field data-invalid={!!errors.visitedAt}>
                 <FieldLabel htmlFor="visitedAt" required>
-                  Tanggal Kunjungan
+                  Tanggal dan waktu kunjungan
                 </FieldLabel>
                 <Input
                   id="visitedAt"

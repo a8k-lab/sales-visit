@@ -40,9 +40,7 @@ export function VisitDetailPage() {
   const reports = visit.stockReports;
   return (
     <>
-      {filters.submitted && (
-        <p role="status">Laporan kunjungan berhasil disimpan.</p>
-      )}
+      {filters.submitted && <p role="status">Laporan kunjungan tersimpan.</p>}
       <div>
         <Button
           nativeButton={false}
@@ -97,10 +95,10 @@ export function VisitDetailPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <UserIcon className="size-4" />
-              Sales Force dan informasi kunjungan
+              Rincian kunjungan
             </CardTitle>
             <CardDescription>
-              Petugas dan kanal pelaporan kunjungan.
+              Sales Force, waktu kunjungan, dan kanal pelaporan.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -169,18 +167,18 @@ export function VisitDetailPage() {
       >
         {[
           "Periode",
-          "Saldo Digipos",
+          "Saldo DigiPOS",
           "Perdana SA",
           "VF Data",
           "VF Voice",
-          "Outlet Aktif",
+          "Outlet aktif",
           "Total Belanja",
         ].map((section) => (
           <Card key={section}>
             <CardHeader>
               <CardTitle>{section}</CardTitle>
               <CardDescription>
-                Nilai — berarti belum tersedia pada laporan lama.
+                Tanda — berarti nilai belum tercatat di laporan lama.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -240,7 +238,7 @@ export function VisitDetailPage() {
             <Badge variant="secondary">{reports.length}</Badge>
           </div>
           <p className="text-muted-foreground text-sm">
-            Laporan yang dapat Anda akses, maksimal 100 terbaru. Jumlah sesuai
+            Maksimal 100 laporan terbaru yang bisa Anda lihat. Jumlahnya sesuai
             waktu pelaporan, bukan stok terkini.
           </p>
         </div>
@@ -258,8 +256,7 @@ export function VisitDetailPage() {
                 Belum ada laporan stok untuk kunjungan ini
               </EmptyTitle>
               <EmptyDescription>
-                Tidak ada laporan stok yang dapat Anda akses untuk kunjungan
-                ini.
+                Tidak ada laporan stok terkait yang bisa Anda lihat.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

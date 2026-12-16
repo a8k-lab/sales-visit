@@ -41,20 +41,20 @@ type Action = "approve" | "reject" | "role" | "disable" | "enable";
 const labels: Record<Action, string> = {
   approve: "Setujui",
   reject: "Tolak",
-  role: "Ubah role",
+  role: "Ubah peran",
   disable: "Nonaktifkan",
   enable: "Aktifkan kembali",
 };
 const consequences: Record<Action, string> = {
-  role: "Perubahan role langsung mengubah akses akun. Penugasan Supervisor tetap tersimpan, tetapi akses pemantauan hanya berlaku untuk Supervisor aktif. Promosi ke Admin memberikan hak pengelolaan penuh dan dilindungi dari penurunan role.",
+  role: "Akses berubah begitu peran disimpan. Penugasan tetap tercatat, tetapi hanya Supervisor aktif yang bisa memantau. Admin mendapat akses pengelolaan penuh dan perannya tidak bisa diturunkan.",
   disable:
-    "Akun akan langsung kehilangan akses Web dan Telegram Bot. Role, asosiasi Sales Force, serta penugasan Supervisor tetap tersimpan.",
+    "Akun langsung kehilangan akses ke Dashboard Web dan Telegram Bot. Peran, tautan Sales Force, dan penugasan Supervisor tetap tersimpan.",
   enable:
-    "Akun akan memperoleh kembali akses sesuai role dan penugasan yang tersimpan. Pastikan akses tersebut masih sesuai.",
+    "Akun mendapat kembali akses sesuai peran dan penugasan yang tersimpan. Pastikan aksesnya masih sesuai.",
   approve:
-    "Pilih satu role untuk memberikan akses akun. Identitas tetap berasal dari registrasi Telegram.",
+    "Pilih peran untuk menentukan akses akun. Identitas Telegram saat pendaftaran tidak berubah.",
   reject:
-    "Penolakan bersifat final. Akun tidak dapat diaktifkan atau mendaftar ulang melalui alur saat ini.",
+    "Penolakan tidak bisa dibatalkan. Akun tidak bisa diaktifkan atau mendaftar ulang lewat cara ini.",
 };
 const roles = ["admin", "supervisor", "sales_force"] as const;
 
@@ -162,12 +162,12 @@ export function AccountAction({
         }),
       });
       finishOperation(operationId);
-      message = `${labels[action]} akun ${accountName(row)} berhasil.`;
+      message = `Perubahan akun ${accountName(row)} tersimpan.`;
       setOpen(false);
     } catch (failure) {
       if (!operationId) {
         setError(
-          "Perubahan belum dikirim. Periksa koneksi dan hasil operasi sebelumnya."
+          "Perubahan belum dikirim. Periksa koneksi dan hasil permintaan sebelumnya."
         );
       } else if (
         failure instanceof SessionExpiredError ||
@@ -181,18 +181,18 @@ export function AccountAction({
           message =
             failure instanceof SessionExpiredError
               ? failure.message
-              : `Permintaan berakhir dengan HTTP ${failure.status}, tanpa respons sukses. Periksa data akun sebelum melakukan tindakan lagi.`;
+              : `Perubahan ditolak (${failure.status}). Periksa data akun sebelum membuat perubahan lain.`;
           setError(message);
         } catch {
           setError(
-            "Respons diterima, tetapi penanda operasi belum dapat dibersihkan. Periksa hasil operasi."
+            "Respons sudah diterima, tetapi status permintaan belum bisa diperbarui. Periksa hasilnya."
           );
         }
       } else {
         // Unknown HTTP errors (e.g. proxy 408), transport/JSON errors and 5xx may hide a
         // committed or still-running write. No account GET can unlock this.
         setError(
-          "Hasil perubahan belum pasti. Jangan kirim ulang; periksa hasil operasi."
+          "Hasil perubahan belum pasti. Periksa hasilnya dan jangan kirim ulang."
         );
       }
     } finally {
@@ -207,13 +207,13 @@ export function AccountAction({
       } catch {
         onMessage(
           message +
-            " Daftar belum dapat diperbarui. Muat ulang data sebelum melanjutkan."
+            " Daftar belum bisa diperbarui. Muat ulang data sebelum melanjutkan."
         );
       }
     }
   };
   const sfOptions = row.salesForceId
-    ? [{ id: row.salesForceId, name: "Asosiasi tersimpan" }]
+    ? [{ id: row.salesForceId, name: "Tautan tersimpan" }]
     : (options?.items ?? []);
   return (
     <Dialog
@@ -255,12 +255,12 @@ export function AccountAction({
             {demo
               ? consequences[action]
                   .replace(
-                    "Identitas tetap berasal dari registrasi Telegram.",
-                    "Identitas uji tetap berada di sandbox."
+                    "Identitas Telegram saat pendaftaran tidak berubah.",
+                    "Identitas uji hanya berlaku di sandbox."
                   )
                   .replace(
                     "hak pengelolaan penuh",
-                    "hak pengelolaan Pengguna dan Sales Force sandbox"
+                    "akses untuk mengelola pengguna dan Sales Force demo"
                   )
               : consequences[action]}
           </DialogDescription>
@@ -272,15 +272,15 @@ export function AccountAction({
         </p>
         {row.salesForceId && (
           <p className="text-muted-foreground text-sm">
-            Asosiasi Sales Force {row.salesForceId} dipertahankan dan tidak
-            dapat diganti.
+            Tautan Sales Force {row.salesForceId} tetap tersimpan dan tidak bisa
+            diganti.
           </p>
         )}
         {needsRole && (
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor={fieldId + "-role"} required>
-                Role akun
+                Peran akun
               </FieldLabel>
               <Select
                 items={roles.map((value) => ({
@@ -316,7 +316,7 @@ export function AccountAction({
             {role === "sales_force" && (
               <Field>
                 <FieldLabel htmlFor={fieldId + "-sf"} required>
-                  Master Sales Force
+                  Data Sales Force
                 </FieldLabel>
                 <Select
                   items={sfOptions.map((sf) => ({
@@ -361,14 +361,14 @@ export function AccountAction({
                   !loading &&
                   !sfOptions.length && (
                     <p>
-                      Belum ada Sales Force yang tersedia. Tambahkan master
-                      Sales Force terlebih dahulu.{" "}
+                      Belum ada Sales Force yang tersedia. Tambahkan Sales Force
+                      terlebih dahulu.{" "}
                       <Link
                         to="/master/sales-force"
                         search={{ q: "", after: "" }}
                         className="underline"
                       >
-                        Buka Kelola Sales Force
+                        Kelola Sales Force
                       </Link>
                     </p>
                   )
@@ -402,7 +402,7 @@ export function AccountAction({
               setOpen(false);
             }}
           >
-            {pendingOperation ? "Tutup — hasil belum pasti" : "Batal"}
+            {pendingOperation ? "Tutup (hasil belum pasti)" : "Batal"}
           </Button>
           {!pendingOperation && (
             <Button

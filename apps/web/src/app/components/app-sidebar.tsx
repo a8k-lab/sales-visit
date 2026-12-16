@@ -116,11 +116,11 @@ export function AppSidebar() {
                 render={
                   <SidebarMenuButton
                     size="lg"
-                    tooltip="Akun & keluar"
+                    tooltip="Akun dan keluar"
                     className="group-data-[collapsible=icon]:justify-center"
                   />
                 }
-                aria-label="Akun & keluar"
+                aria-label="Akun dan keluar"
               >
                 <UserGearIcon aria-hidden="true" />
                 <span className="grid min-w-0 text-left group-data-[collapsible=icon]:hidden">

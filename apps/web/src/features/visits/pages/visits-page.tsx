@@ -108,15 +108,14 @@ export function VisitsPage() {
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
-      setExportMessage("Laporan kunjungan berhasil diekspor.");
+      setExportMessage("Laporan kunjungan diekspor.");
     } catch (error) {
       const detail =
         error instanceof ApiError
           ? (error.details as { error?: string } | null)
           : null;
       setExportMessage(
-        detail?.error ??
-          "Ekspor belum berhasil. Periksa koneksi lalu coba lagi."
+        detail?.error ?? "Ekspor gagal. Periksa koneksi lalu coba lagi."
       );
     } finally {
       exportBusy.current = false;
@@ -146,8 +145,7 @@ export function VisitsPage() {
           Kunjungan
         </h1>
         <p className="text-muted-foreground max-w-2xl text-sm">
-          Tinjau kunjungan Outlet yang dilaporkan Sales Force melalui Dashboard
-          Web dan Telegram Bot.
+          Laporan kunjungan Sales Force dari Dashboard Web dan Telegram Bot.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -158,14 +156,14 @@ export function VisitsPage() {
           onClick={() => void exportExcel()}
         >
           <FileXlsIcon data-icon="inline-start" />
-          {exporting ? "Mengekspor…" : "Export Excel"}
+          {exporting ? "Mengekspor…" : "Ekspor ke Excel"}
         </Button>
         {own && (
           <Button
             nativeButton={false}
             render={<Link to="/visits/new" search={{}} />}
           >
-            Buat Laporan Kunjungan
+            Buat laporan kunjungan
           </Button>
         )}
       </div>
@@ -178,7 +176,7 @@ export function VisitsPage() {
               {data.total.toLocaleString("id-ID")} kunjungan
             </Badge>
           </div>
-          <CardDescription>Data operasional · Waktu dalam WIB</CardDescription>
+          <CardDescription>Waktu dalam WIB</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
           <FieldGroup className="gap-4">
@@ -189,7 +187,7 @@ export function VisitsPage() {
               <InputGroup>
                 <InputGroupInput
                   id="visit-search"
-                  placeholder="Cari ID / nama outlet, ID kunjungan, atau catatan…"
+                  placeholder="Cari ID atau nama Outlet, ID kunjungan, atau catatan"
                   value={filters.q}
                   onChange={(event) => update("q", event.target.value)}
                 />
@@ -327,7 +325,7 @@ export function VisitsPage() {
             </p>
             {filtered && (
               <Button variant="ghost" size="sm" onClick={reset}>
-                Hapus filter
+                Reset filter
               </Button>
             )}
           </div>
@@ -343,12 +341,12 @@ export function VisitsPage() {
                     : "Belum ada laporan kunjungan"}
                 </EmptyTitle>
                 <EmptyDescription>
-                  Coba kata kunci lain atau hapus filter untuk melihat semua
-                  kunjungan.
+                  Coba kata kunci lain atau pilih Reset filter untuk melihat
+                  semua kunjungan.
                 </EmptyDescription>
               </EmptyHeader>
               <Button variant="outline" onClick={reset}>
-                Hapus filter
+                Reset filter
               </Button>
             </Empty>
           ) : (
@@ -360,7 +358,7 @@ export function VisitsPage() {
                       <TableHead>Outlet / kunjungan</TableHead>
                       <TableHead>Sales Force</TableHead>
                       <TableHead>Waktu kunjungan</TableHead>
-                      <TableHead>Saldo Digipos</TableHead>
+                      <TableHead>Saldo DigiPOS</TableHead>
                       <TableHead>Periode / Total Belanja</TableHead>
                       <TableHead>Kanal pelaporan</TableHead>
                       <TableHead>Laporan stok</TableHead>
@@ -431,7 +429,7 @@ export function VisitsPage() {
                                 />
                               }
                             >
-                              Lihat Detail{" "}
+                              Lihat detail{" "}
                               <ArrowRightIcon data-icon="inline-end" />
                             </Button>
                           </TableCell>
@@ -464,7 +462,7 @@ export function VisitsPage() {
                         {visit.outlet?.businessId ?? visit.outletId}
                       </p>
                       <p className="text-sm">
-                        Saldo Digipos:{" "}
+                        Saldo DigiPOS:{" "}
                         {visit.digiposBalance === undefined
                           ? "—"
                           : formatRupiah(visit.digiposBalance)}
@@ -498,8 +496,8 @@ export function VisitsPage() {
           />
           <p className="text-muted-foreground flex items-start gap-2 text-xs">
             <ClipboardTextIcon className="size-4 shrink-0" />
-            Laporan stok bersifat opsional dan mencatat jumlah pada waktu
-            pelaporan, bukan stok terkini.
+            Laporan stok tidak wajib. Jumlahnya sesuai waktu pelaporan, bukan
+            stok terkini.
           </p>
         </CardContent>
       </Card>

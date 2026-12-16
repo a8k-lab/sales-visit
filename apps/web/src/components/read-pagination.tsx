@@ -13,7 +13,7 @@ export function ReadPagination({
 }) {
   return (
     <nav
-      aria-label="Halaman data"
+      aria-label="Navigasi halaman"
       className="flex flex-wrap items-center gap-3"
     >
       <Button
@@ -38,7 +38,7 @@ export function ReadPagination({
       </Button>
       {offset + 25 > 100000 && offset + count < total && (
         <p className="text-muted-foreground text-xs">
-          Batas halaman tercapai. Persempit filter.
+          Batas halaman tercapai. Persempit pencarian dengan filter.
         </p>
       )}
     </nav>

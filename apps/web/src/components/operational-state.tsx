@@ -11,7 +11,7 @@ import {
 export function OperationalPending() {
   return (
     <p role="status" className="text-muted-foreground p-6">
-      Memuat data operasional…
+      Memuat data…
     </p>
   );
 }
@@ -20,10 +20,9 @@ export function OperationalError() {
   return (
     <Empty>
       <EmptyHeader role="alert">
-        <EmptyTitle>Data belum dapat dimuat</EmptyTitle>
+        <EmptyTitle>Data tidak bisa dimuat</EmptyTitle>
         <EmptyDescription>
-          Periksa koneksi dan sesi Anda, lalu coba lagi. Tidak ada data contoh
-          yang ditampilkan.
+          Periksa koneksi lalu coba lagi. Jika sesi berakhir, masuk kembali.
         </EmptyDescription>
       </EmptyHeader>
       <Button onClick={() => void router.invalidate()}>Coba lagi</Button>

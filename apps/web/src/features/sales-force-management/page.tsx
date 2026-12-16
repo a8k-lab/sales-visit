@@ -42,8 +42,8 @@ export function SalesForceManagementPage() {
         </h1>
         <p className="text-muted-foreground text-sm">
           {account?.demo
-            ? "Kelola master Sales Force sandbox dan tautkan hanya ke pengguna demo melalui Pengguna & Akses."
-            : "Kelola master bisnis Sales Force. Akun didaftarkan secara mandiri melalui Telegram, lalu disetujui melalui Pengguna & Akses."}
+            ? "Kelola data Sales Force demo. Tautkan hanya ke akun demo di Pengguna dan akses."
+            : "Kelola data Sales Force. Anggota tim mendaftar lewat Telegram Bot. Setujui akun mereka di Pengguna dan akses."}
         </p>
       </div>
       {canWrite && (
@@ -77,7 +77,7 @@ export function SalesForceManagementPage() {
           <EmptyHeader>
             <EmptyTitle>Belum ada Sales Force yang sesuai</EmptyTitle>
             <EmptyDescription>
-              Tambahkan master Sales Force baru atau ubah pencarian.
+              Tambahkan Sales Force atau coba kata kunci lain.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -87,7 +87,7 @@ export function SalesForceManagementPage() {
             <TableRow>
               <TableHead>Nama</TableHead>
               <TableHead>Kode (tetap)</TableHead>
-              <TableHead>Asosiasi akun</TableHead>
+              <TableHead>Tautan akun</TableHead>
               <TableHead>Supervisor</TableHead>
               <TableHead>Dibuat (WIB)</TableHead>
               <TableHead>Tindakan</TableHead>

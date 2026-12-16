@@ -34,7 +34,7 @@ export function validateEntry(value: VisitEntry): EntryErrors {
     new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16) !==
       value.visitedAt
   ) {
-    errors.visitedAt = "Isi tanggal dan waktu kunjungan yang valid (WIB).";
+    errors.visitedAt = "Periksa tanggal dan waktu kunjungan (WIB).";
   }
   if (value.includeStock) {
     if (!value.rows.length)
@@ -52,7 +52,7 @@ export function validateEntry(value: VisitEntry): EntryErrors {
         !Number.isSafeInteger(Number(row.quantity))
       ) {
         errors[`${row.id}.quantity`] =
-          "Isi jumlah berupa bilangan bulat nol atau lebih.";
+          "Isi jumlah dengan bilangan bulat mulai dari 0.";
       }
     }
   }

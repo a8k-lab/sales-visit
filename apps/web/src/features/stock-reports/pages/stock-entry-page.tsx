@@ -46,7 +46,7 @@ export function StockEntryPage() {
         if (active) setAllowed(r.allowed);
       })
       .catch(() => {
-        if (active) setError("Izin pelaporan belum dapat diperiksa.");
+        if (active) setError("Izin pelaporan belum bisa diperiksa.");
       });
     return () => {
       active = false;
@@ -88,8 +88,7 @@ export function StockEntryPage() {
           }
         })
         .catch(() => {
-          if (active)
-            setError("Pencarian gagal. Ubah pencarian untuk mencoba lagi.");
+          if (active) setError("Pencarian gagal. Coba kata kunci lain.");
         });
     }, 250);
     return () => {
@@ -106,7 +105,7 @@ export function StockEntryPage() {
         next[`${row.id}.product`] = "Pilih produk yang berbeda.";
       seen.add(row.productId);
       if (parseQuantity(row.quantity) === undefined)
-        next[`${row.id}.quantity`] = "Isi bilangan bulat nol atau lebih.";
+        next[`${row.id}.quantity`] = "Isi bilangan bulat mulai dari 0.";
     }
     if (!rows.length) next.rows = "Tambahkan minimal satu produk.";
     const parsed = createStockReportSchema.safeParse({
@@ -120,13 +119,13 @@ export function StockEntryPage() {
     });
     if (!parsed.success)
       for (const issue of parsed.error.issues)
-        next[String(issue.path[0])] = "Isi nilai yang valid.";
+        next[String(issue.path[0])] = "Periksa kembali isian Anda.";
     setErrors(next);
     if (!frozen.current && (!parsed.success || Object.keys(next).length))
       return;
     if (!allowed) {
       setError(
-        "Pratinjau valid. Demo Mode hanya baca; laporan tidak disimpan."
+        "Isian sudah sesuai. Mode demo hanya baca, jadi laporan tidak disimpan."
       );
       return;
     }
@@ -150,7 +149,7 @@ export function StockEntryPage() {
         key.current = crypto.randomUUID();
       }
       setError(
-        "Laporan belum tersimpan atau hasil belum dapat dipastikan. Jawaban tetap tersedia; coba lagi."
+        "Laporan belum tersimpan atau hasilnya belum pasti. Isian Anda masih ada. Coba lagi."
       );
     } finally {
       busy.current = false;
@@ -160,7 +159,7 @@ export function StockEntryPage() {
   if (saved)
     return (
       <section>
-        <p role="status">Laporan stok berhasil disimpan.</p>
+        <p role="status">Laporan stok tersimpan.</p>
         <Button
           nativeButton={false}
           render={
@@ -173,9 +172,9 @@ export function StockEntryPage() {
     );
   return (
     <section className="flex max-w-3xl flex-col gap-5">
-      <h1 className="text-2xl font-semibold">Input laporan stok</h1>
+      <h1 className="text-2xl font-semibold">Buat laporan stok</h1>
       {allowed === false && (
-        <p>Demo Mode hanya baca. Formulir dapat dicoba tanpa menyimpan.</p>
+        <p>Mode demo hanya baca. Anda bisa mencoba formulir tanpa menyimpan.</p>
       )}
       {error && <p role="alert">{error}</p>}
       <form
@@ -192,7 +191,7 @@ export function StockEntryPage() {
           >
             <Field>
               <FieldLabel htmlFor="stock-outlet-search">
-                Cari ID atau Nama Outlet
+                Cari ID atau nama Outlet
               </FieldLabel>
               <Input
                 id="stock-outlet-search"

@@ -13,17 +13,17 @@ export function AdminGettingStarted() {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Mulai operasional tim</h2>
+          <h2>Siapkan tim Anda</h2>
         </CardTitle>
         <CardDescription>
-          Belum ada kunjungan pada periode ini. Panduan berikut dapat digunakan
-          bila tim baru mulai; bukan status kelengkapan pengaturan Anda.
+          Belum ada kunjungan pada periode ini. Jika tim baru mulai, ikuti
+          panduan ini.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm [&_a]:underline [&_a]:underline-offset-4">
           <li>
-            Tambahkan master di{" "}
+            Tambahkan data tim di{" "}
             <Link to="/master/sales-force" search={{ q: "", after: "" }}>
               Kelola Sales Force
             </Link>
@@ -36,17 +36,17 @@ export function AdminGettingStarted() {
               to="/users"
               search={{ after: "", pendingAfter: "", status: "" }}
             >
-              Pengguna & Akses
+              Pengguna dan akses
             </Link>
             .
           </li>
           <li>
             Atur <Link to="/supervisor-assignments">Penugasan Supervisor</Link>{" "}
-            untuk akses pemantauan.
+            untuk menentukan akses pemantauan.
           </li>
           <li>
-            Mulai mencatat kunjungan melalui Telegram Bot. Pelaporan Web belum
-            tersedia.
+            Minta Sales Force membuat laporan kunjungan melalui Dashboard Web
+            atau Telegram Bot.
           </li>
         </ol>
       </CardContent>

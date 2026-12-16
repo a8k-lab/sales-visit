@@ -139,7 +139,7 @@ export function LoginForm() {
         );
     } catch {
       if (mounted.current && attempt.current === current)
-        setMessage("Login tidak tersedia. Periksa koneksi lalu coba lagi.");
+        setMessage("Belum bisa masuk. Periksa koneksi lalu coba lagi.");
     } finally {
       if (mounted.current && attempt.current === current) {
         preparingRef.current = false;
@@ -187,12 +187,12 @@ export function LoginForm() {
         busyRef.current = false;
         setDemoBusy(false);
         setMessage(
-          "Login demo ditolak. Periksa koneksi dan status akun lalu coba lagi."
+          "Tidak bisa masuk dengan akun demo. Periksa koneksi dan status akun, lalu coba lagi."
         );
       }
     }
   }
-  function cancel(text = "Login dibatalkan. Silakan coba lagi.") {
+  function cancel(text = "Proses masuk dibatalkan. Coba lagi.") {
     attempt.current++;
     clearTimeout(timer.current);
     window.Telegram?.Login.close();
@@ -221,12 +221,12 @@ export function LoginForm() {
     busyRef.current = true;
     setBusy(true);
     setMessage(
-      "Selesaikan login di jendela Telegram. Jika tidak muncul, izinkan popup."
+      "Selesaikan proses masuk di jendela Telegram. Jika tidak muncul, izinkan pop-up."
     );
     timer.current = window.setTimeout(
       () =>
         cancel(
-          "Login kehabisan waktu atau popup diblokir. Izinkan popup lalu coba lagi."
+          "Waktu masuk habis atau pop-up diblokir. Izinkan pop-up lalu coba lagi."
         ),
       90000
     );
@@ -264,23 +264,25 @@ export function LoginForm() {
             .catch(() => {
               if (mounted.current && attempt.current === current)
                 cancel(
-                  "Login ditolak atau sesi berakhir. Pastikan akun telah disetujui Admin."
+                  "Tidak bisa masuk atau sesi berakhir. Pastikan Admin sudah menyetujui akun Anda."
                 );
             });
         }
       );
     } catch {
-      cancel("Popup tidak dapat dibuka. Izinkan popup lalu coba lagi.");
+      cancel(
+        "Jendela Telegram tidak bisa dibuka. Izinkan pop-up lalu coba lagi."
+      );
     }
   }
   return (
     <Card>
       <CardHeader className="text-center">
         <CardTitle className="text-xl">
-          <h1>Selamat datang kembali</h1>
+          <h1>Masuk ke Sales Visit</h1>
         </CardTitle>
         <CardDescription>
-          Masuk dengan akun Telegram yang telah disetujui Admin.
+          Gunakan akun Telegram yang sudah disetujui Admin.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -289,7 +291,7 @@ export function LoginForm() {
             role="status"
             className="text-muted-foreground text-center text-sm"
           >
-            Sesi Anda telah berakhir. Silakan masuk kembali.
+            Sesi Anda berakhir. Masuk kembali untuk melanjutkan.
           </p>
         )}
         <Button
@@ -297,7 +299,7 @@ export function LoginForm() {
           onClick={ready ? open : () => void prepare()}
         >
           {preparing
-            ? "Memuat..."
+            ? "Memuat…"
             : verifying
               ? "Memverifikasi akun…"
               : busy
@@ -333,7 +335,7 @@ export function LoginForm() {
           onLogin={loginDemo}
         />
         <p className="text-muted-foreground text-center text-xs">
-          Pemantauan dan pelaporan operasional sesuai role akun.
+          Pantau aktivitas tim atau kirim laporan sesuai akses akun Anda.
         </p>
       </CardContent>
     </Card>

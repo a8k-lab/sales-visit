@@ -44,7 +44,7 @@ export function DashboardLayout() {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Ganti tema warna"
+                aria-label="Ganti tema"
                 onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               >
                 <SunIcon className="hidden dark:block" />
@@ -60,14 +60,14 @@ export function DashboardLayout() {
             {account?.demo && (
               <p role="status" className="text-muted-foreground text-sm">
                 {account.demo.writable
-                  ? "Demo Mode — Seluruh perubahan tersimpan di database demo dan tidak memengaruhi data akun asli."
-                  : "Demo Mode — Hanya baca; perubahan tidak disimpan dan laporan Telegram berupa simulasi."}
+                  ? "Mode demo. Perubahan hanya tersimpan di data demo, bukan di data akun asli."
+                  : "Mode demo hanya baca. Perubahan tidak disimpan. Laporan di Telegram hanya simulasi."}
               </p>
             )}
             <Outlet key={scope} />
           </div>
           <footer className="text-muted-foreground px-4 py-4 text-xs md:px-8">
-            Sales Visit · Data sesuai hak akses · Waktu dalam WIB.
+            Sales Visit · Waktu dalam WIB
           </footer>
         </SidebarInset>
       </SidebarProvider>

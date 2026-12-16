@@ -37,11 +37,11 @@ export function StockReportFields({
   return (
     <FieldSet>
       <FieldLegend>
-        {standalone ? "Produk yang dilaporkan" : "Laporan Stok (opsional)"}
+        {standalone ? "Produk yang dilaporkan" : "Laporan stok (opsional)"}
       </FieldLegend>
       <FieldDescription>
-        Kunjungan boleh dicatat tanpa laporan stok. Jumlah yang dilaporkan
-        adalah pengamatan, bukan stok terkini.
+        Laporan stok tidak wajib. Masukkan jumlah saat kunjungan, bukan stok
+        terkini.
       </FieldDescription>
       {!standalone && (
         <Button
@@ -136,8 +136,7 @@ export function StockReportFields({
             <PlusIcon data-icon="inline-start" /> Tambah produk
           </Button>
           <FieldDescription>
-            Isi bilangan bulat nol atau lebih. Setiap produk hanya boleh dipilih
-            sekali.
+            Isi bilangan bulat mulai dari 0. Pilih setiap produk satu kali.
           </FieldDescription>
         </FieldGroup>
       )}

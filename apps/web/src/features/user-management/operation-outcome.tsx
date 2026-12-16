@@ -52,14 +52,14 @@ function OperationLookup({
         outcome.status !== "not_committed"
       ) {
         setError(
-          "Hasil belum pasti. Permintaan masih dapat diproses. Periksa lagi beberapa saat; jangan kirim ulang."
+          "Hasil belum pasti. Permintaan mungkin masih diproses. Tunggu sebentar lalu periksa lagi. Jangan kirim ulang."
         );
         return;
       }
       const message =
         outcome.status === "committed"
-          ? "Perubahan sebelumnya tercatat. Data akun terbaru dapat berbeda jika ada perubahan lain."
-          : "Tidak ada perubahan tersimpan dari operasi sebelumnya dan operasi itu tidak dapat mengubah akun lagi. Periksa data sebelum membuat permintaan baru.";
+          ? "Perubahan sebelumnya tersimpan. Data akun mungkin sudah berubah lagi."
+          : "Permintaan sebelumnya berakhir tanpa mengubah akun. Periksa data sebelum membuat permintaan baru.";
       finishOperation(operationId);
       onMessage(message);
       onResolved?.();
@@ -70,12 +70,12 @@ function OperationLookup({
       } catch {
         onMessage(
           message +
-            " Daftar belum dapat diperbarui. Muat ulang data sebelum melanjutkan."
+            " Daftar belum bisa diperbarui. Muat ulang data sebelum melanjutkan."
         );
       }
     } catch {
       setError(
-        "Hasil belum dapat diverifikasi. Periksa koneksi atau masuk kembali sebagai Admin, lalu periksa hasil operasi."
+        "Hasil belum bisa diperiksa. Periksa koneksi atau masuk kembali sebagai Admin, lalu coba lagi."
       );
     } finally {
       setChecking(false);
@@ -84,11 +84,11 @@ function OperationLookup({
   return (
     <Empty>
       <EmptyHeader>
-        <EmptyTitle>Hasil perubahan akun belum dipastikan</EmptyTitle>
+        <EmptyTitle>Status perubahan akun belum pasti</EmptyTitle>
         <EmptyDescription>
-          Jangan kirim ulang perubahan. Periksa hasil operasi sebelumnya untuk
-          membuka tindakan akun lainnya. Menutup dialog atau memuat ulang
-          halaman tidak membatalkan permintaan.
+          Jangan kirim ulang. Periksa hasil permintaan sebelum mengubah akun
+          lain. Menutup dialog atau memuat ulang halaman tidak membatalkan
+          permintaan.
         </EmptyDescription>
       </EmptyHeader>
       {error && <p role="alert">{error}</p>}
@@ -97,7 +97,7 @@ function OperationLookup({
         disabled={disabled || checking}
         onClick={() => void check()}
       >
-        {checking ? "Memeriksa hasil…" : "Periksa hasil operasi"}
+        {checking ? "Memeriksa hasil…" : "Periksa hasil permintaan"}
       </Button>
     </Empty>
   );

@@ -227,26 +227,26 @@ test("central breadcrumb labels cover every dashboard route and enforce role-spe
     ])
   );
   rows.push(
-    ["/visits/private-uuid", "sales_force", "Monitoring", "Detail Kunjungan"],
-    ["/outlets/private-uuid/", "supervisor", "Data/Referensi", "Detail Outlet"],
+    ["/visits/private-uuid", "sales_force", "Pemantauan", "Detail kunjungan"],
+    ["/outlets/private-uuid/", "supervisor", "Data referensi", "Detail Outlet"],
     [
       "/stock-reports/private-uuid",
       "admin",
-      "Monitoring",
-      "Detail Laporan Stok",
+      "Pemantauan",
+      "Detail laporan stok",
     ]
   );
   assert.equal(
     dashboardBreadcrumb("/visits", "admin").parent.title,
-    "Monitoring"
+    "Pemantauan"
   );
   assert.equal(
     dashboardBreadcrumb("/directory", "admin", "stock-reports").parent.title,
-    "Monitoring"
+    "Pemantauan"
   );
   assert.equal(
     dashboardBreadcrumb("/outlets", "sales_force").parent.title,
-    "Data/Referensi"
+    "Data referensi"
   );
   for (const [path, role, parent, title, kind] of rows) {
     const page = dashboardBreadcrumb(path, role, kind);
@@ -296,11 +296,11 @@ test("breadcrumb UI follows navigation, preserves visit filters and links stock 
   const view = await mount(DashboardBreadcrumbs);
   assert.match(
     view.container.textContent,
-    /MonitoringDaftar KunjunganDetail Kunjungan/
+    /PemantauanDaftar kunjunganDetail kunjungan/
   );
   assert.equal(
     view.container.querySelector('[aria-current="page"]').textContent,
-    "Detail Kunjungan"
+    "Detail kunjungan"
   );
   assert.ok(
     view.container.querySelector('[data-slot="breadcrumb-separator"] svg')
@@ -317,7 +317,7 @@ test("breadcrumb UI follows navigation, preserves visit filters and links stock 
   await view.rerender();
   assert.match(
     view.container.textContent,
-    /MonitoringDaftar Laporan StokDetail Laporan Stok/
+    /PemantauanDaftar laporan stokDetail laporan stok/
   );
   assert.equal(
     view.container.querySelector("a").getAttribute("href"),
@@ -333,7 +333,7 @@ test("breadcrumb UI follows navigation, preserves visit filters and links stock 
   state.role = "admin";
   state.demo = { environment: "local", writable: true };
   await view.rerender();
-  assert.equal(view.container.textContent, "AdministrasiPengguna & Akses");
+  assert.equal(view.container.textContent, "AdministrasiPengguna dan akses");
   assert.equal(view.container.querySelector("a"), null);
   state.role = "sales_force";
   state.demo = undefined;
@@ -407,7 +407,7 @@ test("dedicated report form validates, retains failed input, retries the same id
     throw new Error("network");
   };
   await submit(view);
-  assert.match(view.container.textContent, /belum dapat dipastikan/);
+  assert.match(view.container.textContent, /belum pasti/);
   assert.equal(view.container.querySelector("#totalPurchase").value, "0");
   assert.equal(state.navigate.length, 0);
   let confirm;
@@ -475,7 +475,7 @@ test("assigned outlet selector loads every page, keeps string IDs and refuses un
   await tick();
   assert.equal(select.value, "");
   assert.doesNotMatch(select.textContent, /exclusive-to-another-sf/);
-  assert.match(view.container.textContent, /tidak lagi ditugaskan/);
+  assert.match(view.container.textContent, /tidak lagi ada di daftar tugas/);
   assert.equal(
     view.container.querySelector('button[type="submit"]').disabled,
     true
@@ -496,7 +496,7 @@ test("outlet selector has loading, empty and recoverable error states without a 
     });
   const view = await mount(NewVisitPage);
   await tick();
-  assert.match(view.container.textContent, /Memuat outlet yang ditugaskan/);
+  assert.match(view.container.textContent, /Memuat Outlet tugas Anda/);
   assert.equal(
     view.container.querySelector('button[type="submit"]').disabled,
     true
@@ -506,7 +506,7 @@ test("outlet selector has loading, empty and recoverable error states without a 
   state.optionWait = null;
   assert.match(
     view.container.textContent,
-    /Belum ada outlet yang ditugaskan kepada Anda/
+    /Belum ada Outlet dalam daftar tugas Anda/
   );
   assert.equal(
     view.container.querySelector('button[type="submit"]').disabled,
@@ -516,10 +516,7 @@ test("outlet selector has loading, empty and recoverable error states without a 
   state.optionFailure = true;
   const failed = await mount(NewVisitPage);
   await tick();
-  assert.match(
-    failed.container.textContent,
-    /Daftar outlet belum dapat dimuat/
-  );
+  assert.match(failed.container.textContent, /Daftar Outlet tidak bisa dimuat/);
   state.optionFailure = false;
   await act(async () =>
     [...failed.container.querySelectorAll("button")]
@@ -542,7 +539,7 @@ test("outlet selector has loading, empty and recoverable error states without a 
   await submit(revoked);
   await tick();
   assert.equal(state.posts.length, 1);
-  assert.match(revoked.container.textContent, /tidak lagi ditugaskan/);
+  assert.match(revoked.container.textContent, /tidak lagi ada di daftar tugas/);
   assert.equal(revoked.container.querySelector("#totalPurchase").value, "0");
   assert.equal(
     revoked.container.querySelector('button[type="submit"]').disabled,
@@ -632,7 +629,7 @@ test("demo form previews without POST or a false success", async () => {
   await tick(300);
   await fill(view);
   await submit(view);
-  assert.match(view.container.textContent, /Demo Mode hanya baca/);
+  assert.match(view.container.textContent, /Mode demo hanya baca/);
   assert.equal(state.posts.length, 0);
   assert.equal(state.navigate.length, 0);
   await view.dispose();
@@ -663,7 +660,7 @@ test("Stock Report creation keeps its linked Visit optional and invalidates dash
   assert.equal(state.stockPosts.length, 1);
   assert.equal(JSON.parse(state.stockPosts[0].body).visitId, undefined);
   assert.equal(state.invalidations, before + 1);
-  assert.match(view.container.textContent, /Laporan stok berhasil disimpan/);
+  assert.match(view.container.textContent, /Laporan stok tersimpan/);
   await view.dispose();
 });
 
@@ -698,14 +695,14 @@ test("schedule actions preserve the opaque outlet key and link completed records
   assert.ok(
     links.some(
       (a) =>
-        a.textContent === "Buat Laporan" &&
+        a.textContent === "Buat laporan" &&
         a.getAttribute("href") === "/visits/new?outlet=outlet-a"
     )
   );
   assert.ok(
     links.some(
       (a) =>
-        a.textContent === "Lihat Detail" &&
+        a.textContent === "Lihat detail" &&
         a.getAttribute("href") === "/visits/visit-b?"
     )
   );
@@ -719,13 +716,15 @@ test("dashboard renders distinct monthly outlets, current completion progress an
   assert.equal(view.container.querySelector("progress").value, 62.5);
   const cards = [...view.container.querySelectorAll('[data-slot="card"]')];
   assert.ok(
-    cards.some((c) => /Outlet unik dikunjungi bulan ini18/.test(c.textContent))
+    cards.some((c) =>
+      /Outlet berbeda yang dikunjungi bulan ini18/.test(c.textContent)
+    )
   );
   assert.ok(cards.some((c) => /Kunjungan bulan ini24/.test(c.textContent)));
   for (const title of [
-    "Buat Laporan Kunjungan",
-    "Jadwal Kunjungan",
-    "Daftar Kunjungan",
+    "Buat laporan kunjungan",
+    "Jadwal kunjungan",
+    "Daftar kunjungan",
     "Daftar Outlet",
   ])
     assert.match(view.container.textContent, new RegExp(title));
@@ -773,17 +772,14 @@ test("history retains range filters through pagination and offers a clear reset;
   assert.equal(updated.dateTo, "2026-11-27");
   await act(async () =>
     [...history.container.querySelectorAll("button")]
-      .find((b) => b.textContent === "Hapus filter")
+      .find((b) => b.textContent === "Reset filter")
       .click()
   );
   assert.deepEqual(state.navigate.at(-1).search, {});
   await history.dispose();
   state.data = visit;
   const detail = await mount(VisitDetailPage);
-  assert.match(
-    detail.container.textContent,
-    /belum tersedia pada laporan lama/
-  );
+  assert.match(detail.container.textContent, /belum tercatat di laporan lama/);
   assert.doesNotMatch(detail.container.textContent, /Rp 0/);
   assert.match(detail.container.textContent, /0000123/);
   await detail.dispose();
@@ -804,7 +800,7 @@ test("user management actions share a horizontal capability-aware row and direct
   assert.ok(actions.classList.contains("flex-wrap"));
   assert.deepEqual(
     [...actions.querySelectorAll("button")].map((b) => b.textContent),
-    ["Import Pengguna", "Tambah Akun Demo"]
+    ["Impor pengguna", "Tambah akun demo"]
   );
   state.demo = { environment: "local", writable: false };
   await users.rerender();
@@ -831,7 +827,7 @@ test("user management actions share a horizontal capability-aware row and direct
   state.search = { kind: "stock-reports", q: "", offset: 0 };
   state.data = { references: null, records: { items: [], total: 0 } };
   await directory.rerender();
-  assert.match(directory.container.textContent, /Buat Laporan Stok/);
+  assert.match(directory.container.textContent, /Buat laporan stok/);
   assert.equal(
     directory.container.querySelector('nav[aria-label="Jenis data"]'),
     null
@@ -879,7 +875,7 @@ test("Excel export preserves all active filters, excludes pagination, prevents c
   const view = await mount(VisitsPage);
   const button = () =>
     [...view.container.querySelectorAll("button")].find((b) =>
-      /Export Excel|Mengekspor/.test(b.textContent)
+      /Ekspor ke Excel|Mengekspor/.test(b.textContent)
     );
   await act(async () => button().click());
   assert.equal(button().disabled, true);
@@ -913,7 +909,7 @@ test("Excel export preserves all active filters, excludes pagination, prevents c
   );
   await tick();
   assert.deepEqual(downloads, ["laporan-kunjungan-2026-11.xlsx"]);
-  assert.match(view.container.textContent, /berhasil diekspor/);
+  assert.match(view.container.textContent, /Laporan kunjungan diekspor/);
   assert.equal(state.navigate.length, 0);
   state.exportSave = async () => {
     throw new state.ApiError(413, {

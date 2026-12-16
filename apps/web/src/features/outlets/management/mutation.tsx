@@ -106,12 +106,12 @@ export function useOutletMutation(
         body: JSON.stringify({ operationId, ...input }),
       });
       finish(operationId);
-      message = "Perubahan Outlet berhasil disimpan.";
+      message = "Perubahan Outlet tersimpan.";
       succeeded = true;
     } catch (failure) {
       if (!operationId)
         setError(
-          "Perubahan belum dikirim. Periksa koneksi dan hasil operasi sebelumnya."
+          "Perubahan belum dikirim. Periksa koneksi dan hasil permintaan sebelumnya."
         );
       else if (
         failure instanceof SessionExpiredError ||
@@ -125,24 +125,24 @@ export function useOutletMutation(
               ? failure.message
               : failure.status === 409
                 ? action === "update"
-                  ? "Data telah berubah atau operasi berakhir. Tutup dialog, perbarui data, lalu tinjau kembali."
+                  ? "Data berubah atau permintaan berakhir. Tutup dialog, muat ulang data, lalu periksa kembali."
                   : action === "delete"
-                    ? "Outlet masih dirujuk atau operasi berakhir. Muat ulang halaman untuk memeriksa penggunaan."
-                    : "ID bisnis sudah digunakan atau operasi berakhir. Periksa daftar sebelum permintaan baru."
+                    ? "Outlet masih terkait dengan data lain atau permintaan berakhir. Muat ulang halaman untuk memeriksanya."
+                    : "ID bisnis sudah dipakai atau permintaan berakhir. Periksa daftar Outlet sebelum mencoba lagi."
                 : failure.status === 404
-                  ? "Outlet tidak ditemukan. Kembali ke daftar dan perbarui data."
+                  ? "Outlet tidak ditemukan. Kembali ke daftar lalu muat ulang data."
                   : failure.status === 400
-                    ? "ID bisnis, nama, atau No. RS tidak valid. Periksa isian."
-                    : "Akses tidak diizinkan.";
+                    ? "Periksa kembali ID bisnis, nama, dan No. RS."
+                    : "Akun Anda tidak punya akses.";
           setError(message);
         } catch {
           setError(
-            "Penanda operasi belum dapat dibersihkan. Periksa hasil operasi."
+            "Status permintaan belum bisa diperbarui. Periksa hasilnya."
           );
         }
       } else
         setError(
-          "Hasil perubahan belum pasti. Jangan kirim ulang; periksa hasil operasi."
+          "Hasil perubahan belum pasti. Periksa hasilnya dan jangan kirim ulang."
         );
     } finally {
       lock.current = false;
@@ -154,10 +154,7 @@ export function useOutletMutation(
         if (succeeded) await onSuccess();
         await router.invalidate();
       } catch {
-        onMessage(
-          message +
-            " Data belum dapat diperbarui. Muat ulang halaman untuk mencoba lagi."
-        );
+        onMessage(message + " Data belum bisa diperbarui. Muat ulang halaman.");
       }
     }
   };
@@ -184,15 +181,15 @@ export function OutletOutcome({
       if (snapshot()?.operationId !== operationId) return;
       if (result.status !== "committed" && result.status !== "not_committed") {
         setError(
-          "Hasil belum pasti. Tunggu lalu periksa lagi. Jangan kirim ulang."
+          "Hasil belum pasti. Tunggu sebentar lalu periksa lagi. Jangan kirim ulang."
         );
         return;
       }
       finish(operationId);
       const message =
         result.status === "committed"
-          ? "Perubahan sebelumnya tercatat. Periksa data terbaru sebelum tindakan lain."
-          : "Operasi sebelumnya tidak menyimpan perubahan dan tidak dapat diproses lagi. Periksa data sebelum tindakan baru.";
+          ? "Perubahan sebelumnya tersimpan. Periksa data terbaru sebelum membuat perubahan lain."
+          : "Permintaan sebelumnya berakhir tanpa menyimpan perubahan. Periksa data sebelum membuat permintaan baru.";
       onMessage(message);
       try {
         // Check the live route after lookup: the user may have navigated away.
@@ -213,7 +210,7 @@ export function OutletOutcome({
       }
     } catch {
       setError(
-        "Hasil belum dapat diperiksa. Periksa koneksi atau masuk kembali sebagai Admin."
+        "Hasil belum bisa diperiksa. Periksa koneksi atau masuk kembali sebagai Admin."
       );
     } finally {
       setChecking(false);
@@ -222,11 +219,11 @@ export function OutletOutcome({
   return (
     <section
       className="flex flex-col gap-2"
-      aria-label="Hasil operasi master Outlet"
+      aria-label="Status perubahan Outlet"
     >
       <p role="status">
-        Hasil perubahan Outlet belum dipastikan. Jangan kirim ulang. Menutup
-        dialog atau memuat ulang halaman tidak membatalkan permintaan.
+        Perubahan Outlet belum terkonfirmasi. Jangan kirim ulang. Menutup dialog
+        atau memuat ulang halaman tidak membatalkan permintaan.
       </p>
       {error && <p role="alert">{error}</p>}
       <Button
@@ -234,7 +231,7 @@ export function OutletOutcome({
         disabled={checking}
         onClick={() => void check()}
       >
-        {checking ? "Memeriksa…" : "Periksa hasil operasi"}
+        {checking ? "Memeriksa…" : "Periksa hasil permintaan"}
       </Button>
     </section>
   );

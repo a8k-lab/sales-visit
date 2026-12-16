@@ -71,7 +71,7 @@ export const reportingCalendarSchema = z.object({
 export type VisitReport = z.infer<typeof visitReportSchema>;
 export const visitQuestions = [
   ["reportingWeek", "Periode", "week"],
-  ["digiposBalance", "Saldo Digipos", "currency"],
+  ["digiposBalance", "Saldo DigiPOS", "currency"],
   ["perdanaSaStock", "Perdana SA — Stok", "quantity"],
   ["perdanaSaSelling", "Perdana SA — Selling", "quantity"],
   ["perdanaSaSellout", "Perdana SA — Sellout", "quantity"],
@@ -81,9 +81,9 @@ export const visitQuestions = [
   ["vfVoiceStock", "VF Voice — Stok", "quantity"],
   ["vfVoiceSelling", "VF Voice — Selling", "quantity"],
   ["vfVoiceSellout", "VF Voice — Sellout", "quantity"],
-  ["isCvmActive", "Outlet Aktif — CVM", "boolean"],
-  ["isVoiceActive", "Outlet Aktif — Voice", "boolean"],
-  ["isDigitalActive", "Outlet Aktif — Digital", "boolean"],
+  ["isCvmActive", "Outlet aktif — CVM", "boolean"],
+  ["isVoiceActive", "Outlet aktif — Voice", "boolean"],
+  ["isDigitalActive", "Outlet aktif — Digital", "boolean"],
   ["totalPurchase", "Total Belanja", "currency"],
 ] as const;
 export function parseVisitAnswer(key: keyof VisitReport, value: string) {

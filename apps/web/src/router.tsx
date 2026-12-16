@@ -74,9 +74,9 @@ function NotFoundPage() {
   return (
     <Empty>
       <EmptyHeader>
-        <EmptyTitle>Data atau halaman tidak ditemukan</EmptyTitle>
+        <EmptyTitle>Halaman atau data tidak ditemukan</EmptyTitle>
         <EmptyDescription>
-          Data atau halaman yang Anda cari tidak tersedia.
+          Halaman ini atau datanya tidak tersedia.
         </EmptyDescription>
       </EmptyHeader>
       <Button nativeButton={false} render={<Link to="/visits" search={{}} />}>
@@ -91,9 +91,9 @@ function SessionUnavailable() {
   return (
     <Empty>
       <EmptyHeader role="alert">
-        <EmptyTitle>Sesi belum dapat diperiksa</EmptyTitle>
+        <EmptyTitle>Sesi belum bisa diperiksa</EmptyTitle>
         <EmptyDescription>
-          Periksa koneksi lalu coba lagi. Sesi tersimpan tidak dihapus.
+          Periksa koneksi lalu coba lagi. Sesi Anda tetap tersimpan.
         </EmptyDescription>
       </EmptyHeader>
       <Button onClick={() => void router.invalidate()}>Coba lagi</Button>

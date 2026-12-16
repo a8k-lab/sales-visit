@@ -23,10 +23,10 @@ export function WorkspacePage() {
     ["Outlet terjadwal", formatCount(s.assignedOutlets)],
     ["Jadwal hari ini", formatCount(s.today.scheduled)],
     ["Selesai hari ini", formatCount(s.today.completed)],
-    ["Belum Visit", formatCount(s.today.remaining)],
-    ["Progress hari ini", formatProgress(s.today.percentage)],
+    ["Belum dikunjungi", formatCount(s.today.remaining)],
+    ["Progres hari ini", formatProgress(s.today.percentage)],
     ["Kunjungan bulan ini", formatCount(s.month.visits)],
-    ["Outlet unik dikunjungi bulan ini", formatCount(s.month.outlets)],
+    ["Outlet berbeda yang dikunjungi bulan ini", formatCount(s.month.outlets)],
     [
       "Total Belanja bulan ini",
       s.month.totalPurchase === null
@@ -53,21 +53,21 @@ export function WorkspacePage() {
           nativeButton={false}
           render={<Link to="/visits/new" search={{}} />}
         >
-          Buat Laporan Kunjungan
+          Buat laporan kunjungan
         </Button>
         <Button
           variant="outline"
           nativeButton={false}
           render={<Link to="/schedules" search={{}} />}
         >
-          Jadwal Kunjungan
+          Jadwal kunjungan
         </Button>
         <Button
           variant="outline"
           nativeButton={false}
           render={<Link to="/visits" search={{}} />}
         >
-          Daftar Kunjungan
+          Daftar kunjungan
         </Button>
         <Button
           variant="outline"
@@ -78,12 +78,11 @@ export function WorkspacePage() {
         </Button>
       </div>
       {s.readOnly && (
-        <p role="status">Demo Mode hanya baca. Laporan tidak dapat disimpan.</p>
+        <p role="status">Mode demo hanya baca. Laporan tidak disimpan.</p>
       )}
       <div className="flex flex-col gap-2">
         <label htmlFor="today-progress">
-          Penyelesaian outlet terjadwal hari ini:{" "}
-          {formatProgress(s.today.percentage)}
+          Progres kunjungan hari ini: {formatProgress(s.today.percentage)}
         </label>
         <progress
           id="today-progress"
@@ -95,9 +94,7 @@ export function WorkspacePage() {
       <Card>
         <CardHeader>
           <CardTitle>Jadwal kunjungan hari ini</CardTitle>
-          <CardDescription>
-            Outlet yang ditugaskan kepada Anda · WIB
-          </CardDescription>
+          <CardDescription>Outlet tugas Anda · WIB</CardDescription>
         </CardHeader>
         <CardContent>
           {schedules.items.length ? (
@@ -117,7 +114,7 @@ export function WorkspacePage() {
                       params={{ visitId: r.completedVisitId }}
                       search={{}}
                     >
-                      Lihat Detail
+                      Lihat detail
                     </Link>
                   ) : (
                     <Link
@@ -125,7 +122,7 @@ export function WorkspacePage() {
                       to="/visits/new"
                       search={{ outlet: r.outletId }}
                     >
-                      Buat Laporan
+                      Buat laporan
                     </Link>
                   )}
                 </li>
@@ -156,7 +153,7 @@ export function WorkspacePage() {
       {!!s.month.missingPurchaseReports && (
         <p className="text-muted-foreground">
           Belanja belum tersedia pada {s.month.missingPurchaseReports} laporan
-          lama. Total hanya mencakup nilai yang dilaporkan.
+          lama. Total hanya menghitung nilai yang tercatat.
         </p>
       )}
       {!!s.activity.unknown && (
@@ -169,7 +166,7 @@ export function WorkspacePage() {
           <CardHeader>
             <CardTitle>Kunjungan terbaru</CardTitle>
             <CardDescription>
-              Laporan Web dan Telegram milik Anda.
+              Laporan Anda dari Dashboard Web dan Telegram Bot.
             </CardDescription>
           </CardHeader>
           <CardContent>
