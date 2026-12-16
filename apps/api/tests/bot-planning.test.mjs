@@ -363,7 +363,10 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
       const create = `/tambahjadwal ${enc(sf)} ${enc(" outlet 😀 + ")} SeNiN`;
       for (const id of [2, 3, 4])
         assert.match(await command(id, create), /Akses ditolak/);
-      assert.match(await command(1, create), /Jadwal rutin tersimpan — senin/);
+      assert.match(
+        await command(1, create),
+        /Jadwal rutin tersimpan\.\nHari: senin/
+      );
       assert.match(await command(1, create), /sudah ada/);
       assert.match(
         await command(1, "/tambahjadwal absent absent selasa"),
@@ -377,7 +380,7 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
         await command(1, "/hapusoutlet OUT001 KONFIRMASI"),
         /masih terkait/
       );
-      assert.match(await command(3, "/jadwal"), /Jadwal saya — senin/);
+      assert.match(await command(3, "/jadwal"), /Jadwal saya: senin/);
       assert.match(await command(3, "/jadwal"), /Unicode Outlet/);
       for (const day of ["selasa", "rabu", "kamis", "jumat", "sabtu", "minggu"])
         assert.match(await command(3, `/jadwal ${day}`), /Tidak ada jadwal/);

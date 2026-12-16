@@ -1,6 +1,13 @@
 ## Agent skills
 
-For Indonesian user-facing copy in the Web Dashboard and Telegram Bot, read the [Bahasa Indonesia Plain skill](.skills/bahasa-indonesia-plain/SKILL.md) ([upstream gist](https://gist.github.com/orepras/3e1ca8974fc51d11825f142fa6a66635)). Follow the domain glossary in `CONTEXT.md` for product terminology.
+### Indonesian user-facing copy
+
+These rules apply to all new and existing user-facing copy in the Web Dashboard and Telegram Bot:
+
+- Always consult and apply the [Bahasa Indonesia Plain skill](.skills/bahasa-indonesia-plain/SKILL.md) ([upstream gist](https://gist.github.com/orepras/3e1ca8974fc51d11825f142fa6a66635)) when creating or editing Indonesian copy.
+- Write natural, concise, straightforward Indonesian. Preserve the original meaning and business context.
+- Use the domain terminology in [CONTEXT.md](CONTEXT.md). Keep familiar English terms when they sound more natural to users.
+- Avoid generic AI filler, redundant explanations, and excessive em dashes. Prefer a short sentence, colon, or line break when it reads better. Keep em dashes where they make compact text easier to scan or serve a clear purpose, such as separating Telegram help commands from their descriptions or marking unavailable values.
 
 ### Issue tracker
 

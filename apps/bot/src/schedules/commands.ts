@@ -59,7 +59,7 @@ export function scheduleCommands(bot: Bot, api: BotIdentityService) {
     if (!page) return;
     const day = input.weekday ? indonesianWeekdays[input.weekday - 1] : "semua";
     await replyBlocks(ctx, [
-      `Jadwal saya — ${day}\nJadwal rutin, bukan catatan kunjungan yang sudah selesai.`,
+      `Jadwal saya: ${day}\nJadwal rutin, bukan catatan kunjungan yang sudah selesai.`,
       ...page.items.flatMap(schedule),
       ...(!page.items.length ? ["Tidak ada jadwal."] : []),
       ...(page.next ? [nextPage(`/jadwal ${day} after=`, page.next)] : []),
@@ -102,7 +102,7 @@ export function scheduleCommands(bot: Bot, api: BotIdentityService) {
       .filter(Boolean)
       .join(" ");
     await replyBlocks(ctx, [
-      `Jadwal Sales Force — ${filters}\nJadwal rutin, bukan catatan kunjungan yang sudah selesai.`,
+      `Jadwal Sales Force: ${filters}\nJadwal rutin, bukan catatan kunjungan yang sudah selesai.`,
       ...page.items.flatMap(schedule),
       ...(!page.items.length ? ["Tidak ada jadwal."] : []),
       ...(page.next
@@ -130,7 +130,7 @@ export function scheduleCommands(bot: Bot, api: BotIdentityService) {
     );
     if (row)
       await replyBlocks(ctx, [
-        `Jadwal rutin tersimpan — ${indonesianWeekdays[row.weekday - 1]}.\nSales Force ID: ${displayId(row.salesForceId)}\nID Outlet: ${displayId(row.outletId)}\nJadwal ini bukan laporan kunjungan yang sudah selesai.`,
+        `Jadwal rutin tersimpan.\nHari: ${indonesianWeekdays[row.weekday - 1]}\nSales Force ID: ${displayId(row.salesForceId)}\nID Outlet: ${displayId(row.outletId)}\nJadwal ini bukan laporan kunjungan yang sudah selesai.`,
       ]);
   });
 }

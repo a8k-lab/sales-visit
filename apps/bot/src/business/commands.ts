@@ -76,7 +76,7 @@ function continuation(
 }
 function stock(report: NamedStockReport): string[] {
   return [
-    `Laporan stok ${displayId(report.id)}\nOutlet: ${displayId(report.outlet?.businessId ?? report.outletId)}${report.outlet?.name ? ` — ${label(report.outlet.name)}` : ""}\nPelapor: ${label(report.reporter?.name ?? report.reporterSalesForceId)}\n${report.reportedAt}\nKunjungan: ${report.visitId ? displayId(report.visitId) : "—"}`,
+    `Laporan stok ${displayId(report.id)}\nOutlet: ${displayId(report.outlet?.businessId ?? report.outletId)}${report.outlet?.name ? ` (${label(report.outlet.name)})` : ""}\nPelapor: ${label(report.reporter?.name ?? report.reporterSalesForceId)}\n${report.reportedAt}\nKunjungan: ${report.visitId ? displayId(report.visitId) : "—"}`,
     ...report.items.map(
       (item) =>
         `${label(item.product?.name ?? item.productId)}: ${item.quantity}`
@@ -154,7 +154,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       );
       if (!page) return;
       await replyBlocks(ctx, [
-        `${title} — Total: ${page.total}`,
+        `${title}\nTotal: ${page.total}`,
         ...page.items.map((row) =>
           "visitedAt" in row
             ? `${displayId(row.id)}\n${label(row.member?.name ?? row.salesForceId)} → ${label(row.outlet?.name ?? row.outletId)}\n${row.visitedAt} · ${row.submissionChannel}\n${label(row.notes ?? "—")}\nLaporan stok: ${row.stockReportCount}`
@@ -266,7 +266,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
     );
     if (page)
       await replyBlocks(ctx, [
-        `Laporan stok — Total: ${page.total}`,
+        `Laporan stok\nTotal: ${page.total}`,
         ...page.items.map(
           (report) =>
             `${displayId(report.id)} · ${report.reportedAt}\nOutlet: ${displayId(report.outlet?.businessId ?? report.outletId)} · ${report.items.length} produk\nDetail: /detailstok ${displayId(report.id)}`
@@ -546,7 +546,7 @@ export function businessCommands(bot: Bot, api: BotIdentityService) {
       }>(ctx, "/admin/user-import/preview", "POST", input);
       if (preview)
         await replyBlocks(ctx, [
-          `Pratinjau impor — Total ${preview.total}; valid ${preview.valid}; tidak valid ${preview.invalid}; duplikat ${preview.duplicates}`,
+          `Pratinjau impor\nTotal: ${preview.total}\nValid: ${preview.valid}\nTidak valid: ${preview.invalid}\nDuplikat: ${preview.duplicates}`,
           ...preview.rows.map((row) =>
             record({
               row: row.row,

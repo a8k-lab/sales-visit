@@ -267,7 +267,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal(await draft(), null);
       assert.match(
         await command(3, "/buatlaporankunjungan"),
-        /Langkah 1\/18 — Masukkan ID Outlet/
+        /Langkah 1\/18: Masukkan ID Outlet/
       );
       for (const denied of [1, 2, 4, 5, 99])
         assert.match(
@@ -301,7 +301,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       await boot();
       db = await mf.getD1Database("DB", "api");
       assert.equal((await draft()).submission_key, key);
-      assert.match(await command(3, "/salesvisit"), /Perdana SA — Selling/);
+      assert.match(await command(3, "/salesvisit"), /Perdana SA \(Selling\)/);
       assert.equal(await count(), 0);
       await command(3, "/batal");
       assert.equal((await draft()).step, "cancelled");

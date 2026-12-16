@@ -105,7 +105,7 @@ export function WorkspacePage() {
                   className="flex flex-wrap items-center justify-between gap-2"
                 >
                   <span>
-                    {r.outletBusinessId ?? r.outletId} — {r.outletName}
+                    {r.outletName} ({r.outletBusinessId ?? r.outletId})
                   </span>
                   {r.completedVisitId ? (
                     <Link

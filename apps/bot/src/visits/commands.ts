@@ -115,7 +115,7 @@ async function render(
     );
   else if (draft.step === "outlet")
     blocks.push(
-      "Langkah 1/18 — Masukkan ID Outlet.\nBot akan menampilkan nama Outlet. Ketik /batal untuk membatalkan."
+      "Langkah 1/18: Masukkan ID Outlet.\nBot akan menampilkan nama Outlet. Ketik /batal untuk membatalkan."
     );
   else if (draft.step === "review") {
     const date = new Intl.DateTimeFormat("id-ID", {
@@ -124,7 +124,7 @@ async function render(
       timeStyle: "short",
     }).format(new Date(draft.payload.visitedAt!));
     blocks.push(
-      `Langkah 18/18 — 📋 ${draft.simulation ? "Konfirmasi simulasi" : "Konfirmasi laporan kunjungan"}\n\nID Outlet: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...draft.payload, ...reportingCalendar(draft.payload.visitedAt!) })}\n\nPeriksa data laporan.\nKetik Y untuk ${draft.simulation ? "mengonfirmasi simulasi" : "menyimpan"} atau N untuk membatalkan, atau gunakan tombol.`
+      `Langkah 18/18\n📋 ${draft.simulation ? "Konfirmasi simulasi" : "Konfirmasi laporan kunjungan"}\n\nID Outlet: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}\nTanggal: ${date} WIB\n${visitReportSummary({ ...draft.payload, ...reportingCalendar(draft.payload.visitedAt!) })}\n\nPeriksa data laporan.\nKetik Y untuk ${draft.simulation ? "mengonfirmasi simulasi" : "menyimpan"} atau N untuk membatalkan, atau gunakan tombol.`
     );
   } else {
     const index = visitQuestions.findIndex(
@@ -134,10 +134,10 @@ async function render(
     if (question) {
       if (question[0] === "reportingWeek")
         blocks.push(
-          `Langkah 2/18 — Outlet ditemukan.\n\nID Outlet: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}`
+          `Langkah 2/18: Outlet ditemukan.\n\nID Outlet: ${draft.payload.outletBusinessId ?? draft.payload.outletId}\nNama Outlet: ${draft.payload.outletName}`
         );
       blocks.push(
-        `Langkah ${index + 3}/18 — ${
+        `Langkah ${index + 3}/18\n${
           question[2] === "week"
             ? "Pilih minggu pelaporan. Ketik angka 1 sampai 4 atau gunakan tombol.\n\n1. Minggu ke-1\n2. Minggu ke-2\n3. Minggu ke-3\n4. Minggu ke-4"
             : `${question[1]}:\n${question[2] === "boolean" ? "Pilih Ya atau Tidak, atau ketik Y atau N." : question[2] === "currency" ? "Masukkan rupiah tanpa pecahan, misalnya Rp1.000.000. Boleh isi 0." : "Masukkan bilangan bulat mulai dari 0."}`

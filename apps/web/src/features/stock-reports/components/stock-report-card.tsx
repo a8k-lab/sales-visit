@@ -39,7 +39,7 @@ export function StockReportCard({ report }: { report: NamedStockReport }) {
           {formatTime(report.reportedAt)} WIB · Dilaporkan oleh{" "}
           {report.reporter?.name ?? report.reporterSalesForceId} · Outlet:{" "}
           {report.outlet?.businessId ?? report.outletId}
-          {report.outlet?.name ? ` — ${report.outlet.name}` : ""}
+          {report.outlet?.name ? ` (${report.outlet.name})` : ""}
         </CardDescription>
       </CardHeader>
       <CardContent>
