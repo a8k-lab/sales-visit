@@ -694,8 +694,19 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           { role: "admin", actor: "900" },
         ])
           assert.equal((await manage("setRole", 100, extra)).code, "invalid");
+        const auditBefore = await auditCount(100);
         await webhook(900, "/setrole 100 sales");
         assert.match(sent.at(-1).text, /SALES_FORCE_ID/);
+        for (const command of [
+          "/disable 100 extra",
+          "/setrole 100 admin extra extra",
+        ]) {
+          assert.equal((await webhook(900, command)).status, 200);
+          assert.equal(await auditCount(100), auditBefore, command);
+          const account = (await rpc("me", actor(100))).data;
+          assert.equal(account.status, "active", command);
+          assert.equal(account.role, "supervisor", command);
+        }
       }
     );
 

@@ -8,6 +8,7 @@ test("all new business commands map to shared API contracts, retain filters and 
   const commands = new Map(),
     calls = [],
     messages = [];
+  const operationId = "web:9999999999999:00000000-0000-4000-8000-000000000000";
   const api = {
     me: async () => ({ ok: true, data: null }),
     demoStatus: async () => ({ ok: false, code: "disabled" }),
@@ -15,10 +16,7 @@ test("all new business commands map to shared API contracts, retain filters and 
       calls.push({ actor, ...input });
       const path = new URL(input.path, "http://internal");
       const data = path.pathname.endsWith("operations/new")
-        ? {
-            operationId:
-              "web:9999999999999:00000000-0000-4000-8000-000000000000",
-          }
+        ? { operationId }
         : path.pathname === "/dashboard/summary"
           ? sampleSummary()
           : path.pathname === "/sales-force/SF001"
@@ -123,11 +121,11 @@ test("all new business commands map to shared API contracts, retain filters and 
     await run("riwayatvisit", "channel=web date=2026-06-12 offset=10"),
     /channel=web date=2026-06-12 offset=20/
   );
-  assert.match(
-    await run("stockreport", "outletId=O001"),
-    /\/detailstok S001\b/
-  );
-  assert.match(await run("detailstok", "S001"), /Perdana\W+3\b/i);
+  const stockList = await run("stockreport", "outletId=O001");
+  const itemQuantity = /Perdana\W+3\b/i;
+  assert.match(stockList, /\/detailstok S001\b/);
+  assert.doesNotMatch(stockList, itemQuantity);
+  assert.match(await run("detailstok", "S001"), itemQuantity);
   for (const command of [
     "supervisor",
     "detailvisit",
@@ -149,28 +147,62 @@ test("all new business commands map to shared API contracts, retain filters and 
   ])
     assert.equal(commands.has(command), false);
   assert.match(await run("penugasan", "q=Andi"), /q=Andi after=SF001/);
-  for (const [command, args] of [
-    ["tambahsalesforce", "SF001 Budi"],
-    ["editsalesforce", "SF001 Baru"],
-    ["hapussalesforce", "SF001"],
-    ["assignsupervisor", "SF001 U001"],
-    ["unassignsupervisor", "SF001"],
-    ["tambahakundemo", "admin Demo"],
+  for (const [command, args, method, path, body] of [
+    [
+      "tambahsalesforce",
+      "SF001 Budi",
+      "POST",
+      "/admin/sales-force/create",
+      { id: "SF001", name: "Budi", operationId },
+    ],
+    [
+      "editsalesforce",
+      "SF001 Baru",
+      "POST",
+      "/admin/sales-force/rename",
+      { id: "SF001", name: "Baru", expectedName: "Budi", operationId },
+    ],
+    [
+      "hapussalesforce",
+      "SF001",
+      "POST",
+      "/admin/sales-force/delete",
+      { id: "SF001", operationId },
+    ],
+    [
+      "assignsupervisor",
+      "SF001 U001",
+      "PUT",
+      "/supervisor-assignments",
+      { salesForceId: "SF001", supervisorUserId: "U001" },
+    ],
+    [
+      "unassignsupervisor",
+      "SF001",
+      "PUT",
+      "/supervisor-assignments",
+      { salesForceId: "SF001", supervisorUserId: null },
+    ],
+    [
+      "tambahakundemo",
+      "admin Demo",
+      "POST",
+      "/admin/users/demo",
+      { role: "admin", displayName: "Demo", operationId },
+    ],
   ]) {
     const before = calls.length;
     assert.match(await run(command, args), /\bKONFIRMASI\b/);
     assert.equal(calls.length, before);
-    await run(command, args + " KONFIRMASI");
-    assert.ok(calls.length > before, command);
+    const reply = await run(command, args + " KONFIRMASI");
+    const writes = calls.slice(before).filter((call) => call.method !== "GET");
+    assert.deepEqual(
+      writes.map(({ method, path, body }) => ({ method, path, body })),
+      [{ method, path, body }],
+      command
+    );
+    if (path.startsWith("/admin/sales-force/"))
+      assert.ok(reply.includes(operationId), command);
+    else assert.ok(reply.trim(), command);
   }
-  const renamed = calls.find(
-    (call) => call.path === "/admin/sales-force/rename"
-  );
-  assert.equal(renamed.body.expectedName, "Budi");
-  const assigned = calls.find(
-    (call) => call.path === "/supervisor-assignments" && call.method === "PUT"
-  );
-  assert.equal(assigned.body.supervisorUserId, "U001");
-  const demo = calls.find((call) => call.path === "/admin/users/demo");
-  assert.equal(demo.body.displayName, "Demo");
 });

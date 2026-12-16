@@ -90,8 +90,9 @@ test("ambiguous create RPC transport failure is acknowledged without retry or ra
     }),
   });
   assert.equal(response.status, 200);
-  assert.match(messages.join(""), /Koneksi terputus/);
-  assert.doesNotMatch(messages.join(""), /sensitive|database/);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /\b(?:cek|periksa|lihat)\b[^.\n]*\bdaftar\b/i);
+  assert.doesNotMatch(messages[0], /sensitive|database failure/i);
   const api = await mf.getWorker("fault-api");
   assert.deepEqual(await (await api.fetch("https://test/")).json(), {
     calls: 1,

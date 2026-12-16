@@ -61,7 +61,12 @@ test("opaque tokens round-trip and messages respect Telegram limits", async () =
   );
   assert.ok(messages.every((message) => message.length <= 4096));
   await assert.rejects(replyBlocks(ctx, ["x".repeat(4097)]));
-  assert.doesNotMatch(helpers.nextPage("/outlet ", "x".repeat(257)), /after=/);
+  const prefix = "/jadwal senin after=";
+  const maxCursor = "x".repeat(256);
+  assert.ok(helpers.nextPage(prefix, maxCursor).includes(prefix + maxCursor));
+  const rejected = helpers.nextPage(prefix, maxCursor + "x");
+  assert.ok(rejected.trim());
+  assert.ok(!rejected.includes(prefix));
 });
 
 test("Telegram planning commands through actual BotIdentity binding and disposable D1", async (t) => {

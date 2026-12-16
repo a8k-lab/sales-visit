@@ -441,11 +441,14 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
         ["detailvisit", saved.id],
         ["detailstok", saved.stockReports[0].id],
       ]) {
-        assert.ok((await command(3, `/${name} ${id}`)).includes(id));
-        assert.equal(
-          await command(8, `/${name} ${id}`),
-          await command(8, `/${name} missing`)
-        );
+        const allowed = await command(3, `/${name} ${id}`);
+        assert.ok(allowed.includes(id));
+        if (name === "detailvisit")
+          assert.match(allowed, /\bRp\s*1\.000\.000\b/i);
+        const denied = await command(8, `/${name} ${id}`);
+        assert.ok(denied.trim());
+        assert.ok(!denied.includes(id));
+        assert.equal(denied, await command(8, `/${name} missing`));
       }
       assert.equal((await post()).status, 200);
       assert.equal((await post({ ...data, totalPurchase: 2 })).status, 409);
@@ -632,6 +635,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       const confirmed = await press(confirm);
       assert.match(confirmed.text, /\bWIB\b/);
       assert.ok(confirmed.text.includes("000aBc"));
+      assert.match(confirmed.text, /\bRp\s*1\.234\.000\b/i);
       await press(confirm, 3, confirmed.body);
       assert.equal(await count(), before + 1);
       const saved = await draft();
