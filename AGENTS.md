@@ -1,3 +1,10 @@
+## Tests and commits
+
+- Test observable behavior and critical invariants, not implementation details or cosmetic output.
+- Keep functional tests independent of mutable copy. For Telegram, assert command syntax, confirmation tokens, and the meaning of safety-critical instructions rather than exact prose.
+- Prefer a small, meaningful suite. Add tests when they protect against a meaningful regression; remove redundant coverage instead of adding test-only selectors.
+- Use sequential, atomic commits with Conventional Commit messages.
+
 ## Agent skills
 
 ### Indonesian user-facing copy
