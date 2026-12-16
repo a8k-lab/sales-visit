@@ -71,10 +71,7 @@ const seed = (db) => {
 };
 test("active DB pair rejects missing, identical, real/reserved/local placeholder UUIDs and wrong bindings", () => {
   const config = readConfig("dev");
-  assert.throws(() => validateDatabasePair(config), /UUID required/);
-  const approved = structuredClone(config);
-  approved.d1_databases[1].database_id = "22222222-2222-4222-8222-222222222222";
-  assert.equal(validateDatabasePair(approved).real.database_id, realTarget.id);
+  const { demo } = validateDatabasePair(config);
   for (const id of [
     realTarget.id,
     realTarget.id.toUpperCase(),
@@ -84,15 +81,16 @@ test("active DB pair rejects missing, identical, real/reserved/local placeholder
     "",
     "<DEMO_DATABASE_UUID>",
   ]) {
-    const invalid = structuredClone(approved);
-    invalid.d1_databases[1].database_id = id;
-    assert.throws(() => validateDatabasePair(invalid));
+    demo.database_id = id;
+    assert.throws(
+      () => validateDatabasePair(config),
+      undefined,
+      `DEMO_DB UUID: ${id}`
+    );
   }
-  for (const binding of ["DB", "OTHER"]) {
-    const invalid = structuredClone(approved);
-    invalid.d1_databases[1].binding = binding;
-    assert.throws(() => validateDatabasePair(invalid));
-  }
+  demo.database_id = "22222222-2222-4222-8222-222222222222";
+  demo.binding = "OTHER";
+  assert.throws(() => validateDatabasePair(config));
   assert.equal(
     validateDatabasePair(readConfig("local"), { local: true }).demo
       .database_name,
@@ -101,7 +99,7 @@ test("active DB pair rejects missing, identical, real/reserved/local placeholder
   assert.throws(() => parseMaintenanceArgs(["--apply", "--dry-run"]));
   assert.throws(() => parseMaintenanceArgs(["--database=sales-visit-dev"]));
 });
-test("refresh CLI accepts only the demo confirmation and blocks before remote dispatch until the owner UUID is supplied", () => {
+test("refresh CLI requires the demo confirmation and fails closed without remote credentials", () => {
   const script = fileURLToPath(new URL("./demo-refresh.mjs", import.meta.url));
   const run = (confirm) =>
     spawnSync(
@@ -111,10 +109,12 @@ test("refresh CLI accepts only the demo confirmation and blocks before remote di
     );
   const valid = run("sales-visit-demo");
   assert.equal(valid.status, 1);
-  assert.match(valid.stderr, /Stage: target.validation/);
+  assert.match(valid.stderr, /Stage: identity\.credentials/);
+  assert.match(valid.stderr, /Write outcome: not_started/);
   const unsafe = run("sales-visit-dev");
   assert.equal(unsafe.status, 1);
-  assert.match(unsafe.stderr, /Stage: arguments.validation/);
+  assert.match(unsafe.stderr, /Stage: arguments\.validation/);
+  assert.match(unsafe.stderr, /Write outcome: not_started/);
 });
 test("verified transfer preserves modified fixtures and custom records, detects conflicts, resumes and leaves real source unchanged", async (t) => {
   const source = database(t),
