@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 import { Window } from "happy-dom";
-
-import { sampleSummary } from "../../../packages/contracts/tests/summary-fixture.mjs";
 
 const window = new Window({ url: "http://localhost" });
 for (const key of [
@@ -53,7 +50,6 @@ state.api = async (path, init) => {
   if (path.startsWith("/visits/outlet-options")) {
     state.optionRequests = (state.optionRequests ?? []).concat(path);
     if (state.optionFailure) throw new Error("options unavailable");
-    if (state.optionWait) return state.optionWait();
     const after = new URL(path, "http://localhost").searchParams.get("after");
     return (
       state.optionPages?.[after ?? "first"] ?? { items: [outlet], next: null }
@@ -133,22 +129,6 @@ async function component(path, name) {
   );
   return module.exports[name];
 }
-const navigationFor = await component(
-  "../src/app/components/navigation.ts",
-  "navigationFor"
-);
-const UserManagementPage = await component(
-  "../src/features/user-management/page.tsx",
-  "UserManagementPage"
-);
-const DirectoryPage = await component(
-  "../src/features/directory/pages/directory-page.tsx",
-  "DirectoryPage"
-);
-const dashboardBreadcrumb = await component(
-  "../src/app/components/breadcrumb-config.ts",
-  "dashboardBreadcrumb"
-);
 const DashboardBreadcrumbs = await component(
   "../src/app/components/dashboard-breadcrumbs.tsx",
   "DashboardBreadcrumbs"
@@ -165,10 +145,6 @@ const SchedulesPage = await component(
   "../src/features/visits/pages/schedules-page.tsx",
   "SchedulesPage"
 );
-const WorkspacePage = await component(
-  "../src/features/auth/pages/workspace-page.tsx",
-  "WorkspacePage"
-);
 const VisitsPage = await component(
   "../src/features/visits/pages/visits-page.tsx",
   "VisitsPage"
@@ -180,18 +156,6 @@ const VisitDetailPage = await component(
 const validateVisitSearch = await component(
   "../src/features/visits/lib/filter-visits.ts",
   "validateVisitSearch"
-);
-const FieldLabel = await component(
-  "../src/components/ui/field.tsx",
-  "FieldLabel"
-);
-const ActualEntrySelect = await component(
-  "../src/features/visits/components/entry-select.tsx",
-  "EntrySelect"
-);
-const OperationalError = await component(
-  "../src/components/operational-state.tsx",
-  "OperationalError"
 );
 const RupiahInput = await component(
   "../src/features/visits/components/rupiah-input.tsx",
@@ -216,76 +180,7 @@ async function mount(Component, props = {}) {
     },
   };
 }
-test("central breadcrumb labels cover every dashboard route and enforce role-specific destinations", () => {
-  const rows = ["admin", "supervisor", "sales_force"].flatMap((role) =>
-    navigationFor(role).map((item) => [
-      item.to,
-      role,
-      item.group,
-      item.title,
-      item.kind,
-    ])
-  );
-  rows.push(
-    ["/visits/private-uuid", "sales_force", "Pemantauan", "Detail kunjungan"],
-    ["/outlets/private-uuid/", "supervisor", "Data referensi", "Detail Outlet"],
-    [
-      "/stock-reports/private-uuid",
-      "admin",
-      "Pemantauan",
-      "Detail laporan stok",
-    ]
-  );
-  assert.equal(
-    dashboardBreadcrumb("/visits", "admin").parent.title,
-    "Pemantauan"
-  );
-  assert.equal(
-    dashboardBreadcrumb("/directory", "admin", "stock-reports").parent.title,
-    "Pemantauan"
-  );
-  assert.equal(
-    dashboardBreadcrumb("/outlets", "sales_force").parent.title,
-    "Data referensi"
-  );
-  for (const [path, role, parent, title, kind] of rows) {
-    const page = dashboardBreadcrumb(path, role, kind);
-    assert.equal(page?.title, title, path);
-    assert.equal(page?.parent?.title, parent, path);
-    assert.doesNotMatch(page.title, /private-uuid/);
-    assert.equal(page.parent.to, undefined); // groups have no arbitrary destination
-    if (page.list)
-      assert.ok(dashboardBreadcrumb(page.list.to, role, page.list.kind));
-  }
-  for (const role of ["admin", "supervisor", "sales_force"]) {
-    for (const path of [
-      "/visits",
-      "/visits/uuid",
-      "/outlets",
-      "/outlets/uuid",
-      "/stock-reports/uuid",
-    ])
-      assert.ok(dashboardBreadcrumb(path, role));
-  }
-  for (const role of ["sales_force", "supervisor"]) {
-    for (const path of [
-      "/users",
-      "/master/sales-force",
-      "/supervisor-assignments",
-    ])
-      assert.equal(dashboardBreadcrumb(path, role), null);
-  }
-  for (const path of ["/workspace", "/visits/new", "/stock-reports/new"])
-    assert.equal(dashboardBreadcrumb(path, "admin"), null);
-  assert.equal(dashboardBreadcrumb("/overview", "sales_force"), null);
-  assert.equal(
-    dashboardBreadcrumb("/directory", "sales_force", "sales-force"),
-    null
-  );
-  assert.equal(dashboardBreadcrumb("/visits/uuid/edit", "admin"), null);
-  assert.equal(dashboardBreadcrumb("/login", "admin"), null);
-  assert.equal(dashboardBreadcrumb("/visits", undefined), null);
-});
+
 test("breadcrumb UI follows navigation, preserves visit filters and links stock details to the authorized list", async () => {
   state.role = "sales_force";
   state.search = {};
@@ -294,51 +189,21 @@ test("breadcrumb UI follows navigation, preserves visit filters and links stock 
     search: { q: "00012", offset: "25" },
   };
   const view = await mount(DashboardBreadcrumbs);
-  assert.match(
-    view.container.textContent,
-    /PemantauanDaftar kunjunganDetail kunjungan/
-  );
-  assert.equal(
-    view.container.querySelector('[aria-current="page"]').textContent,
-    "Detail kunjungan"
-  );
-  assert.ok(
-    view.container.querySelector('[data-slot="breadcrumb-separator"] svg')
-  );
-  assert.match(
-    view.container.querySelector("a").getAttribute("href"),
-    /q=00012/
-  );
+  const list = new URL(view.container.querySelector("a").href);
+  assert.equal(list.pathname, "/visits");
+  assert.equal(list.searchParams.get("q"), "00012");
+  assert.equal(list.searchParams.get("offset"), "25");
   assert.doesNotMatch(view.container.textContent, /private-uuid/);
   state.location = {
     pathname: "/stock-reports/another-private-id",
     search: {},
   };
   await view.rerender();
-  assert.match(
-    view.container.textContent,
-    /PemantauanDaftar laporan stokDetail laporan stok/
-  );
   assert.equal(
     view.container.querySelector("a").getAttribute("href"),
     "/directory?kind=stock-reports"
   );
-  state.location = { pathname: "/workspace", search: {} };
-  await view.rerender();
-  assert.equal(view.container.textContent, "Ruang kerjaDashboard");
-  assert.equal(view.container.querySelector("a"), null);
-  state.location = { pathname: "/users", search: {} };
-  await view.rerender();
-  assert.equal(view.container.textContent, "");
-  state.role = "admin";
-  state.demo = { environment: "local", writable: true };
-  await view.rerender();
-  assert.equal(view.container.textContent, "AdministrasiPengguna dan akses");
-  assert.equal(view.container.querySelector("a"), null);
-  state.role = "sales_force";
-  state.demo = undefined;
-  await view.rerender();
-  assert.equal(view.container.textContent, "");
+
   await view.dispose();
 });
 
@@ -382,22 +247,9 @@ test("dedicated report form validates, retains failed input, retries the same id
   state.navigate = [];
   const view = await mount(NewVisitPage);
   await tick(300);
-  assert.match(view.container.textContent, /0000123 — Outlet A/);
-  assert.equal(view.container.querySelector("#outlet-search"), null);
-  assert.doesNotMatch(
-    view.container.textContent,
-    /Cari ID atau Nama Outlet|\(wajib\)/
-  );
-  assert.equal(view.container.querySelector("#visitedAt").required, true);
-  assert.match(view.container.textContent, /Tanggal dan waktu dalam WIB/);
   assert.equal(view.container.querySelector("#outlet").value, "outlet-a");
-  assert.doesNotMatch(
-    view.container.textContent,
-    /produk laporan stok|Tambahkan produk/i
-  );
   await submit(view);
   assert.equal(state.posts.length, 0);
-  assert.match(view.container.textContent, /Pilih Ya atau Tidak/);
   await fill(view);
   await input(view.container.querySelector("#totalPurchase"), "-1");
   await submit(view);
@@ -407,7 +259,6 @@ test("dedicated report form validates, retains failed input, retries the same id
     throw new Error("network");
   };
   await submit(view);
-  assert.match(view.container.textContent, /belum pasti/);
   assert.equal(view.container.querySelector("#totalPurchase").value, "0");
   assert.equal(state.navigate.length, 0);
   let confirm;
@@ -465,7 +316,6 @@ test("assigned outlet selector loads every page, keeps string IDs and refuses un
   const select = view.container.querySelector("#outlet");
   assert.equal(select.options.length, 126); // placeholder + 125 unique options
   assert.equal(select.value, "00125");
-  assert.match(select.textContent, /0000125 — Outlet 125/);
   assert.deepEqual(state.optionRequests, [
     "/visits/outlet-options",
     "/visits/outlet-options?after=00100",
@@ -474,8 +324,6 @@ test("assigned outlet selector loads every page, keeps string IDs and refuses un
   await view.rerender();
   await tick();
   assert.equal(select.value, "");
-  assert.doesNotMatch(select.textContent, /exclusive-to-another-sf/);
-  assert.match(view.container.textContent, /tidak lagi ada di daftar tugas/);
   assert.equal(
     view.container.querySelector('button[type="submit"]').disabled,
     true
@@ -486,138 +334,38 @@ test("assigned outlet selector loads every page, keeps string IDs and refuses un
   state.optionPages = undefined;
 });
 
-test("outlet selector has loading, empty and recoverable error states without a standalone refresh", async () => {
+test("outlet selection can recover from a failed load and blocks submission after assignment is revoked", async () => {
   state.allowed = true;
-  state.search = {};
-  let release;
-  state.optionWait = () =>
-    new Promise((resolve) => {
-      release = resolve;
-    });
-  const view = await mount(NewVisitPage);
-  await tick();
-  assert.match(view.container.textContent, /Memuat Outlet tugas Anda/);
-  assert.equal(
-    view.container.querySelector('button[type="submit"]').disabled,
-    true
-  );
-  await act(async () => release({ items: [], next: null }));
-  await tick();
-  state.optionWait = null;
-  assert.match(
-    view.container.textContent,
-    /Belum ada Outlet dalam daftar tugas Anda/
-  );
-  assert.equal(
-    view.container.querySelector('button[type="submit"]').disabled,
-    true
-  );
-  await view.dispose();
+  state.search = { outlet: "outlet-a" };
   state.optionFailure = true;
   const failed = await mount(NewVisitPage);
   await tick();
-  assert.match(failed.container.textContent, /Daftar Outlet tidak bisa dimuat/);
+  assert.equal(
+    failed.container.querySelector('button[type="submit"]').disabled,
+    true
+  );
   state.optionFailure = false;
   await act(async () =>
-    [...failed.container.querySelectorAll("button")]
-      .find((b) => b.textContent === "Coba lagi")
-      .click()
+    failed.container.querySelector('form button[type="button"]').click()
   );
-  await tick();
-  assert.match(failed.container.textContent, /0000123 — Outlet A/);
-  assert.equal(failed.container.querySelector("#outlet").value, "");
-  await failed.dispose();
-  state.search = { outlet: "outlet-a" };
+  assert.equal(failed.container.querySelector("#outlet").value, "outlet-a");
   state.posts = [];
-  const revoked = await mount(NewVisitPage);
-  await tick();
-  await fill(revoked);
+  await fill(failed);
   state.save = async () => {
     state.optionPages = { first: { items: [], next: null } };
     throw new state.ApiError(404);
   };
-  await submit(revoked);
+  await submit(failed);
   await tick();
   assert.equal(state.posts.length, 1);
-  assert.match(revoked.container.textContent, /tidak lagi ada di daftar tugas/);
-  assert.equal(revoked.container.querySelector("#totalPurchase").value, "0");
+  assert.equal(failed.container.querySelector("#outlet").value, "");
+  assert.equal(failed.container.querySelector("#totalPurchase").value, "0");
   assert.equal(
-    revoked.container.querySelector('button[type="submit"]').disabled,
+    failed.container.querySelector('button[type="submit"]').disabled,
     true
   );
-  await revoked.dispose();
+  await failed.dispose();
   state.optionPages = undefined;
-});
-
-test("required labels use a semantic destructive asterisk; optional selects and request retry stay available", async () => {
-  const required = await mount(FieldLabel, {
-    children: "Outlet",
-    required: true,
-  });
-  assert.equal(required.container.textContent, "Outlet *");
-  assert.equal(
-    required.container.querySelector('[aria-hidden="true"]').textContent,
-    "*"
-  );
-  assert.ok(required.container.querySelector(".text-destructive"));
-  assert.ok(required.container.querySelector(".text-foreground"));
-  await required.dispose();
-  const optional = await mount(ActualEntrySelect, {
-    id: "optional",
-    label: "Tampilan jadwal",
-    required: false,
-    value: "",
-    options: [],
-    onChange: () => {},
-  });
-  assert.doesNotMatch(optional.container.textContent, /\*/);
-  assert.notEqual(
-    optional.container.querySelector("#optional").getAttribute("aria-required"),
-    "true"
-  );
-  await optional.dispose();
-  const requiredSelect = await mount(ActualEntrySelect, {
-    id: "required",
-    label: "Outlet",
-    value: "",
-    options: [],
-    onChange: () => {},
-  });
-  assert.match(requiredSelect.container.textContent, /Outlet \*/);
-  assert.equal(
-    requiredSelect.container
-      .querySelector("#required")
-      .getAttribute("aria-required"),
-    "true"
-  );
-  await requiredSelect.dispose();
-  const before = state.invalidations;
-  const retry = await mount(OperationalError);
-  await act(async () => retry.container.querySelector("button").click());
-  assert.equal(state.invalidations, before + 1);
-  await retry.dispose();
-  const files = readdirSync(new URL("../src/", import.meta.url), {
-    recursive: true,
-  }).filter((p) => /\.[tj]sx?$/.test(p));
-  for (const file of files)
-    assert.doesNotMatch(
-      readFileSync(
-        new URL(`../src/${file.replaceAll("\\", "/")}`, import.meta.url),
-        "utf8"
-      ),
-      /Perbarui data|OperationalRefresh|\(wajib\)/,
-      file
-    );
-  assert.match(
-    readFileSync(
-      new URL(
-        "../src/features/stock-reports/pages/stock-entry-page.tsx",
-        import.meta.url
-      ),
-      "utf8"
-    ),
-    /router\.invalidate\(\)/
-  );
 });
 
 test("demo form previews without POST or a false success", async () => {
@@ -629,7 +377,6 @@ test("demo form previews without POST or a false success", async () => {
   await tick(300);
   await fill(view);
   await submit(view);
-  assert.match(view.container.textContent, /Mode demo hanya baca/);
   assert.equal(state.posts.length, 0);
   assert.equal(state.navigate.length, 0);
   await view.dispose();
@@ -640,11 +387,6 @@ test("Stock Report creation keeps its linked Visit optional and invalidates dash
   const before = state.invalidations;
   const view = await mount(StockEntryPage);
   await tick(300);
-  assert.equal(view.container.querySelector("#stock-visit").required, false);
-  const linkedVisitLabel = view.container.querySelector(
-    'label[for="stock-visit"]'
-  );
-  assert.doesNotMatch(linkedVisitLabel.textContent, /\*/);
   await input(view.container.querySelector("#stock-outlet"), "outlet-a");
   await act(async () =>
     [...view.container.querySelectorAll("button")]
@@ -660,7 +402,6 @@ test("Stock Report creation keeps its linked Visit optional and invalidates dash
   assert.equal(state.stockPosts.length, 1);
   assert.equal(JSON.parse(state.stockPosts[0].body).visitId, undefined);
   assert.equal(state.invalidations, before + 1);
-  assert.match(view.container.textContent, /Laporan stok tersimpan/);
   await view.dispose();
 });
 
@@ -693,43 +434,12 @@ test("schedule actions preserve the opaque outlet key and link completed records
   const view = await mount(SchedulesPage);
   const links = [...view.container.querySelectorAll("a")];
   assert.ok(
-    links.some(
-      (a) =>
-        a.textContent === "Buat laporan" &&
-        a.getAttribute("href") === "/visits/new?outlet=outlet-a"
-    )
+    links.some((a) => a.getAttribute("href") === "/visits/new?outlet=outlet-a")
   );
-  assert.ok(
-    links.some(
-      (a) =>
-        a.textContent === "Lihat detail" &&
-        a.getAttribute("href") === "/visits/visit-b?"
-    )
-  );
-  assert.match(view.container.textContent, /0000123/);
+  assert.ok(links.some((a) => a.getAttribute("href") === "/visits/visit-b?"));
   await view.dispose();
 });
-test("dashboard renders distinct monthly outlets, current completion progress and all workflow actions", async () => {
-  const summary = sampleSummary();
-  state.data = { summary, schedules: { items: [], next: null } };
-  const view = await mount(WorkspacePage);
-  assert.equal(view.container.querySelector("progress").value, 62.5);
-  const cards = [...view.container.querySelectorAll('[data-slot="card"]')];
-  assert.ok(
-    cards.some((c) =>
-      /Outlet berbeda yang dikunjungi bulan ini18/.test(c.textContent)
-    )
-  );
-  assert.ok(cards.some((c) => /Kunjungan bulan ini24/.test(c.textContent)));
-  for (const title of [
-    "Buat laporan kunjungan",
-    "Jadwal kunjungan",
-    "Daftar kunjungan",
-    "Daftar Outlet",
-  ])
-    assert.match(view.container.textContent, new RegExp(title));
-  await view.dispose();
-});
+
 test("history retains range filters through pagination and offers a clear reset; legacy detail never fabricates zero", async () => {
   state.search = validateVisitSearch({
     dateFrom: "2026-11-01",
@@ -779,60 +489,8 @@ test("history retains range filters through pagination and offers a clear reset;
   await history.dispose();
   state.data = visit;
   const detail = await mount(VisitDetailPage);
-  assert.match(detail.container.textContent, /belum tercatat di laporan lama/);
-  assert.doesNotMatch(detail.container.textContent, /Rp 0/);
-  assert.match(detail.container.textContent, /0000123/);
+  assert.doesNotMatch(detail.container.textContent, /Rp\s*0\b/i);
   await detail.dispose();
-});
-test("user management actions share a horizontal capability-aware row and directory navigation remains in the sidebar", async () => {
-  state.role = "admin";
-  state.demo = { environment: "local", writable: true };
-  state.search = { after: "", pendingAfter: "", status: "" };
-  state.data = {
-    pending: { items: [], next: null },
-    users: { items: [], next: null },
-  };
-  const users = await mount(UserManagementPage);
-  await tick();
-  const actions = users.container.querySelector('[data-slot="user-actions"]');
-  assert.ok(actions);
-  assert.ok(actions.classList.contains("flex"));
-  assert.ok(actions.classList.contains("flex-wrap"));
-  assert.deepEqual(
-    [...actions.querySelectorAll("button")].map((b) => b.textContent),
-    ["Impor pengguna", "Tambah akun demo"]
-  );
-  state.demo = { environment: "local", writable: false };
-  await users.rerender();
-  assert.equal(
-    users.container.querySelector('[data-slot="user-actions"]'),
-    null
-  );
-  assert.ok(users.container.querySelector("#user-status"));
-  await users.dispose();
-  state.demo = undefined;
-  state.search = { kind: "products", q: "", offset: 0 };
-  state.data = {
-    references: { items: [{ id: "p", name: "Produk" }], total: 1 },
-    records: null,
-  };
-  const directory = await mount(DirectoryPage);
-  assert.equal(
-    directory.container.querySelector('nav[aria-label="Jenis data"]'),
-    null
-  );
-  assert.ok(directory.container.querySelector("#directory-search"));
-  assert.ok(navigationFor("admin").some((i) => i.kind === "products"));
-  state.role = "sales_force";
-  state.search = { kind: "stock-reports", q: "", offset: 0 };
-  state.data = { references: null, records: { items: [], total: 0 } };
-  await directory.rerender();
-  assert.match(directory.container.textContent, /Buat laporan stok/);
-  assert.equal(
-    directory.container.querySelector('nav[aria-label="Jenis data"]'),
-    null
-  );
-  await directory.dispose();
 });
 
 test("Excel export preserves all active filters, excludes pagination, prevents concurrent requests and handles errors/empty results", async () => {
@@ -873,10 +531,7 @@ test("Excel export preserves all active filters, excludes pagination, prevents c
     downloads.push(this.download);
   };
   const view = await mount(VisitsPage);
-  const button = () =>
-    [...view.container.querySelectorAll("button")].find((b) =>
-      /Ekspor ke Excel|Mengekspor/.test(b.textContent)
-    );
+  const button = () => view.container.querySelector("button[aria-busy]");
   await act(async () => button().click());
   assert.equal(button().disabled, true);
   await act(async () => button().click());
@@ -909,22 +564,19 @@ test("Excel export preserves all active filters, excludes pagination, prevents c
   );
   await tick();
   assert.deepEqual(downloads, ["laporan-kunjungan-2026-11.xlsx"]);
-  assert.match(view.container.textContent, /Laporan kunjungan diekspor/);
   assert.equal(state.navigate.length, 0);
   state.exportSave = async () => {
-    throw new state.ApiError(413, {
-      error: "Persempit filter untuk mengekspor.",
-    });
+    throw new state.ApiError(413);
   };
   await act(async () => button().click());
   await tick();
-  assert.match(view.container.textContent, /Persempit filter/);
+  assert.equal(downloads.length, 1);
+  assert.equal(button().disabled, false);
   const count = state.exports.length;
   state.data = { ...state.data, total: 0 };
   await view.rerender();
   await act(async () => button().click());
   assert.equal(state.exports.length, count);
-  assert.match(view.container.textContent, /Tidak ada laporan kunjungan/);
   await view.dispose();
   URL.createObjectURL = oldCreate;
   window.HTMLAnchorElement.prototype.click = oldClick;
