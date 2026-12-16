@@ -126,12 +126,26 @@ async function setup(t) {
 
 test("Excel template preserves text IDs and import preview rejects invalid rows", async (t) => {
   const { preview, workbook, request } = await setup(t);
-  const template = XLSX.read(importTemplate(), {
-    type: "array",
-    cellStyles: true,
-  });
-  assert.throws(() => parseImport(new Uint8Array(importTemplate())));
-  assert.equal(template.Sheets.Pengguna.A2.z, "@");
+  const blank = importTemplate();
+  const template = XLSX.read(blank, { type: "array", cellStyles: true });
+  assert.throws(() => parseImport(new Uint8Array(blank)));
+  const sheet = template.Sheets.Pengguna;
+  assert.equal(sheet.A2.z, "@");
+  assert.equal(sheet.D2.z, "@");
+  XLSX.utils.sheet_add_aoa(
+    sheet,
+    [["9007199254740993", "Fixture User", "sales_force", "0001"]],
+    { origin: "A2" }
+  );
+  const [row, ...extra] = parseImport(
+    new Uint8Array(XLSX.write(template, { type: "array", bookType: "xlsx" }))
+  );
+  assert.equal(extra.length, 0);
+  assert.equal(row.telegramId, "9007199254740993");
+  assert.equal(row.name, "Fixture User");
+  assert.equal(row.role, "sales_force");
+  assert.equal(row.code, "0001");
+  assert.deepEqual(row.errors, []);
   for (const rows of [
     [[123456789, "A", "admin", ""]],
     [["123", "", "admin", ""]],
