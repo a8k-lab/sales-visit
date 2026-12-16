@@ -7,7 +7,7 @@ import * as React from "react";
 function Breadcrumb({ className, ...props }: React.ComponentProps<"nav">) {
   return (
     <nav
-      aria-label="Jejak navigasi"
+      aria-label="Lokasi halaman"
       data-slot="breadcrumb"
       className={cn(className)}
       {...props}

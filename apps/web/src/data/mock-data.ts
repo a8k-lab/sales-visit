@@ -102,7 +102,7 @@ export const visits: Visit[] = [
     visitedAt: "2026-11-03T14:20:00+07:00",
     submissionChannel: "web",
     notes:
-      "Meninjau ketersediaan kartu perdana bersama Pak Hendra. Memperbarui pajangan produk di dekat konter.",
+      "Cek stok kartu perdana bersama Pak Hendra. Rapikan pajangan produk di dekat konter.",
     followUp: "Bawa brosur produk terbaru pada kunjungan berikutnya.",
   },
   {
@@ -112,7 +112,7 @@ export const visits: Visit[] = [
     visitedAt: "2026-11-03T13:45:00+07:00",
     submissionChannel: "telegram",
     notes:
-      "Membahas pilihan voucher bersama Ibu Rina. Mencatat jumlah stok yang beliau laporkan.",
+      "Bahas pilihan voucher dengan Ibu Rina. Catat jumlah stok dari Ibu Rina.",
   },
   {
     id: "VST-0010",
@@ -121,8 +121,8 @@ export const visits: Visit[] = [
     visitedAt: "2026-11-03T11:10:00+07:00",
     submissionChannel: "web",
     notes:
-      "Bertemu penjaga konter. Pemilik sedang tidak di tempat sehingga jumlah stok tidak dicatat.",
-    followUp: "Kembali pada hari Kamis saat Ibu Sari berada di Outlet.",
+      "Temui penjaga konter. Tidak ada catatan stok karena pemilik sedang tidak di tempat.",
+    followUp: "Kembali hari Kamis saat Ibu Sari ada di Outlet.",
   },
   {
     id: "VST-0009",
@@ -130,7 +130,7 @@ export const visits: Visit[] = [
     salesForceId: "sf-01",
     visitedAt: "2026-11-03T09:30:00+07:00",
     submissionChannel: "telegram",
-    notes: "Kunjungan rutin dan diskusi produk. Jumlah stok dicatat di konter.",
+    notes: "Kunjungan rutin untuk membahas produk dan mencatat stok di konter.",
   },
   {
     id: "VST-0008",
@@ -139,7 +139,7 @@ export const visits: Visit[] = [
     visitedAt: "2026-11-02T15:00:00+07:00",
     submissionChannel: "web",
     notes:
-      "Memperkenalkan pilihan kartu perdana by.U. Pak Deni meminta lembar informasi produk.",
+      "Kenalkan pilihan kartu perdana by.U. Pak Deni minta lembar informasi produk.",
     followUp: "Bagikan lembar informasi produk.",
   },
   {
@@ -148,8 +148,7 @@ export const visits: Visit[] = [
     salesForceId: "sf-02",
     visitedAt: "2026-11-02T13:15:00+07:00",
     submissionChannel: "web",
-    notes:
-      "Meninjau pajangan voucher dan mencatat jumlah stok yang dilaporkan.",
+    notes: "Cek pajangan voucher dan catat jumlah stok yang dilaporkan.",
   },
   {
     id: "VST-0006",
@@ -173,8 +172,7 @@ export const visits: Visit[] = [
     salesForceId: "sf-01",
     visitedAt: "2026-10-31T14:00:00+07:00",
     submissionChannel: "web",
-    notes:
-      "Kunjungan untuk meninjau pajangan produk. Tidak ada laporan stok yang dikirim.",
+    notes: "Cek pajangan produk. Tidak ada laporan stok.",
   },
   {
     id: "VST-0003",
@@ -190,7 +188,7 @@ export const visits: Visit[] = [
     salesForceId: "sf-01",
     visitedAt: "2026-10-30T13:00:00+07:00",
     submissionChannel: "telegram",
-    notes: "Kunjungan rutin ke Outlet dan pengamatan stok.",
+    notes: "Kunjungan rutin untuk melihat stok di Outlet.",
   },
   {
     id: "VST-0001",
@@ -198,8 +196,7 @@ export const visits: Visit[] = [
     salesForceId: "sf-02",
     visitedAt: "2026-10-30T09:15:00+07:00",
     submissionChannel: "web",
-    notes:
-      "Meninjau ketersediaan produk dan mencatat jumlah stok yang dilaporkan.",
+    notes: "Cek ketersediaan produk dan catat jumlah stok yang dilaporkan.",
   },
 ];
 

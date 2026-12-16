@@ -73,8 +73,8 @@ export function MasterEditor({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {row
-              ? "Nama baru juga akan tampil pada laporan historis yang merujuk Sales Force ini. Kode tidak dapat diubah."
-              : "Buat master bisnis saja, bukan akun Telegram. Kode tidak dapat diubah setelah disimpan."}
+              ? "Nama baru juga akan tampil di laporan lama untuk Sales Force ini. Kode tidak bisa diubah."
+              : "Tambahkan data Sales Force, bukan akun Telegram. Kode tidak bisa diubah setelah disimpan."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -115,9 +115,9 @@ export function MasterEditor({
                   id={fieldId + "-id-help"}
                   className="text-muted-foreground text-sm"
                 >
-                  Wajib 1–128 karakter; tanpa spasi awal/akhir atau karakter
-                  kontrol. Huruf besar/kecil dipertahankan. Contoh:
-                  SF-TIMIKA-6-BRIAN.
+                  Isi 1 sampai 128 karakter tanpa spasi di awal atau akhir, dan
+                  tanpa karakter kontrol. Huruf besar dan kecil disimpan apa
+                  adanya. Contoh: SF-TIMIKA-6-BRIAN.
                 </p>
               </Field>
             )}
@@ -139,16 +139,14 @@ export function MasterEditor({
               />
               {submitted && nameInvalid && (
                 <p id={fieldId + "-name-help"} role="alert">
-                  Nama wajib 1–200 karakter, tanpa spasi awal/akhir atau
-                  karakter kontrol.
+                  Isi nama dengan 1 sampai 200 karakter tanpa spasi di awal atau
+                  akhir, dan tanpa karakter kontrol.
                 </p>
               )}
             </Field>
           </FieldGroup>
           {submitted && idInvalid && (
-            <p role="alert">
-              Periksa kode Sales Force sesuai ketentuan di atas.
-            </p>
+            <p role="alert">Periksa kembali kode Sales Force.</p>
           )}
           {mutation.error && <p role="alert">{mutation.error}</p>}
           <MasterOutcome onMessage={onMessage} />

@@ -52,8 +52,8 @@ export function DirectoryPage() {
         </h1>
         <p className="text-muted-foreground text-sm">
           {search.kind === "stock-reports"
-            ? "Catatan laporan stok sesuai akses Anda."
-            : "Data referensi sesuai akses Anda."}
+            ? "Laporan stok yang bisa Anda lihat."
+            : "Data referensi yang bisa Anda lihat."}
         </p>
       </div>
       {account?.role === "sales_force" && search.kind === "stock-reports" && (
@@ -62,7 +62,7 @@ export function DirectoryPage() {
             nativeButton={false}
             render={<Link to="/stock-reports/new" />}
           >
-            Buat Laporan Stok
+            Buat laporan stok
           </Button>
         </div>
       )}
@@ -71,8 +71,8 @@ export function DirectoryPage() {
           <CardTitle>{title}</CardTitle>
           <CardDescription>
             {search.kind === "stock-reports"
-              ? "Terbaru dahulu, termasuk laporan tanpa kunjungan. Bukan stok terkini."
-              : "Nama dan ID dari master data."}
+              ? "Laporan terbaru tampil lebih dulu, termasuk laporan tanpa kunjungan. Jumlahnya bukan stok terkini."
+              : "Nama dan ID yang tercatat."}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
@@ -98,16 +98,16 @@ export function DirectoryPage() {
           {!page.items.length && (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>Belum ada data yang sesuai</EmptyTitle>
+                <EmptyTitle>Tidak ada hasil yang cocok</EmptyTitle>
                 <EmptyDescription>
                   {search.kind === "stock-reports"
-                    ? "Laporan yang dikirim melalui Web atau Telegram akan tampil di sini."
+                    ? "Belum ada laporan dari Dashboard Web atau Telegram Bot."
                     : search.q
-                      ? "Ubah pencarian untuk melihat data lainnya."
+                      ? "Coba kata kunci lain."
                       : search.kind === "sales-force" &&
                           account?.role === "admin"
-                        ? "Tambahkan master melalui Kelola Sales Force."
-                        : "Data referensi yang tersedia akan tampil di sini."}
+                        ? "Tambahkan Sales Force di menu Kelola Sales Force."
+                        : "Belum ada data referensi."}
                 </EmptyDescription>
               </EmptyHeader>
               {search.kind === "sales-force" &&

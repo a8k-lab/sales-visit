@@ -14,7 +14,7 @@ export function StockDetailPage() {
           nativeButton={false}
           render={<Link to="/directory" search={{ kind: "stock-reports" }} />}
         >
-          Riwayat stok
+          Laporan stok
         </Button>
       </div>
       <StockReportCard report={report} />

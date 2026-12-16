@@ -71,19 +71,19 @@ export const reportingCalendarSchema = z.object({
 export type VisitReport = z.infer<typeof visitReportSchema>;
 export const visitQuestions = [
   ["reportingWeek", "Periode", "week"],
-  ["digiposBalance", "Saldo Digipos", "currency"],
-  ["perdanaSaStock", "Perdana SA — Stok", "quantity"],
-  ["perdanaSaSelling", "Perdana SA — Selling", "quantity"],
-  ["perdanaSaSellout", "Perdana SA — Sellout", "quantity"],
-  ["vfDataStock", "VF Data — Stok", "quantity"],
-  ["vfDataSelling", "VF Data — Selling", "quantity"],
-  ["vfDataSellout", "VF Data — Sellout", "quantity"],
-  ["vfVoiceStock", "VF Voice — Stok", "quantity"],
-  ["vfVoiceSelling", "VF Voice — Selling", "quantity"],
-  ["vfVoiceSellout", "VF Voice — Sellout", "quantity"],
-  ["isCvmActive", "Outlet Aktif — CVM", "boolean"],
-  ["isVoiceActive", "Outlet Aktif — Voice", "boolean"],
-  ["isDigitalActive", "Outlet Aktif — Digital", "boolean"],
+  ["digiposBalance", "Saldo DigiPOS", "currency"],
+  ["perdanaSaStock", "Perdana SA (stok)", "quantity"],
+  ["perdanaSaSelling", "Perdana SA (Selling)", "quantity"],
+  ["perdanaSaSellout", "Perdana SA (Sellout)", "quantity"],
+  ["vfDataStock", "VF Data (stok)", "quantity"],
+  ["vfDataSelling", "VF Data (Selling)", "quantity"],
+  ["vfDataSellout", "VF Data (Sellout)", "quantity"],
+  ["vfVoiceStock", "VF Voice (stok)", "quantity"],
+  ["vfVoiceSelling", "VF Voice (Selling)", "quantity"],
+  ["vfVoiceSellout", "VF Voice (Sellout)", "quantity"],
+  ["isCvmActive", "Outlet aktif (CVM)", "boolean"],
+  ["isVoiceActive", "Outlet aktif (Voice)", "boolean"],
+  ["isDigitalActive", "Outlet aktif (Digital)", "boolean"],
   ["totalPurchase", "Total Belanja", "currency"],
 ] as const;
 export function parseVisitAnswer(key: keyof VisitReport, value: string) {
@@ -115,5 +115,5 @@ export function visitReportSummary(
           timeZone: "Asia/Jakarta",
         }).format(new Date(Date.UTC(p.reportingYear, p.reportingMonth - 1, 15)))
       : "—";
-  return `Periode: ${p.reportingWeek === undefined ? "—" : `Minggu ke-${p.reportingWeek}`}\nBulan: ${month}\n\nSaldo Digipos: ${money(p.digiposBalance)}\n\n📦 Perdana SA\nStok: ${number(p.perdanaSaStock)}\nSelling: ${number(p.perdanaSaSelling)}\nSellout: ${number(p.perdanaSaSellout)}\n\n📦 VF Data\nStok: ${number(p.vfDataStock)}\nSelling: ${number(p.vfDataSelling)}\nSellout: ${number(p.vfDataSellout)}\n\n📦 VF Voice\nStok: ${number(p.vfVoiceStock)}\nSelling: ${number(p.vfVoiceSelling)}\nSellout: ${number(p.vfVoiceSellout)}\n\n🏪 Outlet Aktif\nCVM: ${bool(p.isCvmActive)}\nVoice: ${bool(p.isVoiceActive)}\nDigital: ${bool(p.isDigitalActive)}\n\n💰 Total Belanja: ${money(p.totalPurchase)}`;
+  return `Periode: ${p.reportingWeek === undefined ? "—" : `Minggu ke-${p.reportingWeek}`}\nBulan: ${month}\n\nSaldo DigiPOS: ${money(p.digiposBalance)}\n\n📦 Perdana SA\nStok: ${number(p.perdanaSaStock)}\nSelling: ${number(p.perdanaSaSelling)}\nSellout: ${number(p.perdanaSaSellout)}\n\n📦 VF Data\nStok: ${number(p.vfDataStock)}\nSelling: ${number(p.vfDataSelling)}\nSellout: ${number(p.vfDataSellout)}\n\n📦 VF Voice\nStok: ${number(p.vfVoiceStock)}\nSelling: ${number(p.vfVoiceSelling)}\nSellout: ${number(p.vfVoiceSellout)}\n\n🏪 Outlet aktif\nCVM: ${bool(p.isCvmActive)}\nVoice: ${bool(p.isVoiceActive)}\nDigital: ${bool(p.isDigitalActive)}\n\n💰 Total Belanja: ${money(p.totalPurchase)}`;
 }

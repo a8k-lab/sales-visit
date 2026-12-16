@@ -89,7 +89,7 @@ test("opaque tokens, safe message packing, and all sanitized result codes", asyn
   await planningResult(ctx, async () => {
     throw new Error("sensitive SQL/token");
   });
-  assert.match(messages.at(-1), /Koneksi ke API gagal/);
+  assert.match(messages.at(-1), /Koneksi terputus/);
   assert.doesNotMatch(messages.join(""), /sensitive/);
 });
 
@@ -294,7 +294,7 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
   await t.test("Outlet CRUD, opaque lookup and guarded delete", async () => {
     assert.match(
       await command(1, "/tambahoutlet 001 0002 Toko <b>& *sintetis*"),
-      /berhasil dibuat/
+      /Outlet ditambahkan/
     );
     assert.match(
       await command(1, "/tambahoutlet 001 0002 Duplicate"),
@@ -302,7 +302,7 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
     );
     assert.match(
       await command(1, "/tambahoutlet 002 0002 Toko <b>& *sintetis*"),
-      /berhasil dibuat/
+      /Outlet ditambahkan/
     );
     assert.equal(await count("outlets"), 2);
     const row = await db
@@ -334,7 +334,7 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
     );
     assert.match(
       await command(1, `/hapusoutlet ${row.businessId} KONFIRMASI`),
-      /berhasil dihapus/
+      /Outlet dihapus/
     );
     assert.match(
       await command(1, `/outlet ${row.businessId}`),
@@ -363,7 +363,10 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
       const create = `/tambahjadwal ${enc(sf)} ${enc(" outlet 😀 + ")} SeNiN`;
       for (const id of [2, 3, 4])
         assert.match(await command(id, create), /Akses ditolak/);
-      assert.match(await command(1, create), /berhasil dibuat — senin/);
+      assert.match(
+        await command(1, create),
+        /Jadwal rutin tersimpan\.\nHari: senin/
+      );
       assert.match(await command(1, create), /sudah ada/);
       assert.match(
         await command(1, "/tambahjadwal absent absent selasa"),
@@ -375,9 +378,9 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
       );
       assert.match(
         await command(1, "/hapusoutlet OUT001 KONFIRMASI"),
-        /masih dirujuk/
+        /masih terkait/
       );
-      assert.match(await command(3, "/jadwal"), /JADWAL SAYA — senin/);
+      assert.match(await command(3, "/jadwal"), /Jadwal saya: senin/);
       assert.match(await command(3, "/jadwal"), /Unicode Outlet/);
       for (const day of ["selasa", "rabu", "kamis", "jumat", "sabtu", "minggu"])
         assert.match(await command(3, `/jadwal ${day}`), /Tidak ada jadwal/);
@@ -520,7 +523,7 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
           1,
           `/tambahjadwal ${enc(longSf)} ${enc(longOutlet)} minggu`
         ),
-        /berhasil dibuat/
+        /Jadwal rutin tersimpan/
       );
       await db
         .prepare(
@@ -565,14 +568,14 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
         )
         .run();
       const welcome = await command(699, "/start");
-      assert.match(welcome, /aktif dengan role supervisor/);
-      assert.doesNotMatch(welcome, /Gunakan \/register|menunggu persetujuan/);
+      assert.match(welcome, /aktif\. Peran: supervisor/);
+      assert.doesNotMatch(welcome, /\/register|menunggu persetujuan/);
       const importedProfile = await command(699, "/me");
       assert.match(importedProfile, /Synthetic/);
-      assert.match(importedProfile, /Role: supervisor/);
+      assert.match(importedProfile, /Peran: supervisor/);
       assert.match(
         await command(699, "/register"),
-        /aktif dengan role supervisor/
+        /aktif\. Peran: supervisor/
       );
       assert.equal(
         (
@@ -584,15 +587,15 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
         ).n,
         1
       );
-      assert.match(await command(700, "/register"), /pending/);
+      assert.match(await command(700, "/register"), /menunggu persetujuan/);
       assert.match(await command(1, "/pending"), /700/);
       assert.match(
         await command(1, "/approve 700 supervisor"),
-        /berhasil disetujui/
+        /disetujui dengan peran/
       );
       assert.match(await command(700, "/me"), /supervisor/);
       await command(701, "/register");
-      assert.match(await command(1, "/reject 701"), /berhasil ditolak/);
+      assert.match(await command(1, "/reject 701"), /Pendaftaran ditolak/);
       await db.prepare("DROP TABLE visit_schedules").run();
       assert.match(
         await command(3, "/jadwal semua"),

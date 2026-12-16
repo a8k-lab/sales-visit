@@ -117,7 +117,7 @@ test("group middleware ignores ordinary text and allows only private commands to
     ]) {
       await message(text, command(text), type);
       assert.deepEqual(replies, [
-        "Gunakan chat pribadi dengan bot untuk registrasi dan administrasi.",
+        "Buka chat pribadi dengan bot untuk mendaftar atau mengelola akun.",
       ]);
       assert.deepEqual(calls, []);
     }
@@ -127,7 +127,7 @@ test("group middleware ignores ordinary text and allows only private commands to
     command("/tambahoutlet 001 002 Private"),
     "private"
   );
-  assert.match(replies.join("\n"), /berhasil dibuat/);
+  assert.match(replies.join("\n"), /Outlet ditambahkan/);
   assert.equal(calls.at(-1).method, "createOutlet");
   assert.equal(calls.at(-1).args[0].telegramUserId, "900");
   await message("/jadwal semua", command("/jadwal semua"), "private");

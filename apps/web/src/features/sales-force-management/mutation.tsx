@@ -71,12 +71,12 @@ export function useMasterMutation(
         body: JSON.stringify({ operationId, ...input }),
       });
       finish(operationId);
-      message = "Perubahan Sales Force berhasil disimpan.";
+      message = "Perubahan Sales Force tersimpan.";
       onSuccess();
     } catch (failure) {
       if (!operationId)
         setError(
-          "Perubahan belum dikirim. Periksa koneksi dan hasil operasi sebelumnya."
+          "Perubahan belum dikirim. Periksa koneksi dan hasil permintaan sebelumnya."
         );
       else if (
         failure instanceof SessionExpiredError ||
@@ -90,24 +90,24 @@ export function useMasterMutation(
               ? failure.message
               : failure.status === 409
                 ? action === "rename"
-                  ? "Nama telah berubah atau operasi berakhir. Tutup dialog, perbarui data, lalu buka kembali untuk meninjau nama terbaru."
+                  ? "Nama berubah atau permintaan berakhir. Tutup dialog, muat ulang data, lalu buka kembali untuk melihat nama terbaru."
                   : action === "delete"
-                    ? "Sales Force masih dirujuk atau operasi berakhir. Muat ulang halaman untuk memeriksa penggunaan."
-                    : "Kode sudah digunakan atau operasi berakhir. Periksa daftar sebelum membuat permintaan baru."
+                    ? "Sales Force masih terkait dengan data lain atau permintaan berakhir. Muat ulang halaman untuk memeriksanya."
+                    : "Kode sudah dipakai atau permintaan berakhir. Periksa daftar Sales Force sebelum mencoba lagi."
                 : failure.status === 404
                   ? "Sales Force tidak ditemukan. Muat ulang halaman untuk memeriksa daftar."
                   : failure.status === 400
                     ? "Kode atau nama tidak valid. Periksa isian."
-                    : "Akses tidak diizinkan.";
+                    : "Akun Anda tidak punya akses.";
           setError(message);
         } catch {
           setError(
-            "Respons diterima, tetapi penanda operasi belum dapat dibersihkan. Periksa hasil operasi."
+            "Respons sudah diterima, tetapi status permintaan belum bisa diperbarui. Periksa hasilnya."
           );
         }
       } else
         setError(
-          "Hasil perubahan belum pasti. Jangan kirim ulang; periksa hasil operasi."
+          "Hasil perubahan belum pasti. Periksa hasilnya dan jangan kirim ulang."
         );
     } finally {
       lock.current = false;
@@ -119,8 +119,7 @@ export function useMasterMutation(
         await router.invalidate();
       } catch {
         onMessage(
-          message +
-            " Daftar belum dapat diperbarui. Muat ulang halaman untuk mencoba lagi."
+          message + " Daftar belum bisa diperbarui. Muat ulang halaman."
         );
       }
     }
@@ -147,15 +146,15 @@ export function MasterOutcome({
       if (snapshot() !== operationId) return;
       if (result.status !== "committed" && result.status !== "not_committed") {
         setError(
-          "Hasil belum pasti. Tunggu beberapa saat lalu periksa lagi. Jangan kirim ulang."
+          "Hasil belum pasti. Tunggu sebentar lalu periksa lagi. Jangan kirim ulang."
         );
         return;
       }
       finish(operationId);
       const message =
         result.status === "committed"
-          ? "Perubahan sebelumnya tercatat. Periksa data terbaru sebelum tindakan lain."
-          : "Operasi sebelumnya tidak menyimpan perubahan dan tidak dapat diproses lagi. Periksa data sebelum tindakan baru.";
+          ? "Perubahan sebelumnya tersimpan. Periksa data terbaru sebelum membuat perubahan lain."
+          : "Permintaan sebelumnya berakhir tanpa menyimpan perubahan. Periksa data sebelum membuat permintaan baru.";
       onMessage(message);
       try {
         await router.invalidate();
@@ -164,7 +163,7 @@ export function MasterOutcome({
       }
     } catch {
       setError(
-        "Hasil belum dapat diperiksa. Periksa koneksi atau masuk kembali sebagai Admin."
+        "Hasil belum bisa diperiksa. Periksa koneksi atau masuk kembali sebagai Admin."
       );
     } finally {
       setChecking(false);
@@ -173,11 +172,11 @@ export function MasterOutcome({
   return (
     <section
       className="flex flex-col gap-2"
-      aria-label="Hasil operasi master Sales Force"
+      aria-label="Status perubahan Sales Force"
     >
       <p role="status">
-        Hasil perubahan Sales Force belum dipastikan. Jangan kirim ulang.
-        Menutup dialog atau memuat ulang halaman tidak membatalkan permintaan.
+        Perubahan Sales Force belum terkonfirmasi. Jangan kirim ulang. Menutup
+        dialog atau memuat ulang halaman tidak membatalkan permintaan.
       </p>
       {error && <p role="alert">{error}</p>}
       <Button
@@ -185,7 +184,7 @@ export function MasterOutcome({
         disabled={checking}
         onClick={() => void check()}
       >
-        {checking ? "Memeriksa…" : "Periksa hasil operasi"}
+        {checking ? "Memeriksa…" : "Periksa hasil permintaan"}
       </Button>
     </section>
   );

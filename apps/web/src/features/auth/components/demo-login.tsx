@@ -58,14 +58,14 @@ export function DemoLogin({
   if (loading)
     return (
       <div className="flex flex-col gap-2">
-        <p role="status">Memeriksa ketersediaan Demo Login…</p>
+        <p role="status">Memuat akun demo…</p>
         <Skeleton className="h-9 w-full" aria-hidden="true" />
       </div>
     );
   if (error)
     return (
       <div className="flex flex-col gap-2">
-        <p role="alert">Demo Login belum dapat dimuat.</p>
+        <p role="alert">Akun demo tidak bisa dimuat.</p>
         <Button variant="outline" disabled={disabled} onClick={retry}>
           Coba lagi
         </Button>
@@ -75,21 +75,21 @@ export function DemoLogin({
   return (
     <section className="flex flex-col gap-4" aria-labelledby="demo-title">
       <h2 id="demo-title" className="font-semibold">
-        Demo Login
+        Masuk dengan akun demo
       </h2>
       <Badge variant="secondary">
         Non-produksi · {data.environment === "local" ? "Lokal" : "Staging"}
       </Badge>
       <p className="text-muted-foreground text-sm">
-        Pilih akun untuk masuk tanpa kata sandi. Perubahan tersimpan di
-        lingkungan ini.
+        Pilih akun demo untuk masuk tanpa kata sandi. Perubahan hanya tersimpan
+        di lingkungan ini.
       </p>
       {!data.items.length && (
         <Empty>
           <EmptyHeader>
             <EmptyTitle>Belum ada akun demo aktif</EmptyTitle>
             <EmptyDescription>
-              Jalankan seed atau hubungi Admin.
+              Hubungi Admin untuk menyiapkan akun demo.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

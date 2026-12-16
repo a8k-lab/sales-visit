@@ -161,8 +161,8 @@ function AssignmentRow({
             <DialogHeader>
               <DialogTitle>Konfirmasi penugasan</DialogTitle>
               <DialogDescription>
-                Akses pemantauan seluruh riwayat aktivitas berubah segera
-                setelah penugasan disimpan.
+                Setelah disimpan, akses ke seluruh riwayat aktivitas langsung
+                mengikuti penugasan baru.
               </DialogDescription>
             </DialogHeader>
             <dl className="grid gap-2 break-words">
@@ -200,7 +200,7 @@ function AssignmentRow({
                   );
                 }}
               >
-                {busy ? "Menyimpan…" : "Ya, simpan"}
+                {busy ? "Menyimpan…" : "Simpan penugasan"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -265,9 +265,7 @@ export function AssignmentsPage() {
     };
   }, [account?.role, after, revision, query]);
   if (account?.role !== "admin")
-    return (
-      <p role="alert">Akses tidak diizinkan. Halaman ini hanya untuk Admin.</p>
-    );
+    return <p role="alert">Halaman ini hanya untuk Admin.</p>;
   const save = async (row: Assignment, supervisorUserId: string | null) => {
     if (
       saving.current ||
@@ -292,7 +290,7 @@ export function AssignmentsPage() {
     } catch {
       setNeedsReload(true);
       setError(
-        "Hasil penyimpanan belum dapat dipastikan. Coba lagi untuk memeriksa penugasan sebelum melakukan perubahan lagi."
+        "Hasil penyimpanan belum pasti. Periksa penugasan sebelum membuat perubahan lain."
       );
     } finally {
       saving.current = false;
@@ -305,12 +303,12 @@ export function AssignmentsPage() {
         Penugasan Supervisor
       </h1>
       <p className="text-muted-foreground text-sm">
-        Kelola akses pemantauan Sales Force. Penugasan berlaku untuk seluruh
-        riwayat aktivitas.
+        Tentukan Supervisor yang bisa melihat seluruh riwayat aktivitas Sales
+        Force.
       </p>
       <Input
         aria-label="Cari nama Supervisor atau Sales Force"
-        placeholder="Cari nama Supervisor atau Sales Force..."
+        placeholder="Cari nama Supervisor atau Sales Force"
         value={search}
         disabled={busy}
         onChange={(event) => setSearch(event.target.value)}
@@ -348,7 +346,7 @@ export function AssignmentsPage() {
                   <EmptyDescription>
                     {query
                       ? "Coba nama lain atau kosongkan pencarian."
-                      : "Tambahkan master Sales Force sebelum mengatur penugasan."}
+                      : "Tambahkan Sales Force sebelum mengatur penugasan."}
                   </EmptyDescription>
                 </EmptyHeader>
                 <Button
@@ -370,21 +368,21 @@ export function AssignmentsPage() {
                   <section
                     key={group.cursor}
                     className="flex flex-col gap-3"
-                    aria-label={group.supervisorName ?? "Belum Ditugaskan"}
+                    aria-label={group.supervisorName ?? "Belum ditugaskan"}
                   >
                     <h2 className="text-lg font-semibold">
                       {group.supervisorUserId
                         ? `Supervisor: ${group.supervisorName}`
-                        : "Belum Ditugaskan"}
+                        : "Belum ditugaskan"}
                     </h2>
                     <p className="text-muted-foreground text-sm">
-                      Total Sales Force: {group.total}
+                      Jumlah Sales Force: {group.total}
                     </p>
                     {group.supervisorUserId &&
                       (group.supervisorStatus !== "active" ||
                         group.supervisorRole !== "supervisor") && (
                         <p className="text-muted-foreground text-sm">
-                          Supervisor tidak tersedia untuk pemantauan.
+                          Supervisor ini tidak punya akses pemantauan.
                         </p>
                       )}
                     {!group.members.length ? (
@@ -460,9 +458,9 @@ export function AssignmentsPage() {
                 <EmptyHeader>
                   <EmptyTitle>Belum ada Supervisor aktif</EmptyTitle>
                   <EmptyDescription>
-                    Minta anggota tim mendaftar melalui Telegram, lalu setujui
-                    akun dengan peran Supervisor di Pengguna & Akses. Penugasan
-                    yang ada tetap dapat dihapus.
+                    Minta anggota tim mendaftar lewat Telegram Bot. Setujui akun
+                    sebagai Supervisor di Pengguna dan akses. Anda tetap bisa
+                    menghapus penugasan lama.
                   </EmptyDescription>
                 </EmptyHeader>
                 <Button
@@ -475,7 +473,7 @@ export function AssignmentsPage() {
                     />
                   }
                 >
-                  Pengguna & Akses
+                  Pengguna dan akses
                 </Button>
               </Empty>
             )}

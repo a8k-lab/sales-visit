@@ -70,9 +70,9 @@ export function OutletDelete({
           <DialogHeader>
             <DialogTitle>Hapus Outlet {row.name}?</DialogTitle>
             <DialogDescription>
-              Penghapusan permanen dan tidak dapat dibatalkan. Outlet yang
-              dirujuk kunjungan, laporan stok, atau jadwal tidak dapat dihapus.
-              Riwayat operasional tidak akan ikut dihapus.
+              Outlet yang terkait dengan kunjungan, laporan stok, atau jadwal
+              tidak bisa dihapus. Penghapusan Outlet bersifat permanen dan tidak
+              menghapus riwayat.
             </DialogDescription>
           </DialogHeader>
           <p className="break-all">
@@ -95,7 +95,7 @@ export function OutletDelete({
               disabled={mutation.blocked || referenced}
               onClick={() => void mutation.save("delete", { id: row.id })}
             >
-              {mutation.busy ? "Menghapus…" : "Ya, hapus Outlet"}
+              {mutation.busy ? "Menghapus…" : "Hapus Outlet"}
             </Button>
           </DialogFooter>
         </DialogContent>

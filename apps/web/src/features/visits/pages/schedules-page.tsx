@@ -29,13 +29,13 @@ export function SchedulesPage() {
       <header>
         <h1 className="text-2xl font-semibold">Jadwal kunjungan</h1>
         <p className="text-muted-foreground">
-          {formatBusinessDate(page.today)} WIB · Status kunjungan sesuai tanggal
-          jadwal pada minggu berjalan (Senin–Minggu).
+          {formatBusinessDate(page.today)} Status kunjungan mengikuti tanggal
+          jadwal minggu ini (Senin–Minggu, WIB).
         </p>
       </header>
       <Field>
         <FieldLabel htmlFor="schedule-search">
-          Cari ID atau nama outlet
+          Cari ID atau nama Outlet
         </FieldLabel>
         <Input
           id="schedule-search"
@@ -64,7 +64,7 @@ export function SchedulesPage() {
         }
       />
       {!page.items.length && (
-        <p>Belum ada jadwal pada hari ini atau filter yang dipilih.</p>
+        <p>Tidak ada jadwal untuk hari atau filter yang dipilih.</p>
       )}
       {days.map((day, index) => {
         const rows = page.items.filter((r) => r.weekday === index + 1);
@@ -73,7 +73,7 @@ export function SchedulesPage() {
             <CardHeader>
               <CardTitle>{day}</CardTitle>
               <CardDescription>
-                {rows.length} target pada halaman ini.
+                {rows.length} Outlet di halaman ini.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -100,7 +100,7 @@ export function SchedulesPage() {
                     <Badge
                       variant={r.completedVisitId ? "secondary" : "outline"}
                     >
-                      {r.completedVisitId ? "Selesai" : "Belum Visit"}
+                      {r.completedVisitId ? "Selesai" : "Belum dikunjungi"}
                     </Badge>
                     <Button
                       nativeButton={false}
@@ -120,7 +120,7 @@ export function SchedulesPage() {
                         )
                       }
                     >
-                      {r.completedVisitId ? "Lihat Detail" : "Buat Laporan"}
+                      {r.completedVisitId ? "Lihat detail" : "Buat laporan"}
                     </Button>
                   </li>
                 ))}
@@ -135,7 +135,7 @@ export function SchedulesPage() {
             variant="outline"
             onClick={() => void navigate({ search: { ...search, after: "" } })}
           >
-            Halaman awal
+            Halaman pertama
           </Button>
         )}
         {page.next && (

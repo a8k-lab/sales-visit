@@ -12,7 +12,7 @@ import {
   replyBlocks,
 } from "../planning/shared.ts";
 function outlet(row: OutletDetail) {
-  return `Nama Outlet: ${label(row.name)}\nID Outlet: ${row.businessId === null ? "belum didata" : displayId(row.businessId)}\nNo. RS: ${row.noRs === null ? "belum didata" : label(row.noRs)}`;
+  return `Nama Outlet: ${label(row.name)}\nID Outlet: ${row.businessId === null ? "belum tercatat" : displayId(row.businessId)}\nNo. RS: ${row.noRs === null ? "belum tercatat" : label(row.noRs)}`;
 }
 export function outletCommands(bot: Bot, api: BotIdentityService) {
   bot.command("outlet", async (ctx) => {
@@ -25,7 +25,7 @@ export function outletCommands(bot: Bot, api: BotIdentityService) {
     const row = await planningResult(ctx, () =>
       api.getOutlet(actor(ctx), input)
     );
-    if (row) await replyBlocks(ctx, ["DETAIL OUTLET", outlet(row)]);
+    if (row) await replyBlocks(ctx, ["Detail Outlet", outlet(row)]);
   });
   bot.command("editoutlet", async (ctx) => {
     const input = await parseOrUsage(
@@ -53,7 +53,7 @@ export function outletCommands(bot: Bot, api: BotIdentityService) {
       })
     );
     if (row)
-      await replyBlocks(ctx, ["Outlet berhasil diperbarui.", outlet(row)]);
+      await replyBlocks(ctx, ["Perubahan Outlet tersimpan.", outlet(row)]);
   });
   bot.command("hapusoutlet", async (ctx) => {
     const input = await parseOrUsage(
@@ -74,7 +74,7 @@ export function outletCommands(bot: Bot, api: BotIdentityService) {
     const row = await planningResult(ctx, () =>
       api.deleteOutlet(actor(ctx), { businessId: resolved.businessId })
     );
-    if (row) await replyBlocks(ctx, ["Outlet berhasil dihapus.", outlet(row)]);
+    if (row) await replyBlocks(ctx, ["Outlet dihapus.", outlet(row)]);
   });
   bot.command("tambahoutlet", async (ctx) => {
     const input = await parseOrUsage(
@@ -94,6 +94,6 @@ export function outletCommands(bot: Bot, api: BotIdentityService) {
     const row = await planningResult(ctx, () =>
       api.createOutlet(actor(ctx), input)
     );
-    if (row) await replyBlocks(ctx, ["Outlet berhasil dibuat.", outlet(row)]);
+    if (row) await replyBlocks(ctx, ["Outlet ditambahkan.", outlet(row)]);
   });
 }

@@ -47,13 +47,13 @@ function UserTable({
     return (
       <Empty>
         <EmptyHeader>
-          <EmptyTitle>Tidak ada pengguna pada daftar ini</EmptyTitle>
+          <EmptyTitle>Tidak ada pengguna dalam daftar</EmptyTitle>
           <EmptyDescription>
             {account?.demo
               ? account.demo.writable
-                ? "Periksa filter status atau buat permintaan registrasi sandbox melalui Tambah Akun Demo."
-                : "Periksa filter status atau halaman daftar sandbox."
-              : "Periksa filter status atau halaman daftar. Anggota tim mendaftar sendiri melalui Telegram Bot; setelah itu Admin dapat menyetujui akun dan menentukan perannya di sini."}
+                ? "Ubah filter status atau buat pendaftaran lewat Tambah akun demo."
+                : "Coba status atau halaman lain dalam daftar demo."
+              : "Coba status atau halaman lain. Anggota tim mendaftar lewat Telegram Bot. Setelah itu, Admin bisa menyetujui akun dan menentukan peran di sini."}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -63,9 +63,9 @@ function UserTable({
       <TableHeader>
         <TableRow>
           <TableHead>
-            {account?.demo ? "Nama / ID Sandbox" : "Nama / Telegram"}
+            {account?.demo ? "Nama / ID sandbox" : "Nama / Telegram"}
           </TableHead>
-          <TableHead>Role</TableHead>
+          <TableHead>Peran</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Sales Force</TableHead>
           <TableHead>Terdaftar (WIB)</TableHead>
@@ -172,9 +172,7 @@ export function UserManagementPage() {
   const navigate = useNavigate({ from: "/users" });
   const [message, setMessage] = useState("");
   if (account?.role !== "admin")
-    return (
-      <p role="alert">Akses tidak diizinkan. Halaman ini hanya untuk Admin.</p>
-    );
+    return <p role="alert">Halaman ini hanya untuk Admin.</p>;
   const pagination = (page: UserPage, key: "after" | "pendingAfter") => (
     <div className="flex gap-2">
       <Button
@@ -201,12 +199,12 @@ export function UserManagementPage() {
     <section className="flex flex-col gap-6" aria-labelledby="users-title">
       <div className="flex flex-col gap-2">
         <h1 id="users-title" tabIndex={-1} className="text-2xl font-semibold">
-          Pengguna &amp; Akses
+          Pengguna dan akses
         </h1>
         <p className="text-muted-foreground text-sm">
           {account?.demo
-            ? "Kelola registrasi dan ID uji sandbox. Identitas Telegram nyata tidak ditautkan atau diubah."
-            : "Tinjau registrasi Telegram, impor pengguna aktif, dan kelola akses akun. Identitas akun yang sudah ada tidak dapat diganti."}
+            ? "Kelola pendaftaran dan ID uji sandbox. Sistem tidak menautkan atau mengubah identitas Telegram asli."
+            : "Tinjau pendaftaran Telegram, impor pengguna aktif, dan kelola akses akun. Identitas akun yang sudah ada tidak bisa diganti."}
         </p>
       </div>
       <p role="status" aria-live="polite">
@@ -226,7 +224,7 @@ export function UserManagementPage() {
       <OperationOutcome onMessage={setMessage} />
       <section className="flex flex-col gap-4" aria-labelledby="pending-title">
         <h2 id="pending-title" className="text-lg font-semibold">
-          Permintaan registrasi
+          Permintaan pendaftaran
         </h2>
         <UserTable page={pending} onMessage={setMessage} />
         {pagination(pending, "pendingAfter")}

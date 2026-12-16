@@ -61,9 +61,9 @@ export function MasterDelete({
           <DialogHeader>
             <DialogTitle>Hapus Sales Force {row.name}?</DialogTitle>
             <DialogDescription>
-              Penghapusan tidak dapat dibatalkan. Sales Force yang dirujuk akun,
-              penugasan, riwayat, jadwal, laporan, atau draf Telegram tidak
-              dapat dihapus. Data dan aktivitas terkait tidak akan ikut dihapus.
+              Sales Force yang terkait dengan akun, penugasan, riwayat, jadwal,
+              laporan, atau draf Telegram tidak bisa dihapus. Penghapusan
+              bersifat permanen dan tidak menghapus data atau aktivitas terkait.
             </DialogDescription>
           </DialogHeader>
           <p className="break-all">Kode: {row.id}</p>
@@ -83,7 +83,7 @@ export function MasterDelete({
               disabled={mutation.blocked || referenced}
               onClick={() => void mutation.save("delete", { id: row.id })}
             >
-              {mutation.busy ? "Menghapus…" : "Ya, hapus Sales Force"}
+              {mutation.busy ? "Menghapus…" : "Hapus Sales Force"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -141,7 +141,7 @@ export function DemoAccountDialog({
       setSf("");
       setRole("supervisor");
       setRegistration(false);
-      onMessage("Akun demo berhasil dibuat.");
+      onMessage("Akun demo dibuat.");
       try {
         await router.invalidate();
       } catch {
@@ -155,7 +155,7 @@ export function DemoAccountDialog({
       if (operationId && definitive) finishOperation(operationId);
       setError(
         operationId && !definitive
-          ? "Hasil belum pasti. Jangan kirim ulang; periksa hasil operasi di halaman pengguna."
+          ? "Hasil belum pasti. Jangan kirim ulang. Periksa hasilnya di Pengguna dan akses."
           : "Akun belum dibuat. Periksa akses, nama, dan ketersediaan Sales Force."
       );
     } finally {
@@ -168,7 +168,7 @@ export function DemoAccountDialog({
   if (discoveryError)
     return (
       <div className="flex flex-col gap-2">
-        <p role="alert">Fitur Tambah Akun Demo belum dapat dimuat.</p>
+        <p role="alert">Formulir akun demo belum bisa dimuat.</p>
         <Button variant="outline" onClick={retry}>
           Coba lagi
         </Button>
@@ -193,16 +193,15 @@ export function DemoAccountDialog({
     >
       <DialogTrigger render={<Button />}>
         <UserPlusIcon data-icon="inline-start" />
-        Tambah Akun Demo
+        Tambah akun demo
       </DialogTrigger>
       <DialogContent showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>Tambah Akun Demo</DialogTitle>
+          <DialogTitle>Tambah akun demo</DialogTitle>
           <DialogDescription>
-            Akun sandbox tanpa Telegram. Buat akun aktif atau permintaan
-            registrasi yang memerlukan persetujuan, hanya di lingkungan
-            non-produksi. Admin baru dilindungi dari penonaktifan dan penurunan
-            role.
+            Buat akun demo tanpa Telegram. Pilih akun aktif atau pendaftaran
+            yang perlu disetujui. Hanya tersedia di luar produksi. Admin baru
+            tidak bisa dinonaktifkan atau diturunkan perannya.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -227,8 +226,7 @@ export function DemoAccountDialog({
                 disabled={busy}
               />
               <FieldLabel htmlFor="demo-registration">
-                Permintaan registrasi sandbox (menunggu persetujuan, tanpa
-                identitas Telegram)
+                Pendaftaran demo (menunggu persetujuan, tanpa Telegram)
               </FieldLabel>
             </Field>
             <Field>
@@ -247,7 +245,7 @@ export function DemoAccountDialog({
             {!registration && (
               <Field>
                 <FieldLabel htmlFor="demo-role" required>
-                  Role
+                  Peran
                 </FieldLabel>
                 <Select
                   value={role}
@@ -282,7 +280,7 @@ export function DemoAccountDialog({
             {!registration && role === "sales_force" && (
               <Field>
                 <FieldLabel htmlFor="demo-sf" required>
-                  Sales Force tanpa pemilik
+                  Sales Force tanpa akun tertaut
                 </FieldLabel>
                 <Select
                   value={sf}
@@ -309,14 +307,14 @@ export function DemoAccountDialog({
                 {loading && <p role="status">Memuat Sales Force…</p>}
                 {!loading && !error && !options.items.length && (
                   <p>
-                    Belum ada master Sales Force tanpa pemilik. Tambahkan master
-                    Sales Force terlebih dahulu.{" "}
+                    Belum ada Sales Force tanpa akun tertaut. Tambahkan Sales
+                    Force terlebih dahulu.{" "}
                     <Link
                       to="/master/sales-force"
                       search={{ q: "", after: "" }}
                       className="underline"
                     >
-                      Buka Kelola Sales Force
+                      Kelola Sales Force
                     </Link>
                   </p>
                 )}

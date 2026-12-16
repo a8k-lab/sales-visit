@@ -28,8 +28,7 @@ export const isPendingOperation = (operationId: string) =>
   snapshot() === operationId;
 
 export function beginOperation(operationId: string) {
-  if (snapshot())
-    throw new Error("Periksa hasil perubahan sebelumnya terlebih dahulu.");
+  if (snapshot()) throw new Error("Periksa dulu hasil perubahan sebelumnya.");
   const parsed = webOperationIdSchema.parse(operationId);
   // Persist before POST. If storage fails, the caller must not send the write.
   sessionStorage.setItem(key, parsed);

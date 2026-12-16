@@ -29,8 +29,8 @@ export function jakartaWeekday(now = new Date()): number {
 }
 function schedule(row: ScheduleDetail) {
   return [
-    `Hari: ${indonesianWeekdays[row.weekday - 1]}\nNama Outlet: ${label(row.outletName)}\nID Outlet Bisnis: ${row.outletBusinessId === null ? "belum didata" : displayId(row.outletBusinessId)}\nNo. RS: ${row.outletNoRs === null ? "belum didata" : label(row.outletNoRs)}\nInternal ID/token (Visit): ${displayId(row.outletId)}`,
-    `Sales Force: ${label(row.salesForceName)}\nSales Force ID bisnis: ${displayId(row.salesForceId)}\nTelegram ID: ${row.telegramUserId === null ? "asosiasi aktif unik belum terverifikasi" : label(row.telegramUserId)}`,
+    `Hari: ${indonesianWeekdays[row.weekday - 1]}\nNama Outlet: ${label(row.outletName)}\nID bisnis Outlet: ${row.outletBusinessId === null ? "belum tercatat" : displayId(row.outletBusinessId)}\nNo. RS: ${row.outletNoRs === null ? "belum tercatat" : label(row.outletNoRs)}\nID internal atau token kunjungan: ${displayId(row.outletId)}`,
+    `Sales Force: ${label(row.salesForceName)}\nKode Sales Force: ${displayId(row.salesForceId)}\nID Telegram: ${row.telegramUserId === null ? "asosiasi aktif unik belum terverifikasi" : label(row.telegramUserId)}`,
   ];
 }
 export function scheduleCommands(bot: Bot, api: BotIdentityService) {
@@ -59,7 +59,7 @@ export function scheduleCommands(bot: Bot, api: BotIdentityService) {
     if (!page) return;
     const day = input.weekday ? indonesianWeekdays[input.weekday - 1] : "semua";
     await replyBlocks(ctx, [
-      `JADWAL SAYA — ${day}\nRencana berulang, bukan Visit selesai.`,
+      `Jadwal saya: ${day}\nJadwal rutin, bukan catatan kunjungan yang sudah selesai.`,
       ...page.items.flatMap(schedule),
       ...(!page.items.length ? ["Tidak ada jadwal."] : []),
       ...(page.next ? [nextPage(`/jadwal ${day} after=`, page.next)] : []),
@@ -68,13 +68,13 @@ export function scheduleCommands(bot: Bot, api: BotIdentityService) {
   bot.command("jadwalsales", async (ctx) => {
     if (!ctx.match.trim()) {
       await ctx.reply(
-        "Format: /jadwalsales kode_sf [hari]\n\nContoh:\n/jadwalsales SF001\n/jadwalsales SF001 senin"
+        "Format: /jadwalsales kode_sf [hari]\nContoh tanpa hari: /jadwalsales SF001\nContoh dengan hari: /jadwalsales SF001 senin"
       );
       return;
     }
     const input = await parseOrUsage(
       ctx,
-      "Format: /jadwalsales kode_sf [hari]\n\nContoh:\n/jadwalsales SF001\n/jadwalsales SF001 senin",
+      "Format: /jadwalsales kode_sf [hari]\nContoh tanpa hari: /jadwalsales SF001\nContoh dengan hari: /jadwalsales SF001 senin",
       () => {
         const filter: ScheduleFilter = {};
         const tokens = args(ctx.match);
@@ -102,7 +102,7 @@ export function scheduleCommands(bot: Bot, api: BotIdentityService) {
       .filter(Boolean)
       .join(" ");
     await replyBlocks(ctx, [
-      `JADWAL SALES FORCE — ${filters}\nRencana berulang, bukan Visit selesai.`,
+      `Jadwal Sales Force: ${filters}\nJadwal rutin, bukan catatan kunjungan yang sudah selesai.`,
       ...page.items.flatMap(schedule),
       ...(!page.items.length ? ["Tidak ada jadwal."] : []),
       ...(page.next
@@ -130,7 +130,7 @@ export function scheduleCommands(bot: Bot, api: BotIdentityService) {
     );
     if (row)
       await replyBlocks(ctx, [
-        `Jadwal berulang berhasil dibuat — ${indonesianWeekdays[row.weekday - 1]}.\nSales Force ID: ${displayId(row.salesForceId)}\nOutlet ID: ${displayId(row.outletId)}\nIni rencana, bukan Visit selesai.`,
+        `Jadwal rutin tersimpan.\nHari: ${indonesianWeekdays[row.weekday - 1]}\nSales Force ID: ${displayId(row.salesForceId)}\nID Outlet: ${displayId(row.outletId)}\nJadwal ini bukan laporan kunjungan yang sudah selesai.`,
       ]);
   });
 }

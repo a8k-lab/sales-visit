@@ -16,7 +16,7 @@ test("summary formatting is concise, Indonesian, safe for empty/missing and larg
   for (const role of ["admin", "supervisor", "sales_force"]) {
     const s = sampleSummary(role),
       text = summaryText(s);
-    assert.match(text, /RINGKASAN/);
+    assert.match(text, /Ringkasan/);
     assert.match(text, /Rp 24.850.000/);
     assert.ok(text.length < 4096);
     s.name = "😀".repeat(10000);

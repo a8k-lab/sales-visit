@@ -43,7 +43,7 @@ export function OutletDetailPage() {
           variant="ghost"
           render={<Link to="/outlets" search={{}} />}
         >
-          Kembali ke Outlet
+          Kembali ke daftar Outlet
         </Button>
       </div>
       <div className="flex flex-col gap-2">
@@ -73,7 +73,9 @@ export function OutletDetailPage() {
       <Card>
         <CardHeader>
           <CardTitle>Informasi Outlet</CardTitle>
-          <CardDescription>Identitas bisnis dari master data.</CardDescription>
+          <CardDescription>
+            Nama dan ID bisnis Outlet yang tercatat.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <dl className="grid gap-4 text-sm sm:grid-cols-2">
@@ -91,9 +93,9 @@ export function OutletDetailPage() {
       {account?.role === "sales_force" && (
         <Card>
           <CardHeader>
-            <CardTitle>Jadwal & aktivitas Outlet</CardTitle>
+            <CardTitle>Jadwal dan aktivitas Outlet</CardTitle>
             <CardDescription>
-              Aktivitas dari laporan terbaru milik Anda, bukan asumsi dari
+              Status aktivitas diambil dari laporan terbaru Anda, bukan dari
               jumlah kunjungan.
             </CardDescription>
           </CardHeader>
@@ -142,7 +144,7 @@ export function OutletDetailPage() {
         <CardHeader>
           <CardTitle>Riwayat kunjungan</CardTitle>
           <CardDescription>
-            Terbaru dahulu · WIB · Sesuai akses Anda.
+            Kunjungan terbaru tampil lebih dulu. Waktu dalam WIB.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -175,7 +177,7 @@ export function OutletDetailPage() {
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>
-                  Belum ada kunjungan yang dapat Anda akses
+                  Belum ada kunjungan yang bisa Anda lihat
                 </EmptyTitle>
               </EmptyHeader>
             </Empty>
@@ -196,8 +198,8 @@ export function OutletDetailPage() {
           Riwayat laporan stok
         </h2>
         <p className="text-muted-foreground text-sm">
-          Sesuai pelapor yang dapat Anda akses, termasuk laporan mandiri. Bukan
-          stok terkini.
+          Daftar ini mencakup laporan tanpa kunjungan. Jumlahnya bukan stok
+          terkini.
         </p>
         {stockReports.items.length ? (
           stockReports.items.map((report) => (
@@ -207,7 +209,7 @@ export function OutletDetailPage() {
           <Empty>
             <EmptyHeader>
               <EmptyTitle>
-                Belum ada laporan stok yang dapat Anda akses
+                Belum ada laporan stok yang bisa Anda lihat
               </EmptyTitle>
             </EmptyHeader>
           </Empty>

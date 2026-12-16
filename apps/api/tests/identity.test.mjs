@@ -543,7 +543,7 @@ test("registration, authorization and verified webhook across real Worker RPC + 
         await webhook(140, "/help");
         assert.doesNotMatch(sent.at(-1).text, /\/pending/);
         await webhook(140, "/start");
-        assert.match(sent.at(-1).text, /dinonaktifkan/);
+        assert.match(sent.at(-1).text, /Akun Anda nonaktif/);
       }
     );
 
@@ -623,12 +623,12 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           "invalid"
         );
         await webhook(900, "/user 900");
-        assert.match(sent.at(-1).text, /DETAIL PENGGUNA/);
+        assert.match(sent.at(-1).text, /Detail pengguna/);
         assert.doesNotMatch(sent.at(-1).text, /Berikutnya/);
         await webhook(901, "/user 900");
         assert.match(sent.at(-1).text, /Akses ditolak/);
         await webhook(900, "/user");
-        assert.match(sent.at(-1).text, /Penggunaan:/);
+        assert.match(sent.at(-1).text, /Format: \/user ID_TELEGRAM/);
       }
     );
 
@@ -983,14 +983,11 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           }
         }
         await webhook(900, "/start");
-        assert.match(
-          sent.at(-1).text,
-          /Halo! Selamat datang di Sales Visit Bot/
-        );
+        assert.match(sent.at(-1).text, /Selamat datang di Sales Visit Bot/);
         await webhook(900, "/me");
         assert.match(
           sent.at(-1).text,
-          /PROFIL PENGGUNA[\s\S]*Telegram ID: 900[\s\S]*Sales Force ID:/
+          /Profil pengguna[\s\S]*ID Telegram: 900[\s\S]*Kode Sales Force:/
         );
         assert.ok(sent.every((m) => m.text.length <= 4096));
         assert.deepEqual(
