@@ -125,9 +125,12 @@ async function setup(t) {
     ).n;
   const row = (id) =>
     db.prepare("SELECT * FROM sales_force WHERE id = ?").bind(id).first();
-  const outcome = async (id) =>
-    (await (await request("/admin/sales-force/operations/" + id)).json())
-      .status;
+  const outcome = async (id, actor = "admin") =>
+    (
+      await (
+        await request("/admin/sales-force/operations/" + id, {}, db, actor)
+      ).json()
+    ).status;
   const pause = () => {
     let enter, release;
     const entered = new Promise((resolve) => {
@@ -599,7 +602,8 @@ test("Sales Force master management with migrated disposable D1", async (t) => {
         [201, 409]
       );
       assert.equal(await count(), n + 1);
-      assert.equal(await outcome(operationId), "committed");
+      const winner = responses[0].status === 201 ? "admin" : "admin2";
+      assert.equal(await outcome(operationId, winner), "committed");
     }
   );
   await t.test(
