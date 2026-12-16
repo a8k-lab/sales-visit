@@ -20,11 +20,11 @@ test("summary progress, missing amounts, and read-only commands stay accurate", 
   const text = summaryText(summary);
   assert.ok(text.length <= 4096);
   assert.match(text, /\/salesvisit\b/);
-  assert.doesNotMatch(text, /Rp\s*0\b/i);
+  summary.month.totalPurchase = 0;
+  const zero = summaryText(summary);
+  assert.match(zero, /\bRp\s*0\b/i);
+  assert.equal(text, zero.replace(/\bRp\s*0\b/i, "—"));
 
   summary.readOnly = true;
-  summary.month.totalPurchase = 0;
-  const readOnly = summaryText(summary);
-  assert.doesNotMatch(readOnly, /\/salesvisit\b/);
-  assert.match(readOnly, /Rp\s*0\b/i);
+  assert.doesNotMatch(summaryText(summary), /\/salesvisit\b/);
 });
