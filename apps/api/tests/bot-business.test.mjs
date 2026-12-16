@@ -147,7 +147,7 @@ test("all new business commands map to shared API contracts, retain filters and 
   ])
     assert.equal(commands.has(command), false);
   assert.match(await run("penugasan", "q=Andi"), /q=Andi after=SF001/);
-  for (const [command, args, method, path, body] of [
+  for (const [command, args, expectedMethod, expectedPath, expectedBody] of [
     [
       "tambahsalesforce",
       "SF001 Budi",
@@ -198,10 +198,10 @@ test("all new business commands map to shared API contracts, retain filters and 
     const writes = calls.slice(before).filter((call) => call.method !== "GET");
     assert.deepEqual(
       writes.map(({ method, path, body }) => ({ method, path, body })),
-      [{ method, path, body }],
+      [{ method: expectedMethod, path: expectedPath, body: expectedBody }],
       command
     );
-    if (path.startsWith("/admin/sales-force/"))
+    if (expectedPath.startsWith("/admin/sales-force/"))
       assert.ok(reply.includes(operationId), command);
     else assert.ok(reply.trim(), command);
   }
