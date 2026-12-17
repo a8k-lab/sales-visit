@@ -134,7 +134,9 @@ export function LoginForm() {
         throw new Error("Expired preparation");
       setReady(prepared);
       if (!preserveMessage)
-        setMessage("Telegram akan terbuka di jendela baru.");
+        setMessage(
+          "Pilih tombol Masuk dengan Telegram. Telegram akan terbuka di jendela baru."
+        );
     } catch {
       if (mounted.current && attempt.current === current)
         setMessage("Belum bisa masuk. Periksa koneksi lalu coba lagi.");
