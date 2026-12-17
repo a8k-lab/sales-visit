@@ -7,7 +7,7 @@ import {
   referenceSchema,
   schemaManifestExpression,
 } from "./owner-recovery.mjs";
-test("reviewed 0024 recovery schema guard is lossless, below the D1 SQL bound and rejects changed trigger semantics even at identical object counts", () => {
+test("reviewed 0025 recovery schema guard is lossless, below the D1 SQL bound and rejects changed trigger semantics even at identical object counts", () => {
   const db = new DatabaseSync(":memory:");
   try {
     const dir = new URL("../packages/db/migrations/", import.meta.url);
@@ -27,6 +27,23 @@ test("reviewed 0024 recovery schema guard is lossless, below the D1 SQL bound an
     const predicate = `(SELECT json_group_array(json_object('type',type,'name',name,'tbl_name',tbl_name,'sql',replace(trim(sql),char(13)||char(10),char(10)))) FROM (SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name<>'d1_migrations' ORDER BY type,name))=${expression}`;
     assert.equal(db.prepare(`SELECT ${predicate} AS valid`).get().valid, 1);
     const count = db.prepare("SELECT count(*) n FROM sqlite_master").get().n;
+    const current = db
+      .prepare(
+        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='telegram_interactions_account_changed'"
+      )
+      .get().sql;
+    db.exec(
+      "DROP TRIGGER telegram_interactions_account_changed; CREATE TRIGGER telegram_interactions_account_changed AFTER UPDATE OF status,role,sales_force_id ON users BEGIN SELECT 1; END;"
+    );
+    assert.equal(
+      db.prepare("SELECT count(*) n FROM sqlite_master").get().n,
+      count
+    );
+    assert.equal(db.prepare(`SELECT ${predicate} AS valid`).get().valid, 0);
+    db.exec(
+      "DROP TRIGGER telegram_interactions_account_changed;" + current + ";"
+    );
+    assert.equal(db.prepare(`SELECT ${predicate} AS valid`).get().valid, 1);
     db.exec(
       "DROP TRIGGER stock_report_items_active_product;CREATE TRIGGER stock_report_items_active_product BEFORE INSERT ON stock_report_items BEGIN SELECT 1; END;"
     );

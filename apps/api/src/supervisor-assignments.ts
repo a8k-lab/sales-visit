@@ -61,6 +61,9 @@ export function supervisorAssignmentRoutes() {
   app.get("/supervisors", async (c) => {
     const after = c.req.query("after") ?? "";
     const telegramId = c.req.query("telegramId") ?? "";
+    const limit = Number(c.req.query("limit") ?? 100);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      return c.json({ error: "Invalid request" }, 400);
     const demo = !!c.get("account").demo;
     if (
       telegramId &&
@@ -79,15 +82,18 @@ export function supervisorAssignmentRoutes() {
         .prepare(`SELECT u.id, coalesce(u.display_name, nullif(trim(coalesce(t.first_name, '') || ' ' || coalesce(t.last_name, '')), ''), u.id) AS name FROM users u
         LEFT JOIN telegram_identities t ON t.user_id = u.id
         WHERE u.status = 'active' AND u.role = 'supervisor' AND u.id > ? AND (? = '' OR ${demo ? "(SELECT sandbox_identity FROM demo_user_ownership WHERE user_id=u.id)" : "t.telegram_user_id"} = ? OR (${demo ? 1 : 0}=1 AND u.id=?)) AND ${managementUserScope("u", demo)} AND ${adminGuard}
-        ORDER BY u.id LIMIT 101`)
-        .bind(after, telegramId, telegramId, telegramId, hash, now),
+        ORDER BY u.id LIMIT ?`)
+        .bind(after, telegramId, telegramId, telegramId, hash, now, limit + 1),
     ]);
     if (!permission!.results.length) return c.json({ error: "Forbidden" }, 403);
     // SQL projection above contains exactly these fields.
-    const items = rows!.results.slice(0, 100) as { id: string; name: string }[];
+    const items = rows!.results.slice(0, limit) as {
+      id: string;
+      name: string;
+    }[];
     return c.json({
       items,
-      next: rows!.results.length > 100 ? items.at(-1)!.id : null,
+      next: rows!.results.length > limit ? items.at(-1)!.id : null,
     });
   });
 

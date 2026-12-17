@@ -3,12 +3,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { commandRegistry } from "@sales-visit/contracts";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import { sqlStatements } from "../../../scripts/demo-refresh-preflight.mjs";
-
-async function bundle(path, banner = "") {
+async function bundle(path) {
   return (
     await build({
       entryPoints: [fileURLToPath(new URL(path, import.meta.url))],
@@ -18,7 +18,6 @@ async function bundle(path, banner = "") {
       platform: "browser",
       target: "es2022",
       external: ["cloudflare:workers"],
-      banner: { js: banner },
     })
   ).outputFiles[0].text;
 }
@@ -34,7 +33,6 @@ const {
   replyBlocks,
   planningResult,
 } = helpers;
-
 test("opaque tokens, safe message packing, and all sanitized result codes", async () => {
   for (const id of [
     "simple-01",
@@ -59,8 +57,8 @@ test("opaque tokens, safe message packing, and all sanitized result codes", asyn
     "~" + "A".repeat(1500),
   ])
     assert.throws(() => dec(token));
-  const messages = [];
-  const ctx = { reply: async (text) => messages.push(text) };
+  const messages = [],
+    ctx = { reply: async (text) => messages.push(text) };
   await replyBlocks(ctx, ["x".repeat(4096), "y".repeat(4095), "z"]);
   assert.deepEqual(
     messages.map((s) => s.length),
@@ -89,18 +87,14 @@ test("opaque tokens, safe message packing, and all sanitized result codes", asyn
     assert.ok(messages.at(-1).length > 10);
   }
   await planningResult(ctx, async () => {
-    throw new Error("sensitive SQL/token");
+    throw Error("sensitive SQL/token");
   });
   assert.match(messages.at(-1), /Koneksi ke API gagal/);
   assert.doesNotMatch(messages.join(""), /sensitive/);
 });
-
-test("Telegram planning commands through actual BotIdentity binding and disposable D1", async (t) => {
+test("Telegram planning console, retired mutation boundaries and retained private planning RPC compatibility on migrated native D1", async (t) => {
   const sent = [];
   let failSend = false;
-  // Deterministic instant: Sunday UTC, already Monday in Jakarta. Test-only clock,
-  // never a production environment override or authorization bypass.
-  const clock = `const RealDate = Date; globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : ['2026-06-07T18:00:00Z'])); } static now() { return new RealDate('2026-06-07T18:00:00Z').getTime(); } };`;
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       workers: [
@@ -110,12 +104,23 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
           compatibilityDate: "2026-11-02",
           script: await bundle("../src/worker.ts"),
           d1Databases: { DB: "bot-planning" },
+          bindings: { WEB_ORIGINS: "https://web.example.test" },
+        },
+        {
+          name: "probe",
+          modules: true,
+          compatibilityDate: "2026-11-02",
+          script:
+            "export default {async fetch(r,e){const {method,args}=await r.json();return Response.json(await e.IDENTITY[method](...args));}}",
+          serviceBindings: {
+            IDENTITY: { name: "api", entrypoint: "BotIdentity" },
+          },
         },
         {
           name: "bot",
           modules: true,
           compatibilityDate: "2026-11-02",
-          script: await bundle("../../bot/src/index.ts", clock),
+          script: await bundle("../../bot/src/index.ts"),
           bindings: {
             TELEGRAM_BOT_TOKEN: "123:synthetic",
             TELEGRAM_WEBHOOK_SECRET: "synthetic",
@@ -135,12 +140,21 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
                   username: "test_bot",
                 },
               });
-            if (req.url.endsWith("/setMyCommands"))
-              return Response.json({ ok: true, result: true });
-            assert.ok(req.url.endsWith("/sendMessage"));
             const body = await req.json();
+            if (
+              req.url.endsWith("/setMyCommands") ||
+              req.url.endsWith("/answerCallbackQuery")
+            )
+              return Response.json({ ok: true, result: true });
+            assert.ok(
+              req.url.endsWith("/sendMessage") ||
+                req.url.endsWith("/editMessageText")
+            );
             assert.equal(body.parse_mode, undefined);
             assert.ok(body.text.length <= 4096);
+            for (const b of body.reply_markup?.inline_keyboard.flat() ?? [])
+              if (b.callback_data)
+                assert.ok(Buffer.byteLength(b.callback_data) <= 64);
             sent.push(body);
             if (failSend)
               return Response.json(
@@ -162,26 +176,20 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
     })
   );
   t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DB", "api");
-  const dir = new URL("../../../packages/db/migrations/", import.meta.url);
-  for (const file of readdirSync(dir)
+  const db = await mf.getD1Database("DB", "api"),
+    folder = new URL("../../../packages/db/migrations/", import.meta.url);
+  for (const file of readdirSync(folder)
     .filter((f) => f.endsWith(".sql"))
-    .toSorted()) {
-    const sql = readFileSync(new URL(file, dir), "utf8").replace(
-      /^\s*--.*$/gm,
-      ""
-    );
+    .toSorted())
     await db.batch(
-      sqlStatements(sql)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((s) => db.prepare(s))
+      sqlStatements(
+        readFileSync(new URL(file, folder), "utf8").replace(/^\s*--.*$/gm, "")
+      ).map((s) => db.prepare(s))
     );
-  }
   const sf = " SF 日本 + ";
   await db
     .prepare(
-      "INSERT INTO sales_force (id, name) VALUES (?, 'SF sintetis'), ('other', 'RAHASIA SF LAIN')"
+      "INSERT INTO sales_force(id,name) VALUES(?,'SF sintetis'),('other','RAHASIA SF LAIN')"
     )
     .bind(sf)
     .run();
@@ -192,412 +200,376 @@ test("Telegram planning commands through actual BotIdentity binding and disposab
     [4, "disabled", "admin", null],
     [5, "pending", null, null],
     [6, "rejected", null, null],
-  ]) {
+  ])
     await db.batch([
       db
         .prepare(
-          "INSERT INTO users (id, status, role, sales_force_id) VALUES (?, ?, ?, ?)"
+          "INSERT INTO users(id,status,role,sales_force_id) VALUES(?,?,?,?)"
         )
-        .bind(`u${id}`, status, role, link),
+        .bind("u" + id, status, role, link),
       db
         .prepare(
-          "INSERT INTO telegram_identities (user_id, telegram_user_id) VALUES (?, ?)"
+          "INSERT INTO telegram_identities(user_id,telegram_user_id) VALUES(?,?)"
         )
-        .bind(`u${id}`, String(id)),
+        .bind("u" + id, String(id)),
     ]);
-  }
-  // Monitoring regression fixture has an explicit assignment, never inferred from its code.
   await db
     .prepare(
-      "INSERT INTO sales_force_supervisors (sales_force_id, supervisor_user_id) VALUES (?, 'u2')"
+      "INSERT INTO sales_force_supervisors(sales_force_id,supervisor_user_id) VALUES(?,'u2')"
     )
     .bind(sf)
     .run();
-  const bot = await mf.getWorker("bot");
-  let update = 0;
-  async function command(id, text, options = {}) {
-    sent.length = 0;
-    const response = await bot.fetch("https://bot/", {
+  let seq = 0;
+  const count = async (table) =>
+    (await db.prepare("SELECT count(*) n FROM " + table).first()).n;
+  const rpc = async (method, id, input) => {
+    const response = await (
+      await mf.getWorker("probe")
+    ).fetch("https://probe/", {
       method: "POST",
-      headers: {
-        "X-Telegram-Bot-Api-Secret-Token": "synthetic",
-        "Content-Type": "application/json",
-      },
       body: JSON.stringify({
-        update_id: ++update,
-        message: {
-          message_id: update,
-          date: 1,
-          chat: {
-            id: options.chatId ?? id,
-            type: options.group ? "group" : "private",
-          },
-          from: { id, first_name: "Synthetic", is_bot: false },
-          forward_origin: {
-            type: "user",
-            sender_user: { id: 1, is_bot: false, first_name: "Admin" },
-            date: 1,
-          },
-          text,
-          entities: [
-            {
-              type: "bot_command",
-              offset: 0,
-              length: text.split(" ")[0].length,
-            },
-          ],
-        },
+        method,
+        args: [
+          { telegramUserId: String(id) },
+          ...(input === undefined ? [] : [input]),
+        ],
       }),
     });
     assert.equal(response.status, 200);
+    return response.json();
+  };
+  async function command(id, text, options = {}) {
+    sent.length = 0;
+    const n = ++seq,
+      response = await (
+        await mf.getWorker("bot")
+      ).fetch("https://bot/", {
+        method: "POST",
+        headers: {
+          "X-Telegram-Bot-Api-Secret-Token": "synthetic",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          update_id: n,
+          message: {
+            message_id: n,
+            date: 1,
+            chat: {
+              id: options.chatId ?? id,
+              type: options.group ? "group" : "private",
+            },
+            from: { id, first_name: "Synthetic", is_bot: false },
+            forward_origin: {
+              type: "user",
+              sender_user: { id: 1, is_bot: false, first_name: "Admin" },
+              date: 1,
+            },
+            text,
+            entities: [
+              {
+                type: "bot_command",
+                offset: 0,
+                length: text.split(" ")[0].length,
+              },
+            ],
+          },
+        }),
+      });
+    assert.equal(response.status, options.status ?? 200, text);
     return sent.map((m) => m.text).join("\n");
   }
-  const count = async (table) =>
-    (await db.prepare(`SELECT count(*) AS n FROM ${table}`).first()).n;
-
+  async function press(data, id = 3) {
+    sent.length = 0;
+    const n = ++seq,
+      response = await (
+        await mf.getWorker("bot")
+      ).fetch("https://bot/", {
+        method: "POST",
+        headers: {
+          "X-Telegram-Bot-Api-Secret-Token": "synthetic",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          update_id: n,
+          callback_query: {
+            id: String(n),
+            from: { id, is_bot: false, first_name: "Synthetic" },
+            chat_instance: "test",
+            data,
+            message: { message_id: n, date: 1, chat: { id, type: "private" } },
+          },
+        }),
+      });
+    assert.equal(response.status, 200);
+    return sent.map((m) => m.text).join("\n");
+  }
+  const button = (title) => {
+    const b = sent
+      .at(-1)
+      .reply_markup.inline_keyboard.flat()
+      .find((entry) => entry.text === title);
+    assert.ok(b, title);
+    return b.callback_data;
+  };
+  let outlet;
   await t.test(
-    "roles, inactive users, private chats and spoofed identity",
+    "inactive, unregistered, own/monitor roles, private chats and forwarded identity remain isolated",
     async () => {
-      for (const id of [4, 5, 6, 999]) {
+      for (const id of [4, 5, 6, 999])
         assert.match(await command(id, "/outlet missing"), /Akses ditolak/);
-        assert.match(await command(id, "/outlet absent"), /Akses ditolak/);
-        assert.match(
-          await command(id, `/jadwalsales ${enc(sf)}`),
-          /Akses ditolak/
-        );
-      }
-      assert.match(await command(1, "/outlet missing"), /tidak ditemukan/);
-      assert.match(await command(2, "/outlet missing"), /tidak ditemukan/);
       assert.match(
-        await command(2, "/tambahoutlet denied 001 Forbidden"),
+        await command(2, "/tambahoutlet 001 RS Forbidden"),
         /Akses ditolak/
       );
       assert.match(
-        await command(3, "/tambahoutlet spoof 001 Spoof", { chatId: 1 }),
-        /Akses ditolak/
+        await command(3, "/tambahoutlet 001 RS Spoof", { chatId: 1 }),
+        /chat pribadi/
       );
       assert.match(
-        await command(1, "/tambahoutlet group 001 Group", { group: true }),
+        await command(1, "/tambahoutlet 001 RS Group", { group: true }),
         /chat pribadi/
       );
       assert.equal(await count("outlets"), 0);
       for (const id of [1, 2, 4, 5, 6, 999])
         assert.match(await command(id, "/jadwal"), /Akses ditolak/);
       assert.match(await command(3, "/jadwal"), /Tidak ada jadwal/);
-      assert.match(await command(3, "/outlet missing"), /tidak ditemukan/);
-      assert.match(await command(3, "/outlet absent"), /tidak ditemukan/);
       assert.match(
-        await command(3, `/jadwalsales ${enc(sf)}`),
+        await command(3, "/jadwalsales " + enc(sf)),
         /Akses ditolak/
       );
     }
   );
-  await t.test("Outlet CRUD, opaque lookup and guarded delete", async () => {
-    assert.match(
-      await command(1, "/tambahoutlet 001 0002 Toko <b>& *sintetis*"),
-      /berhasil dibuat/
-    );
-    assert.match(
-      await command(1, "/tambahoutlet 001 0002 Duplicate"),
-      /sudah ada/
-    );
-    assert.match(
-      await command(1, "/tambahoutlet 002 0002 Toko <b>& *sintetis*"),
-      /berhasil dibuat/
-    );
-    assert.equal(await count("outlets"), 2);
-    const row = await db
-      .prepare("SELECT id, business_id AS businessId FROM outlets LIMIT 1")
-      .first();
-    assert.match(
-      await command(2, `/outlet ${row.businessId}`),
-      /<b>& \*sintetis\*/
-    );
-    assert.match(
-      await command(2, `/editoutlet ${row.businessId} 0003 Baru`),
-      /Akses ditolak/
-    );
-    assert.match(
-      await command(1, `/editoutlet ${row.businessId} 0003 Nama dengan spasi`),
-      /Nama dengan spasi/
-    );
-    assert.match(
-      await command(1, `/hapusoutlet ${row.businessId}`),
-      /KONFIRMASI/
-    );
-    assert.match(
-      await command(1, `/hapusoutlet ${row.businessId} ya`),
-      /KONFIRMASI/
-    );
-    assert.match(
-      await command(2, `/hapusoutlet ${row.businessId} KONFIRMASI`),
-      /Akses ditolak/
-    );
-    assert.match(
-      await command(1, `/hapusoutlet ${row.businessId} KONFIRMASI`),
-      /berhasil dihapus/
-    );
-    assert.match(
-      await command(1, `/outlet ${row.businessId}`),
-      /tidak ditemukan/
-    );
-    await db
-      .prepare(
-        "INSERT INTO outlets (id, name, business_id) VALUES (?, ?, 'OUT001')"
-      )
-      .bind(" outlet 😀 + ", "Unicode Outlet")
-      .run();
-    assert.match(await command(2, "/outlet out001"), /Unicode Outlet/);
-    for (const text of [
-      "/outlet",
-      "/outlet ~bad=",
-      "/outlet a b",
-      "/editoutlet simple",
-      "/tambahoutlet",
-      "/tambahoutlet " + "x".repeat(257),
-    ])
-      assert.match(await command(1, text), /Format|Parameter/);
-  });
   await t.test(
-    "weekly creation, Jakarta today, weekday parsing and monitoring filters",
+    "every retired administration command redirects without mutation, including confirmation suffixes",
     async () => {
-      const create = `/tambahjadwal ${enc(sf)} ${enc(" outlet 😀 + ")} SeNiN`;
-      for (const id of [2, 3, 4])
-        assert.match(await command(id, create), /Akses ditolak/);
-      assert.match(await command(1, create), /berhasil dibuat — senin/);
-      assert.match(await command(1, create), /sudah ada/);
-      assert.match(
-        await command(1, "/tambahjadwal absent absent selasa"),
-        /tidak ditemukan/
-      );
-      assert.match(
-        await command(1, "/tambahjadwal other absent invalid"),
-        /Format/
-      );
-      assert.match(
-        await command(1, "/hapusoutlet OUT001 KONFIRMASI"),
-        /masih dirujuk/
-      );
-      assert.match(await command(3, "/jadwal"), /JADWAL SAYA — senin/);
-      assert.match(await command(3, "/jadwal"), /Unicode Outlet/);
-      for (const day of ["selasa", "rabu", "kamis", "jumat", "sabtu", "minggu"])
-        assert.match(await command(3, `/jadwal ${day}`), /Tidak ada jadwal/);
-      for (const id of [1, 2]) {
+      const before = await count("access_audit");
+      for (const d of commandRegistry.filter((entry) => entry.web)) {
         assert.match(
-          await command(id, `/jadwalsales ${enc(sf)} senin`),
-          /Unicode Outlet/
+          await command(1, "/" + d.command + " 001 Extra KONFIRMASI"),
+          /melalui aplikasi Web/
+        );
+        assert.equal(
+          sent.at(-1).reply_markup.inline_keyboard[0][0].url,
+          "https://web.example.test" + d.web
         );
         assert.match(
-          await command(id, `/jadwalsales ${enc(sf)} selasa`),
-          /Tidak ada jadwal/
+          await command(3, "/" + d.command + " KONFIRMASI"),
+          /Akses ditolak/
         );
       }
-      for (const text of [
-        "/jadwal sf=other",
-        "/jadwal semua sf=other",
-        "/jadwal senin after=~invalid=",
-        "/jadwalsales hari=senin hari=selasa",
-        "/jadwalsales who=other",
-      ])
-        assert.match(await command(3, text), /Format/);
-      assert.match(await command(3, "/help"), /\/jadwal/);
+      assert.equal(await count("outlets"), 0);
+      assert.equal(await count("visit_schedules"), 0);
+      assert.equal(await count("access_audit"), before);
+    }
+  );
+  await t.test(
+    "retained private Outlet RPC preserves immutable keys, duplicate checks, role guards, rename and reference-safe deletion",
+    async () => {
+      for (const id of [2, 3, 4, 5, 6, 999])
+        assert.equal(
+          (
+            await rpc("createOutlet", id, {
+              businessId: "001",
+              noRs: "RS",
+              name: "Toko",
+            })
+          ).ok,
+          false
+        );
+      const created = await rpc("createOutlet", 1, {
+        businessId: "001",
+        noRs: "RS-1",
+        name: "Toko <b>& sintetis",
+      });
+      assert.equal(created.ok, true);
+      outlet = created.data;
+      assert.notEqual(outlet.id, outlet.businessId);
+      assert.equal(
+        (
+          await rpc("createOutlet", 1, {
+            businessId: "001",
+            noRs: "RS",
+            name: "Duplikat",
+          })
+        ).code,
+        "duplicate"
+      );
+      assert.equal(
+        (await rpc("getOutlet", 1, { businessId: "001" })).data.id,
+        outlet.id
+      );
+      const changed = await rpc("updateOutlet", 1, {
+        businessId: "001",
+        noRs: "RS-2",
+        name: "Nama baru",
+      });
+      assert.equal(changed.data.id, outlet.id);
+      assert.equal(changed.data.businessId, "001");
+      assert.equal(changed.data.noRs, "RS-2");
+      const temporary = await rpc("createOutlet", 1, {
+        businessId: "TEMP",
+        noRs: "TEMP",
+        name: "Temporary",
+      });
+      assert.equal(
+        (await rpc("deleteOutlet", 1, { businessId: "TEMP" })).ok,
+        true
+      );
+      assert.equal(
+        (await rpc("getOutlet", 1, { businessId: "TEMP" })).code,
+        "not_found"
+      );
+      assert.ok(temporary.data.id);
+    }
+  );
+  await t.test(
+    "retained schedule RPC uses immutable business associations, current permissions, deduplication and atomic auditing",
+    async () => {
+      for (const id of [2, 3, 4, 5, 6, 999])
+        assert.equal(
+          (
+            await rpc("createSchedule", id, {
+              salesForceId: sf,
+              outletId: outlet.id,
+              weekday: 1,
+            })
+          ).ok,
+          false
+        );
+      for (let weekday = 1; weekday <= 7; weekday++)
+        assert.equal(
+          (
+            await rpc("createSchedule", 1, {
+              salesForceId: sf,
+              outletId: outlet.id,
+              weekday,
+            })
+          ).ok,
+          true
+        );
+      assert.equal(
+        (
+          await rpc("createSchedule", 1, {
+            salesForceId: sf,
+            outletId: outlet.id,
+            weekday: 1,
+          })
+        ).code,
+        "duplicate"
+      );
+      assert.equal(await count("visit_schedule_audit"), 7);
+      assert.equal(
+        (await rpc("deleteOutlet", 1, { businessId: "001" })).code,
+        "referenced"
+      );
+      const own = await rpc("ownSchedule", 3, {});
+      assert.equal(own.data.items.length, 7);
+      assert.ok(own.data.items.every((r) => r.salesForceId === sf));
+      const team = await rpc("listSchedules", 2, { salesForceCode: sf });
+      assert.equal(team.data.items.length, 7);
+      assert.equal(
+        (await rpc("listSchedules", 2, { salesForceCode: "other" })).code,
+        "reference_not_found"
+      );
+      assert.equal(
+        (await rpc("ownSchedule", 3, { salesForceId: "other" })).ok,
+        false
+      );
+    }
+  );
+  await t.test(
+    "no-argument discovery and weekday selection replace technical usage templates while preserving scoped reads",
+    async () => {
+      assert.match(await command(2, "/jadwalsales"), /SALES FORCE/);
+      assert.ok(!sent.at(-1).text.includes("RAHASIA SF LAIN"));
+      assert.match(
+        await command(2, "/jadwalsales " + enc(sf) + " SeNiN"),
+        /Nama baru/
+      );
+      assert.match(await command(3, "/jadwal semua"), /sampai/);
       assert.doesNotMatch(
-        await command(3, "/help"),
-        /\/jadwalsales|\/tambahoutlet/
+        sent.map((m) => m.text).join(""),
+        /Internal ID\/token|Telegram ID:|after=/
       );
-      assert.match(await command(2, "/help"), /\/jadwalsales/);
-      assert.doesNotMatch(await command(2, "/help"), /\/tambahoutlet/);
-      assert.match(await command(1, "/help"), /\/tambahjadwal/);
-      assert.doesNotMatch(await command(4, "/help"), /\/outlets/);
-    }
-  );
-  await t.test(
-    "mandatory business code, optional case-insensitive weekday and rejected legacy filters",
-    async () => {
-      for (const by of [1, 2]) {
-        assert.match(
-          await command(by, "/jadwalsales"),
-          /Format: \/jadwalsales kode_sf \[hari\]/
-        );
-        for (const query of [enc(sf), `${enc(sf)} SeNiN`])
-          assert.match(
-            await command(by, `/jadwalsales ${query}`),
-            /Unicode Outlet/
-          );
-        assert.match(
-          await command(by, `/jadwalsales ${enc(sf)} SELASA`),
-          /Tidak ada jadwal/
-        );
-        for (const query of [
-          "sf=other",
-          "hari=senin",
-          "3 hari=senin",
-          "3 sf=other",
-          "3 senin selasa",
-          "3 senin after=x after=y",
-        ])
-          assert.match(await command(by, `/jadwalsales ${query}`), /Format/);
-        assert.match(await command(by, "/jadwalsales 999"), /tidak ditemukan/);
-        assert.match(await command(by, "/jadwalsales 3"), /tidak ditemukan/);
-      }
       assert.match(
-        await command(3, `/jadwalsales ${enc(sf)} senin`),
-        /Akses ditolak/
+        await command(3, "/jadwal someday"),
+        /Parameter tidak valid/
       );
+      assert.match(await command(3, "/produk"), /pencarian melalui tombol/);
     }
   );
   await t.test(
-    "multiple pages preserve exact cursors and filters without crossing own SF scope",
+    "native inline pagination retains source scope and checks current team membership",
     async () => {
-      const rows = [];
-      for (let i = 0; i < 52; i++) {
-        const id = ` page-${String(i).padStart(3, "0")} 日本 `;
-        rows.push(
-          db
-            .prepare("INSERT INTO outlets (id, name) VALUES (?, ?)")
-            .bind(id, "<unsafe>&" + "😀".repeat(120))
-        );
-        rows.push(
-          db
-            .prepare(
-              "INSERT INTO visit_schedules (id, sales_force_id, outlet_id, weekday, created_at, updated_at) VALUES (?, ?, ?, 1, 1, 1)"
-            )
-            .bind(id, sf, id)
-        );
+      for (let i = 0; i < 13; i++) {
+        const id = "page-" + i;
+        await db
+          .prepare("INSERT INTO outlets(id,name,business_id) VALUES(?,?,?)")
+          .bind(id, "Halaman " + i, "BIZ-" + i)
+          .run();
+        await rpc("createSchedule", 1, {
+          salesForceId: sf,
+          outletId: id,
+          weekday: 1,
+        });
       }
-      rows.push(
-        db
-          .prepare(
-            "INSERT INTO visit_schedules (id, sales_force_id, outlet_id, weekday, created_at, updated_at) VALUES (' other-private ', 'other', ?, 1, 1, 1)"
-          )
-          .bind(" outlet 😀 + ")
+      assert.match(await command(3, "/jadwal senin"), /JADWAL/);
+      const next = button("Halaman Berikutnya");
+      assert.match(await press(next), /JADWAL/);
+      assert.match(await press(next), /Tombol lama/);
+      assert.doesNotMatch(
+        await command(2, "/jadwalsales other"),
+        /RAHASIA SF LAIN/
       );
-      await db.batch(rows);
-      let result, next;
-      for (const [id, initial] of [
-        [3, "/jadwal"],
-        [2, `/jadwalsales ${enc(sf)} senin`],
-        [2, `/jadwalsales ${enc(sf)} SeNiN`],
-      ]) {
-        result = await command(id, initial);
-        assert.doesNotMatch(result, /RAHASIA SF LAIN/);
-        next = result.match(/Berikutnya: (\/[^\n]+)/)[1];
-        assert.match(
-          next,
-          id === 3 ? /\/jadwal senin after=/ : /\/jadwalsales \S+ senin after=/
-        );
-        result = await command(id, next);
-        assert.doesNotMatch(result, /RAHASIA SF LAIN|Berikutnya/);
-      }
-      result = await command(
-        3,
-        `/jadwal semua after=${enc(" other-private ")}`
+      await db
+        .prepare("DELETE FROM sales_force_supervisors WHERE sales_force_id=?")
+        .bind(sf)
+        .run();
+      assert.doesNotMatch(
+        await command(2, "/jadwalsales " + enc(sf)),
+        /Nama baru/
       );
-      assert.doesNotMatch(result, /RAHASIA SF LAIN/);
     }
   );
   await t.test(
-    "maximum Unicode IDs and legacy names remain bounded plain text",
+    "Unicode and legacy name display is bounded plain text, never serialized internal operation tokens",
     async () => {
-      const longSf = "界".repeat(256);
-      const longOutlet = "語".repeat(256);
-      await db
-        .prepare("INSERT INTO sales_force (id, name) VALUES (?, ?)")
-        .bind(longSf, "<unsafe>".repeat(1000))
-        .run();
-      await db
-        .prepare(
-          "INSERT INTO outlets (id, name, business_id, no_rs) VALUES (?, ?, ?, ?)"
-        )
-        .bind(
-          longOutlet,
-          "😀".repeat(10000),
-          "業".repeat(256),
-          "参".repeat(256)
-        )
-        .run();
-      assert.match(
-        await command(
-          1,
-          `/tambahjadwal ${enc(longSf)} ${enc(longOutlet)} minggu`
-        ),
-        /berhasil dibuat/
+      const business = "😀".repeat(128),
+        created = await rpc("createOutlet", 1, {
+          businessId: business,
+          noRs: "RS-UNICODE",
+          name: "Nama 日本 <script>& *teks*",
+        });
+      assert.equal(created.ok, true);
+      await command(1, "/outlet " + enc(business));
+      assert.match(sent.map((m) => m.text).join(""), /Nama 日本/);
+      assert.ok(
+        sent.every((m) => m.parse_mode === undefined && m.text.length <= 4096)
       );
-      await db
-        .prepare(
-          "INSERT INTO sales_force_supervisors (sales_force_id, supervisor_user_id) VALUES (?, 'u2')"
-        )
-        .bind(longSf)
-        .run();
-      const text = await command(2, `/jadwalsales ${enc(longSf)}`);
-      assert.ok(text.includes(enc(longSf)) && text.includes(enc(longOutlet)));
-      assert.ok(sent.length <= 2);
-      assert.match(text, /…/);
+      assert.equal(
+        (await rpc("getOutlet", 1, { businessId: business })).data.businessId,
+        business
+      );
+      assert.deepEqual(
+        (await db.prepare("PRAGMA foreign_key_check").all()).results,
+        []
+      );
     }
   );
   await t.test(
-    "API unavailable, delivery failure acknowledgement and registration regression",
+    "planning delivery denial is acknowledged without retrying operational writes; ordinary registration still works",
     async () => {
       failSend = true;
-      await command(
-        1,
-        "/tambahoutlet delivery 0002 Delivery failed but committed"
-      );
+      await command(3, "/jadwal", { status: 200 });
+      assert.ok(sent.length > 0);
+      assert.equal(await count("visits"), 0);
       failSend = false;
-      assert.equal(
-        (
-          await db
-            .prepare(
-              "SELECT count(*) AS n FROM outlets WHERE name = 'Delivery failed but committed'"
-            )
-            .first()
-        ).n,
-        1
-      );
-      // Same users + telegram_identities architecture used by the Excel importer.
-      await db
-        .prepare(
-          "INSERT INTO users(id,status,role,display_name) VALUES ('pre-registered','active','supervisor','Imported Name')"
-        )
-        .run();
-      await db
-        .prepare(
-          "INSERT INTO telegram_identities(user_id,telegram_user_id) VALUES ('pre-registered','699')"
-        )
-        .run();
-      const welcome = await command(699, "/start");
-      assert.match(welcome, /aktif dengan role supervisor/);
-      assert.doesNotMatch(welcome, /Gunakan \/register|menunggu persetujuan/);
-      const importedProfile = await command(699, "/me");
-      assert.match(importedProfile, /Synthetic/);
-      assert.match(importedProfile, /Role: supervisor/);
-      assert.match(
-        await command(699, "/register"),
-        /aktif dengan role supervisor/
-      );
-      assert.equal(
-        (
-          await db
-            .prepare(
-              "SELECT count(*) AS n FROM telegram_identities WHERE telegram_user_id = '699'"
-            )
-            .first()
-        ).n,
-        1
-      );
-      assert.match(await command(700, "/register"), /pending/);
-      assert.match(await command(1, "/pending"), /700/);
-      assert.match(
-        await command(1, "/approve 700 supervisor"),
-        /berhasil disetujui/
-      );
-      assert.match(await command(700, "/me"), /supervisor/);
-      await command(701, "/register");
-      assert.match(await command(1, "/reject 701"), /berhasil ditolak/);
-      await db.prepare("DROP TABLE visit_schedules").run();
-      assert.match(
-        await command(3, "/jadwal semua"),
-        /Layanan data belum tersedia/
+      assert.match(await command(999, "/register"), /menunggu persetujuan/);
+      const own = await rpc("ownSchedule", 3, { weekday: 1 });
+      assert.ok(own.data.items.length > 0);
+      assert.deepEqual(
+        (await db.prepare("PRAGMA foreign_key_check").all()).results,
+        []
       );
     }
   );

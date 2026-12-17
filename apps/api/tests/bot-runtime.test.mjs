@@ -358,9 +358,7 @@ test("real Worker webhook/RPC diagnoses getMe, delivery, menu, bootstrap and D1 
   assert.ok(commands.size > 35);
   assert.ok(menus.some((m) => m.commands.some((c) => c.command === "approve")));
   assert.ok(
-    menus.some((m) =>
-      m.commands.some((c) => c.command === "buatlaporankunjungan")
-    )
+    menus.some((m) => m.commands.some((c) => c.command === "kunjungan"))
   );
   assert.deepEqual(
     await events(bot),

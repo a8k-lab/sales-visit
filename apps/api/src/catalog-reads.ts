@@ -24,15 +24,28 @@ export async function catalogPage(
     kind === "outlets" && c.req.query("assigned") === "own"
       ? sql`${baseScope} AND EXISTS(SELECT 1 FROM users owner WHERE owner.id=${c.get("account").id} AND owner.status='active' AND owner.role='sales_force' AND (EXISTS(SELECT 1 FROM visit_schedules s WHERE s.sales_force_id=owner.sales_force_id AND s.outlet_id=${outlets.id}) OR EXISTS(SELECT 1 FROM visits v WHERE v.sales_force_id=owner.sales_force_id AND v.outlet_id=${outlets.id}) OR EXISTS(SELECT 1 FROM stock_reports r WHERE r.reporter_sales_force_id=owner.sales_force_id AND r.outlet_id=${outlets.id})))`
       : baseScope;
-  const where = q
+  const searched = q
     ? sql`${scope} and instr(lower(${table.name} || ' ' || ${table.id} || ' ' || ${kind === "outlets" ? sql`coalesce(${outlets.businessId}, '') || ' ' || coalesce(${outlets.noRs}, '')` : sql`''`}), lower(${q.trim()})) > 0`
     : scope;
+  const where =
+    kind === "outlets" && c.req.query("businessId")
+      ? sql`${searched} AND ${outlets.businessId}=${c.req.query("businessId")} COLLATE NOCASE`
+      : kind === "salesForce" && c.req.query("id")
+        ? sql`${searched} AND ${table.id}=${c.req.query("id")}`
+        : searched;
   const [items, totals] = await db.batch([
     db
       .select({
         id: table.id,
         name: table.name,
-        ...(kind === "outlets" ? { businessId: outlets.businessId } : {}),
+        ...(kind === "outlets"
+          ? {
+              businessId: outlets.businessId,
+              ...(c.req.query("fields") === "business"
+                ? { noRs: outlets.noRs }
+                : {}),
+            }
+          : {}),
       })
       .from(table)
       .where(where)

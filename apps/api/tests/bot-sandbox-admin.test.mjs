@@ -163,6 +163,13 @@ test("me/register/start/help distinguish expired, unavailable, active demo and g
     };
   });
   registerCommands(bot, {
+    telegram: async () => ({
+      ok: false,
+      error:
+        code === "demo_unavailable"
+          ? "Database demo belum tersedia. /demo_logout"
+          : "Sesi Demo Mode telah berakhir. /demo_logout",
+    }),
     me: async () =>
       code === "real" ? { ok: true, data: null } : { ok: false, code },
     register: async () => ({ ok: false, code }),

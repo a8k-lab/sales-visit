@@ -174,6 +174,16 @@ export class TelegramDemo {
           .prepare(`INSERT INTO telegram_realm_routes(telegram_user_id,session_key,created_at,expires_at)
           VALUES(?,?,?,?) ON CONFLICT(telegram_user_id) DO UPDATE SET session_key=excluded.session_key,created_at=excluded.created_at,expires_at=excluded.expires_at`)
           .bind(actor.telegramUserId, generation, now, now + 3600000),
+        control
+          .prepare(
+            "DELETE FROM telegram_interactions WHERE actor_telegram_id=?"
+          )
+          .bind(actor.telegramUserId),
+        control
+          .prepare(
+            "UPDATE telegram_visit_drafts SET revision=revision+1 WHERE user_id=(SELECT user_id FROM telegram_identities WHERE telegram_user_id=?)"
+          )
+          .bind(actor.telegramUserId),
         // Fence real Bot work in the SAME transaction as installing the route.
         // Unrelated browser credentials have no telegram_actor_id and survive.
         control
@@ -199,6 +209,11 @@ export class TelegramDemo {
             "UPDATE web_sessions SET revoked_at=? WHERE telegram_actor_id=? AND revoked_at IS NULL"
           )
           .bind(now, actor.telegramUserId),
+        db
+          .prepare(
+            "DELETE FROM telegram_interactions WHERE actor_telegram_id=?"
+          )
+          .bind(actor.telegramUserId),
         db
           .prepare(
             `DELETE FROM telegram_demo_visit_drafts WHERE user_id=? AND EXISTS(SELECT 1 FROM telegram_demo_sessions WHERE telegram_user_id=? AND session_key=?)`
@@ -258,6 +273,11 @@ export class TelegramDemo {
       try {
         const db = await demoDatabase(this.env, true);
         await db.batch([
+          db
+            .prepare(
+              "DELETE FROM telegram_interactions WHERE actor_telegram_id=?"
+            )
+            .bind(actor.telegramUserId),
           db
             .prepare(
               "UPDATE web_sessions SET revoked_at=? WHERE telegram_actor_id=? AND telegram_session_key=?"

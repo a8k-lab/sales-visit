@@ -14,6 +14,7 @@ import { IdentityOperations, type BootstrapEnvironment } from "./identity.ts";
 import { OutletOperations } from "./outlets.ts";
 import { ScheduleOperations } from "./schedules.ts";
 import { TelegramDemo, type TelegramDemoContext } from "./telegram-demo.ts";
+import { telegramOperations } from "./telegram-operations.ts";
 import { DemoVisitStore } from "./visits/demo-store.ts";
 import { VisitWizard } from "./visits/wizard.ts";
 
@@ -166,7 +167,8 @@ export function botService(env: Env): BotIdentityService {
         : "forbidden",
     };
   }
-  return {
+  const service: BotIdentityService = {
+    telegram: (actor, input) => telegramOperations(env, actor, input, service),
     business: (actor, input) => botBusiness(env, actor, input),
     demoAccounts: (actor) => demo.accounts(actor),
     demoLogin: (actor, id) => demo.login(actor, id),
@@ -299,6 +301,28 @@ export function botService(env: Env): BotIdentityService {
       try {
         const selected = await demo.resolve(actor);
         if (selected === "expired") return { ok: false, code: "demo_expired" };
+        if (typeof input === "object" && input && "expectedContext" in input) {
+          const current =
+            selected === "real"
+              ? (
+                  await env.DB.prepare(
+                    "SELECT 'real:'||user_id value FROM telegram_identities WHERE telegram_user_id=?"
+                  )
+                    .bind(actor.telegramUserId)
+                    .first<{ value: string }>()
+                )?.value
+              : `demo:${selected.generation}`;
+          if (input.expectedContext !== current)
+            return { ok: false, code: "demo_expired" };
+        }
+        if (
+          selected !== "real" &&
+          typeof input === "object" &&
+          input &&
+          "demo" in input &&
+          input.demo === false
+        )
+          return { ok: false, code: "demo_expired" };
         if (selected === "real") {
           if (
             typeof input === "object" &&
@@ -332,4 +356,5 @@ export function botService(env: Env): BotIdentityService {
       }
     },
   };
+  return service;
 }

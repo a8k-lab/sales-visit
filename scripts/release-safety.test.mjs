@@ -87,6 +87,9 @@ test("API compatibility is proven from verified source, not liveness or Telegram
   for (const path of [
     "apps/api/src/worker.ts",
     "packages/contracts/src/visit-wizard.ts",
+    "packages/contracts/src/telegram-operations.ts",
+    "packages/contracts/src/telegram-commands.ts",
+    "packages/db/migrations/0025_telegram_operations.sql",
     "packages/db/src/schema.ts",
     "pnpm-lock.yaml",
   ]) {

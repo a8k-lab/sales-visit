@@ -34,7 +34,12 @@ import { supervisorAssignmentRoutes } from "./supervisor-assignments.ts";
 import { userImportRoutes } from "./user-import.ts";
 import { exportVisits } from "./visit-export.ts";
 import { visitOutletOptions } from "./visit-outlet-options.ts";
-import { listVisits, validReadQuery, visitDetail } from "./visit-reads.ts";
+import {
+  listVisits,
+  validReadQuery,
+  visitDetail,
+  stockQueryFilters,
+} from "./visit-reads.ts";
 import {
   authRoutes,
   authenticateWeb,
@@ -312,6 +317,7 @@ export function createApp(
   });
 
   app.get("/stock-reports", async (c) => {
+    const filters = stockQueryFilters(c.req.query());
     const linked = c.req.query("visitId");
     const association = linked
       ? sql`${stockReports.visitId}=${linked} AND EXISTS(SELECT 1 FROM visits linked_visit WHERE linked_visit.id=${linked} AND ${operationalScope(c.get("account").id, sql.raw("linked_visit.sales_force_id"))})`
@@ -324,6 +330,7 @@ export function createApp(
         and(
           operationalScope(c.get("account").id, table.reporterSalesForceId),
           association,
+          ...filters,
           c.req.query("reporterSalesForceId")
             ? eq(
                 table.reporterSalesForceId,
@@ -355,6 +362,7 @@ export function createApp(
     const conditions = [
       operationalScope(c.get("account").id, stockReports.reporterSalesForceId),
       association,
+      ...filters,
     ];
     for (const key of ["reporterSalesForceId", "salesForceId"] as const) {
       const value = c.req.query(key);

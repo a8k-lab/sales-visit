@@ -16,6 +16,7 @@ import { formatRupiah } from "./visit-report.ts";
 export interface OperationalSummary {
   role: "owner" | "admin" | "supervisor" | "sales_force";
   name: string;
+  /** Realm write capability, not role authorization. Read-only Demo may simulate. */
   readOnly: boolean;
   salesForceId: string | null;
   period: {
@@ -100,7 +101,7 @@ export function summaryText(s: OperationalSummary): string {
     `📦 LAPORAN STOK\nHari Ini: ${count(s.stock.today)} laporan\nBulan Ini: ${count(s.stock.month)} laporan`,
     ...(s.role === "sales_force"
       ? [
-          `/jadwal — Jadwal kunjungan${s.readOnly ? "" : "\n/salesvisit — Input kunjungan"}`,
+          `/jadwal — Jadwal kunjungan${s.readOnly ? "\n/kunjungan — Simulasi (tidak disimpan)\n/laporanstok — Simulasi stok mandiri (tidak disimpan)" : "\n/kunjungan — Input kunjungan\n/laporanstok — Input stok mandiri tanpa Visit"}`,
         ]
       : []),
   ].join("\n\n");

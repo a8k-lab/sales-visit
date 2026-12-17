@@ -786,6 +786,29 @@ export const operationalMutationReceipts = sqliteTable(
     createdAt: createdAt(),
   }
 );
+// Short-lived actor/effective-session scoped Telegram navigation, never credentials.
+export const telegramInteractions = sqliteTable(
+  "telegram_interactions",
+  {
+    id: text("id").primaryKey(),
+    actorTelegramId: text("actor_telegram_id").notNull(),
+    contextKey: text("context_key").notNull(),
+    kind: text("kind").notNull(),
+    state: text("state").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    consumedAt: integer("consumed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("telegram_interactions_actor_idx").on(
+      t.actorTelegramId,
+      t.contextKey
+    ),
+    index("telegram_interactions_expiry_idx").on(t.expiresAt),
+    check("telegram_interactions_json", sql`json_valid(${t.state})`),
+  ]
+);
+
 export const operationalWriteContext = sqliteTable(
   "operational_write_context",
   {

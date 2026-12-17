@@ -255,6 +255,21 @@ function sortedItems(items: StockReport["items"]) {
   });
 }
 
+function telegramWriteGuard(
+  identity: TrustedIdentity,
+  key: unknown,
+  telegram: TelegramVisitGuard,
+  stock = false
+) {
+  const workflow = stock ? "stock" : "visit";
+  return telegram.demoSessionKey && identity.demo
+    ? sql`EXISTS(SELECT 1 FROM telegram_demo_sessions ds JOIN users u ON u.id=ds.user_id JOIN sales_force sf ON sf.id=u.sales_force_id JOIN telegram_demo_visit_drafts d ON d.user_id=ds.telegram_user_id AND d.session_key=ds.session_key
+ WHERE ds.telegram_user_id=${telegram.telegramUserId} AND ds.session_key=${telegram.demoSessionKey} AND ds.expires_at>unixepoch('subsec')*1000 AND u.id=${identity.demo.userId} AND u.role='sales_force' AND sf.id=${identity.salesForceId} AND ${sql.raw(dedicatedDemoSql)} AND d.sales_force_id=sf.id AND d.submission_key=${telegram.draftKey} AND d.submission_key=${key} AND d.step IN ('submitting','submitted') AND coalesce(json_extract(d.payload,'$.workflow'),'visit')=${workflow} AND coalesce(json_extract(d.payload,'$.simulationOnly'),0)=0 AND ${sql.raw(demoEligibility)})`
+    : sql`EXISTS(SELECT 1 FROM users u JOIN telegram_identities t ON t.user_id=u.id JOIN sales_force sf ON sf.id=u.sales_force_id JOIN telegram_visit_drafts d ON d.user_id=u.id
+ WHERE u.id=${telegram.userId} AND t.telegram_user_id=${telegram.telegramUserId} AND u.status='active' AND u.role='sales_force' AND sf.id=${identity.salesForceId} AND (SELECT count(*) FROM users WHERE sales_force_id=sf.id)=1 AND d.sales_force_id=sf.id AND d.submission_key=${telegram.draftKey} AND d.submission_key=${key} AND d.step IN ('submitting','submitted') AND coalesce(json_extract(d.payload,'$.workflow'),'visit')=${workflow}
+ AND NOT EXISTS(SELECT 1 FROM telegram_realm_routes WHERE telegram_user_id=${telegram.telegramUserId}) AND NOT EXISTS(SELECT 1 FROM telegram_demo_sessions WHERE telegram_user_id=${telegram.telegramUserId}))`;
+}
+
 export async function createVisit(
   db: Database,
   identity: TrustedIdentity,
@@ -267,32 +282,9 @@ export async function createVisit(
   const data = parsed.data;
   // Never let an RPC caller supply attribution. Authorization is checked before
   // replay AND inside the INSERT's D1 batch, serializing against account changes.
-  const sessionGuard =
-    telegram?.demoSessionKey && identity.demo
-      ? sql`EXISTS (
-      SELECT 1 FROM telegram_demo_sessions ds JOIN users u ON u.id=ds.user_id
-      JOIN sales_force sf ON sf.id=u.sales_force_id
-      JOIN telegram_demo_visit_drafts d ON d.user_id=ds.telegram_user_id AND d.session_key=ds.session_key
-      WHERE ds.telegram_user_id=${telegram.telegramUserId} AND ds.session_key=${telegram.demoSessionKey}
-        AND ds.expires_at>unixepoch('subsec')*1000 AND u.id=${identity.demo.userId}
-        AND u.role='sales_force' AND sf.id=${identity.salesForceId} AND ${sql.raw(dedicatedDemoSql)}
-        AND d.sales_force_id=sf.id AND d.submission_key=${telegram.draftKey} AND d.submission_key=${key}
-        AND d.step IN ('submitting','submitted') AND ${sql.raw(demoEligibility)})`
-      : telegram
-        ? sql`EXISTS (
-    SELECT 1 FROM users u
-    JOIN telegram_identities t ON t.user_id = u.id
-    JOIN sales_force sf ON sf.id = u.sales_force_id
-    JOIN telegram_visit_drafts d ON d.user_id = u.id
-    WHERE u.id = ${telegram.userId} AND t.telegram_user_id = ${telegram.telegramUserId}
-      AND u.status = 'active' AND u.role = 'sales_force'
-      AND sf.id = ${identity.salesForceId} AND d.sales_force_id = sf.id
-      AND d.submission_key = ${telegram.draftKey} AND d.submission_key = ${key}
-      AND d.step IN ('submitting', 'submitted')
-      AND NOT EXISTS(SELECT 1 FROM telegram_realm_routes route WHERE route.telegram_user_id = ${telegram.telegramUserId})
-      AND NOT EXISTS(SELECT 1 FROM telegram_demo_sessions ds WHERE ds.telegram_user_id = ${telegram.telegramUserId})
-  )`
-        : webWriteGuard(identity);
+  const sessionGuard = telegram
+    ? telegramWriteGuard(identity, key, telegram)
+    : webWriteGuard(identity);
   if (identity.demo && !sessionGuard)
     throw new OperationError(401, "Unauthorized");
   const outletGuard = boundaryGuard(identity, data.outletId, true);
@@ -386,12 +378,17 @@ export async function createStockReport(
   db: Database,
   identity: TrustedIdentity,
   key: unknown,
-  input: unknown
+  input: unknown,
+  telegram?: TelegramVisitGuard
 ) {
   const parsed = createStockReportSchema.safeParse(input);
   if (!parsed.success) throw new OperationError(400, "Invalid request");
   const data = parsed.data;
-  const sessionGuard = webWriteGuard(identity);
+  if (telegram && (identity.submissionChannel !== "telegram" || data.visitId))
+    throw new OperationError(400, "Invalid Telegram stock submission");
+  const sessionGuard = telegram
+    ? telegramWriteGuard(identity, key, telegram, true)
+    : webWriteGuard(identity);
   if (identity.demo && !sessionGuard)
     throw new OperationError(401, "Unauthorized");
   const guard = sql`${sessionGuard ?? sql`1=1`} AND ${boundaryGuard(identity, data.outletId)} AND ${eligibleProducts(data.items)}

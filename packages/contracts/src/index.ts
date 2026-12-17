@@ -6,6 +6,8 @@ export * from "./schedule-table.ts";
 export * from "./identity.ts";
 export * from "./telegram-diagnostics.ts";
 export * from "./visit-wizard.ts";
+export * from "./telegram-operations.ts";
+export * from "./telegram-commands.ts";
 export * from "./planning.ts";
 export * from "./operational-management.ts";
 export * from "./sales-force-console.ts";

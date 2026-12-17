@@ -483,8 +483,17 @@ test("empty operational data and independent Stock Report timestamp boundaries",
   assert.equal((await get("/stock-reports?view=page", "sup-b")).total, 4);
   await assign("a", null);
   assert.equal((await get("/stock-reports?view=page", "sup-b")).total, 0);
+  assert.equal((await get("/stock-reports?view=page&channel=web")).total, 0);
+  assert.equal(
+    (await get("/stock-reports?view=page&channel=telegram")).total,
+    4
+  );
+  assert.equal(
+    (await get("/stock-reports?view=page&channel=telegram", "sup-b")).total,
+    0
+  );
   for (const path of [
-    "/stock-reports?channel=web",
+    "/stock-reports?channel=unknown",
     "/outlets?view=page&unknown=1",
     "/visits?unexpected=1",
     "/visits/id?include=all",

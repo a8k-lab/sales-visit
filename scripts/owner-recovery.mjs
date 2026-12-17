@@ -91,7 +91,7 @@ export function referenceSchema() {
     readdirSync(new URL("packages/db/migrations/", root))
       .filter((f) => f.endsWith(".sql"))
       .toSorted()
-      .at(-1) !== "0024_delegated_planning_products.sql"
+      .at(-1) !== "0025_telegram_operations.sql"
   )
     fail("recovery_tool_requires_schema_review");
   const db = new DatabaseSync(":memory:");
@@ -124,7 +124,7 @@ export function schemaManifestExpression() {
   ];
   let encoded = manifest;
   const substitutions = fragments.map((fragment, index) => {
-    const token = "__SV_SCHEMA_FRAGMENT_" + index + "__";
+    const token = "@S" + index + "@";
     if (manifest.includes(token)) fail("recovery_tool_requires_schema_review");
     const escaped = JSON.stringify(fragment).slice(1, -1);
     encoded = encoded.replaceAll(escaped, token);

@@ -3,7 +3,12 @@ import { createDb } from "@sales-visit/db";
 
 import { dedicatedDemoSql } from "../database-context.ts";
 import { demoEligibility } from "../demo-auth.ts";
-import { createVisit, submissionId, OperationError } from "../operations.ts";
+import {
+  createVisit,
+  createStockReport,
+  submissionId,
+  OperationError,
+} from "../operations.ts";
 import { visitOutletAssignment } from "../visit-outlet-scope.ts";
 import { recoverStockSet } from "./inactive-stock-recovery.ts";
 import type { WizardRow } from "./wizard.ts";
@@ -56,9 +61,13 @@ export class DemoVisitStore {
       )
       .first<WizardRow>();
     if (!row) return undefined;
-    const persisted = !!row.visitId;
+    const payload = row.payload ? JSON.parse(row.payload) : {};
+    const persisted = !!row.visitId || !!payload.stockReportId;
     const simulation =
-      !persisted && (!this.capabilities.writable || row.step === "submitted");
+      !persisted &&
+      (payload.simulationOnly === true ||
+        row.step === "submitted" ||
+        (!this.capabilities.writable && row.step !== "submitting"));
     return {
       ...row,
       ...(simulation ? { simulation: true as const } : { demo: true as const }),
@@ -73,8 +82,8 @@ export class DemoVisitStore {
   ) {
     const result = await this.db
       .prepare(`UPDATE telegram_demo_visit_drafts SET ${set},
-      revision=revision+1,last_message=? WHERE user_id=? AND session_key=?
-      AND submission_key=? AND revision=? AND last_message<? AND ${this.guard}`)
+      revision=revision+1,last_message=max(last_message,?) WHERE user_id=? AND session_key=?
+      AND submission_key=? AND revision=? AND ${this.guard}`)
       .bind(
         ...values,
         messageId,
@@ -82,46 +91,73 @@ export class DemoVisitStore {
         this.session.key,
         row.key,
         row.revision,
-        messageId,
         ...this.values(actor)
       )
       .run();
     return result.meta.changes === 1;
   }
-  async start(actor: BotActor, row: WizardRow, messageId: number) {
+  async start(
+    actor: BotActor,
+    row: WizardRow,
+    messageId: number,
+    workflow: "visit" | "stock" = "visit"
+  ) {
     const key = crypto.randomUUID();
     if (row.key) {
       await this.change(
         actor,
         row,
         messageId,
-        "submission_key=?,sales_force_id=?,step='outlet',payload='{}',expires_at=?,visit_id=NULL",
-        [key, this.session.salesForceId, this.session.expiresAt]
+        "submission_key=?,sales_force_id=?,step='outlet',payload=?,expires_at=?,visit_id=NULL",
+        [
+          key,
+          this.session.salesForceId,
+          JSON.stringify({
+            workflow,
+            simulationOnly: !this.capabilities.writable,
+          }),
+          this.session.expiresAt,
+        ]
       );
     } else {
       await this.db
         .prepare(`INSERT INTO telegram_demo_visit_drafts
         (user_id,session_key,submission_key,sales_force_id,step,payload,revision,last_message,expires_at)
-        SELECT ?,?,?,?,'outlet','{}',0,?,? WHERE ${this.guard} ON CONFLICT(user_id) DO NOTHING`)
+        SELECT ?,?,?,?,'outlet',?,0,?,? WHERE ${this.guard} ON CONFLICT(user_id) DO NOTHING`)
         .bind(
           actor.telegramUserId,
           this.session.key,
           key,
           this.session.salesForceId,
+          JSON.stringify({
+            workflow,
+            simulationOnly: !this.capabilities.writable,
+          }),
           messageId,
           this.session.expiresAt,
           ...this.values(actor)
         )
         .run();
     }
+    return key;
   }
-  async outlet(actor: BotActor, businessId: string) {
+  async outlet(
+    actor: BotActor,
+    businessId: string,
+    stock = false,
+    byId = false
+  ) {
     return (
       await this.db
         .prepare(`SELECT id,name,business_id AS businessId FROM outlets
-      WHERE business_id=? COLLATE NOCASE
-        AND ${visitOutletAssignment("?", "outlets.id", true)} AND ${this.guard} LIMIT 2`)
-        .bind(businessId, this.session.salesForceId, ...this.values(actor))
+      WHERE ${byId ? "id=?" : "business_id=? COLLATE NOCASE"}
+        AND (?=1 OR ${visitOutletAssignment("?", "outlets.id", true)}) AND ${this.guard} LIMIT 2`)
+        .bind(
+          businessId,
+          stock ? 1 : 0,
+          this.session.salesForceId,
+          ...this.values(actor)
+        )
         .all<{ id: string; name: string; businessId: string }>()
     ).results;
   }
@@ -129,20 +165,23 @@ export class DemoVisitStore {
     actor: BotActor,
     row: WizardRow,
     messageId: number,
-    visitId: string
+    visitId: string,
+    callback = false
   ) {
+    const stock = JSON.parse(row.payload).workflow === "stock";
     await this.db
       .prepare(`UPDATE telegram_demo_visit_drafts
-      SET step='cancelled',payload='{}',revision=revision+1,last_message=?
+      SET step='cancelled',payload='{}',revision=revision+1,last_message=max(last_message,?)
       WHERE user_id=? AND session_key=? AND submission_key=? AND revision=?
-        AND last_message<? AND step='submitting'
-        AND NOT EXISTS(SELECT 1 FROM visits WHERE id=?) AND ${this.guard}`)
+        AND (?=1 OR last_message<?) AND step='submitting'
+        AND NOT EXISTS(SELECT 1 FROM ${stock ? "stock_reports" : "visits"} WHERE id=?) AND ${this.guard}`)
       .bind(
         messageId,
         actor.telegramUserId,
         this.session.key,
         row.key,
         row.revision,
+        callback ? 1 : 0,
         messageId,
         visitId,
         ...this.values(actor)
@@ -151,17 +190,18 @@ export class DemoVisitStore {
     return this.read(actor);
   }
   async recoverProducts(actor: BotActor, row: WizardRow) {
+    const stock = JSON.parse(row.payload).workflow === "stock";
     const id = await submissionId(
       {
         salesForceId: this.session.salesForceId,
         submissionChannel: "telegram",
       },
       row.key,
-      "visit"
+      stock ? "stock-report" : "visit"
     );
     await this.db
       .prepare(
-        `UPDATE telegram_demo_visit_drafts SET ${recoverStockSet} WHERE user_id=? AND session_key=? AND submission_key=? AND revision=? AND step='submitting' AND NOT EXISTS(SELECT 1 FROM visits WHERE id=?) AND ${this.guard}`
+        `UPDATE telegram_demo_visit_drafts SET ${recoverStockSet} WHERE user_id=? AND session_key=? AND submission_key=? AND revision=? AND step='submitting' AND NOT EXISTS(SELECT 1 FROM ${stock ? "stock_reports" : "visits"} WHERE id=?) AND ${this.guard}`
       )
       .bind(
         actor.telegramUserId,
@@ -169,6 +209,97 @@ export class DemoVisitStore {
         row.key,
         row.revision,
         id,
+        ...this.values(actor)
+      )
+      .run();
+    return this.read(actor);
+  }
+  private async committed(
+    actor: BotActor,
+    row: WizardRow,
+    kind: "visit" | "stock-report",
+    outletId: string
+  ) {
+    const id = await submissionId(
+      {
+        salesForceId: this.session.salesForceId,
+        submissionChannel: "telegram",
+      },
+      row.key,
+      kind
+    );
+    const found = await this.db
+      .prepare(
+        `SELECT 1 FROM ${kind === "visit" ? "visits" : "stock_reports"} WHERE id=? AND outlet_id=? AND ${kind === "visit" ? "sales_force_id" : "reporter_sales_force_id"}=? AND ${this.guard}`
+      )
+      .bind(id, outletId, this.session.salesForceId, ...this.values(actor))
+      .first();
+    return found ? id : null;
+  }
+  async confirmStock(
+    actor: BotActor,
+    row: WizardRow,
+    input: {
+      outletId: string;
+      reportedAt: string;
+      items: { productId: string; quantity: number }[];
+    }
+  ) {
+    if (row.step === "submitted") return this.read(actor);
+    let reportId = await this.committed(
+      actor,
+      row,
+      "stock-report",
+      input.outletId
+    );
+    if (
+      !reportId &&
+      this.capabilities.writable &&
+      !JSON.parse(row.payload).simulationOnly
+    ) {
+      const result = await createStockReport(
+        createDb(this.db),
+        {
+          salesForceId: this.session.salesForceId,
+          submissionChannel: "telegram",
+          demo: {
+            userId: this.session.userId,
+            actorId: `telegram:${actor.telegramUserId}`,
+            sessionId: this.session.key,
+            environment: this.capabilities.environment,
+          },
+        },
+        row.key,
+        input,
+        {
+          telegramUserId: actor.telegramUserId,
+          userId: this.session.userId,
+          draftKey: row.key!,
+          demoSessionKey: this.session.key,
+        }
+      );
+      reportId = result.data.id;
+    } else if (
+      !reportId &&
+      (await this.db
+        .prepare(
+          "SELECT 1 FROM json_each(?) item LEFT JOIN products p ON p.id=item.value WHERE p.id IS NULL OR p.active<>1"
+        )
+        .bind(JSON.stringify(input.items.map((i) => i.productId)))
+        .first())
+    )
+      throw new OperationError(400, "Produk nonaktif.");
+    await this.db
+      .prepare(
+        `UPDATE telegram_demo_visit_drafts SET step='submitted',payload=CASE WHEN ? IS NULL THEN json_remove(payload,'$.stockReportId') ELSE json_set(payload,'$.stockReportId',?) END,revision=revision+1 WHERE user_id=? AND session_key=? AND submission_key=? AND revision=? AND step='submitting' AND ${this.guard}`
+      )
+      .bind(
+        reportId,
+        reportId,
+        actor.telegramUserId,
+        this.session.key,
+        row.key,
+        row.revision,
         ...this.values(actor)
       )
       .run();
@@ -185,9 +316,12 @@ export class DemoVisitStore {
     // Never promote a completed simulation into an operational submission when
     // configuration changes. Start a new draft to create a persisted report.
     if (row.step === "submitted" && !row.visitId) return this.read(actor);
-    let visitId: string | null = null;
+    let visitId = await this.committed(actor, row, "visit", input.outletId);
+    const persist =
+      this.capabilities.writable && !JSON.parse(row.payload).simulationOnly;
     if (
-      !this.capabilities.writable &&
+      !visitId &&
+      !persist &&
       input.stockReport &&
       (await this.db
         .prepare(
@@ -197,7 +331,7 @@ export class DemoVisitStore {
         .first())
     )
       throw new OperationError(400, "Produk nonaktif.");
-    if (this.capabilities.writable) {
+    if (!visitId && persist) {
       const result = await createVisit(
         createDb(this.db),
         {

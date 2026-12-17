@@ -60,6 +60,17 @@ test("group middleware ignores ordinary text and allows only private commands to
         (_target, method) =>
         async (...args) => {
           calls.push({ method, args });
+          if (method === "telegram")
+            return {
+              ok: true,
+              screen: {
+                text:
+                  args[1].view === "web"
+                    ? "Kelola Outlet melalui aplikasi Web."
+                    : "Tidak ada jadwal.",
+                buttons: [],
+              },
+            };
           if (method === "createOutlet")
             return {
               ok: true,
@@ -127,11 +138,15 @@ test("group middleware ignores ordinary text and allows only private commands to
     command("/tambahoutlet 001 002 Private"),
     "private"
   );
-  assert.match(replies.join("\n"), /berhasil dibuat/);
-  assert.equal(calls.at(-1).method, "createOutlet");
+  assert.match(replies.join("\n"), /melalui aplikasi Web/);
+  assert.equal(calls.at(-1).method, "telegram");
+  assert.equal(calls.at(-1).args[1].view, "web");
+  assert.equal(calls.at(-1).args[1].params.path, "/outlets");
+  assert.ok(calls.every((c) => c.method !== "createOutlet"));
   assert.equal(calls.at(-1).args[0].telegramUserId, "900");
   await message("/jadwal semua", command("/jadwal semua"), "private");
   assert.match(replies.join("\n"), /Tidak ada jadwal/);
-  assert.equal(calls.at(-1).method, "ownSchedule");
+  assert.equal(calls.at(-1).method, "telegram");
+  assert.equal(calls.at(-1).args[1].params.all, "true");
   assert.equal(calls.length, 2);
 });

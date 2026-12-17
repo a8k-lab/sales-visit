@@ -4,7 +4,7 @@ import {
   scheduleTableQuerySchema,
   visitListSortSchema,
 } from "@sales-visit/contracts";
-import { createDb, sql, visits } from "@sales-visit/db";
+import { createDb, sql, visits, stockReports } from "@sales-visit/db";
 import type { Context } from "hono";
 
 import { businessDatabase, dedicatedDemoSql } from "./database-context.ts";
@@ -67,12 +67,24 @@ export function validReadQuery(c: Context<WebEnv>) {
               "outletId",
               "visitId",
               "unlinked",
+              "q",
+              "date",
+              "dateFrom",
+              "dateTo",
+              "channel",
             ]
           : ["/sales-force", "/outlets", "/products"].includes(path)
             ? [
                 ...paging,
                 ...(query.view === "page"
-                  ? ["q", ...(path === "/outlets" ? ["assigned"] : [])]
+                  ? [
+                      "q",
+                      ...(path === "/outlets"
+                        ? ["assigned", "businessId", "fields"]
+                        : path === "/sales-force"
+                          ? ["id"]
+                          : []),
+                    ]
                   : []),
               ]
             : path === "/visits/outlet-options"
@@ -88,6 +100,7 @@ export function validReadQuery(c: Context<WebEnv>) {
   )
     return false;
   if (query.assigned !== undefined && query.assigned !== "own") return false;
+  if (query.fields !== undefined && query.fields !== "business") return false;
   for (const [key, max] of [
     ["reportingWeek", 4],
     ["reportingMonth", 12],
@@ -113,11 +126,14 @@ export function validReadQuery(c: Context<WebEnv>) {
     "outletId",
     "visitId",
     "q",
+    "id",
+    "businessId",
   ]) {
     const value = query[key];
     if (
       value !== undefined &&
       (!value.length ||
+        (key === "businessId" && value.length > 256) ||
         (key === "q" &&
           (!value.trim() ||
             value.length > 200 ||
@@ -148,6 +164,30 @@ export function validReadQuery(c: Context<WebEnv>) {
   return true;
 }
 
+export function stockQueryFilters(q: Record<string, string | undefined>) {
+  const filters = [];
+  if (q.channel)
+    filters.push(sql`${stockReports.submissionChannel}=${q.channel}`);
+  if (q.date) {
+    const start = Date.parse(q.date + "T00:00:00+07:00");
+    filters.push(
+      sql`${stockReports.reportedAt}>=${start} AND ${stockReports.reportedAt}<${start + 86400000}`
+    );
+  }
+  if (q.dateFrom)
+    filters.push(
+      sql`${stockReports.reportedAt}>=${Date.parse(q.dateFrom + "T00:00:00+07:00")}`
+    );
+  if (q.dateTo)
+    filters.push(
+      sql`${stockReports.reportedAt}<${Date.parse(q.dateTo + "T00:00:00+07:00") + 86400000}`
+    );
+  if (q.q)
+    filters.push(
+      sql`instr(lower(coalesce((SELECT name FROM outlets WHERE id=${stockReports.outletId}),'')||' '||coalesce((SELECT business_id FROM outlets WHERE id=${stockReports.outletId}),'')||' '||coalesce((SELECT name FROM sales_force WHERE id=${stockReports.reporterSalesForceId}),'')),lower(${q.q.trim()}))>0`
+    );
+  return filters;
+}
 export function visitQueryScope(
   user: string,
   q: Record<string, string | undefined>

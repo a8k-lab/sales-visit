@@ -138,7 +138,7 @@ Then stop the tunnel and Workers with Ctrl-C. Never alter production webhooks.
 ## First-time Owner setup
 
 **Optional for basic testing; required for initial protected administration.**
-Apply shared migrations through 0022 to both local bindings. The configured human
+Apply shared migrations through 0025 to both local bindings. The configured human
 ID is `ID_TELEGRAM_OWNER_PERTAMA=871331604` in the API vars, not the Bot ID or
 BotFather OIDC Client ID. Use a verified private Telegram interaction (or verified
 OIDC login); configuration alone is never identity proof. Do not synthesize SQL
@@ -172,25 +172,30 @@ Owner/Admin approval; there is no development authorization bypass.
 
 ## Visit entry and Telegram command menu
 
-Sales Force users can send `/buatlaporankunjungan` (description: **Membuat laporan
-kunjungan outlet**) to start/resume the existing durable Visit wizard. `/salesvisit`
-is retained as an alias. Week and Ya/Tidak choices and final confirmation have
-inline buttons; optional stock uses **Ya / Lewati**, selected-realm product IDs
-and nonnegative quantities before review. `/batal`, text answers and `/konfirmasi`
-remain compatible; one operation persists Visit/stock/items or rolls everything back.
+Sales Force uses `/kunjungan` to start/resume an editable durable Visit draft;
+`/buatlaporankunjungan` and `/salesvisit` remain aliases. `/draft`, `/kembali`,
+review-section editing, active named-product selection, quantity editing, full
+catalog search/paging and explicit reset/cancellation preserve other answers.
+`/laporanstok` is independent stock entry: it never fabricates a Visit. Optional
+Visit-plus-stock remains atomic, and retries recover the same persisted outcome.
+See the [current command/role reference](../../docs/telegram-bot-reference.md).
 
 With both demo flags enabled in an approved development environment, demo Sales
-Force accounts persist real Visits through the shared operation and return actual
-report IDs. With writes disabled, the wizard remains an isolated simulation.
-Apply shared migrations through 0022 to both DBs before API/Bot rollout, then re-login existing demo
-sessions. See [writable reporting status and limitations](../../docs/demo-writable-reporting.md).
+Force accounts persist operational reports **only in the dedicated Demo DB** and
+return actual report IDs. With writes disabled, the wizard is a labelled simulation.
+Simulation drafts cannot be promoted by later enabling writes; an existing committed
+report remains recoverable after disabling writes. Apply shared migrations through
+**0025 to both DBs before API → Bot**. Existing accounts/fixtures need no reseed/reset.
+See the [delivery and rollout](../../docs/telegram-operational-refactor-delivery.md).
 
 After deployment, send `/help` or `/start` in the private chat to synchronize its
 role-aware Telegram command menu. Demo login/switch/logout also synchronizes it.
 Demo SF menus use normal reporting labels when writable, simulation labels otherwise;
 Owner/Admin/Supervisor demo menus omit SF entry. Telegram identity mutations in
 Demo Mode remain denied. Web Demo Owner/Admin User/SF management
-now supports owned sandbox records; see [capabilities and identity-safe equivalents](../../docs/demo-admin-and-visit-export.md). No BotFather/global
+supports owned sandbox records. Administrative Bot commands now redirect to Web,
+and do not write even with legacy confirmation suffixes or import captions. See
+[capabilities and identity-safe equivalents](../../docs/demo-admin-and-visit-export.md). No BotFather/global
 command update or webhook rotation is required. See the
 [command reference](../../docs/telegram-bot-reference.md#telegram-command-menu-synchronization).
 

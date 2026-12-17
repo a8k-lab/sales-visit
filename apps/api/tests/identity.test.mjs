@@ -702,7 +702,7 @@ test("registration, authorization and verified webhook across real Worker RPC + 
         ])
           assert.equal((await manage("setRole", 100, extra)).code, "invalid");
         await webhook(900, "/setrole 100 sales");
-        assert.match(sent.at(-1).text, /SALES_FORCE_ID/);
+        assert.match(sent.at(-1).text, /melalui aplikasi Web/);
         for (const text of [
           "/disable",
           "/enable 100 extra",
@@ -710,7 +710,7 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           "/setrole @someone admin",
         ]) {
           await webhook(900, text);
-          assert.match(sent.at(-1).text, /Format:/);
+          assert.match(sent.at(-1).text, /melalui aplikasi Web/);
         }
       }
     );
@@ -799,8 +799,15 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           enabled.every((r) => r.ok && r.data.salesForceId === "sf-management")
         );
         assert.equal(await auditCount(winner), n + 2);
+        const beforeRedirect = await count("access_audit");
         await webhook(900, `/setrole ${winner} supervisor`);
-        assert.match(sent.at(-1).text, /supervisor/);
+        assert.match(sent.at(-1).text, /melalui aplikasi Web/);
+        assert.equal(await count("access_audit"), beforeRedirect);
+        assert.equal((await rpc("me", actor(winner))).data.role, "sales_force");
+        assert.equal(
+          (await manage("setRole", winner, { role: "supervisor" })).ok,
+          true
+        );
         assert.equal(
           (await rpc("me", actor(winner))).data.salesForceId,
           "sf-management"
@@ -820,11 +827,13 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           "sales_force_unavailable"
         );
         await webhook(900, `/disable ${loser}`);
-        assert.match(sent.at(-1).text, /dinonaktifkan/);
+        assert.match(sent.at(-1).text, /melalui aplikasi Web/);
+        assert.equal((await manage("disable", loser)).data.status, "disabled");
         await webhook(loser, "/outlet missing");
         assert.match(sent.at(-1).text, /Akses ditolak/);
         await webhook(900, `/enable ${loser}`);
-        assert.match(sent.at(-1).text, /aktif kembali/);
+        assert.match(sent.at(-1).text, /melalui aplikasi Web/);
+        assert.equal((await manage("enable", loser)).data.status, "active");
         const events = (
           await db
             .prepare(
@@ -906,6 +915,11 @@ test("registration, authorization and verified webhook across real Worker RPC + 
         await register(310);
         await approve(900, 310);
         await webhook(900, "/setrole 310 admin");
+        assert.match(sent.at(-1).text, /melalui aplikasi Web/);
+        assert.equal(
+          (await manage("setRole", 310, { role: "admin" })).ok,
+          true
+        );
         assert.equal((await rpc("me", actor(310))).data.role, "admin");
         for (const response of await Promise.all([
           manage("disable", 900, {}, 310),
@@ -964,29 +978,29 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           assert.doesNotMatch(guide, /\/demo\b/); // API defaults to demo disabled.
           assert.doesNotMatch(guide, /Contoh:|Format:|IMPORTANT NOTES/);
           assert.doesNotMatch(guide, /\/test\b/);
+          assert.doesNotMatch(
+            guide,
+            /^\/(?:setrole|disable|enable|tambahoutlet|editoutlet|hapusoutlet|tambahjadwal|summary)(?: | —)/m
+          );
           if (id === 900) {
             for (const command of [
-              "/setrole",
+              "/ringkasan",
               "/approve",
               "/jadwalsales",
               "/user",
-              "/disable",
-              "/enable",
-              "/tambahoutlet",
-              "/editoutlet",
-              "/hapusoutlet",
-              "/summary",
-              "/tambahjadwal",
+              "/salesforce",
+              "/produk",
+              "/riwayat",
+              "/riwayatstok",
+              "/supervisor",
+              "/website",
             ])
               assert.match(guide, new RegExp(`^${command}(?: | —)`, "m"));
             assert.doesNotMatch(guide, /\/salesvisit|\/konfirmasi|\/batal/);
           }
         }
         await webhook(900, "/start");
-        assert.match(
-          sent.at(-1).text,
-          /Halo! Selamat datang di Sales Visit Bot/
-        );
+        assert.match(sent.at(-1).text, /Selamat datang/);
         await webhook(900, "/me");
         assert.match(
           sent.at(-1).text,

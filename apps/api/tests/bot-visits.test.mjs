@@ -244,6 +244,13 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       .first();
   const count = async () =>
     (await db.prepare("SELECT count(*) AS n FROM visits").first()).n;
+  async function confirmCancellation() {
+    const row = await draft();
+    assert.equal(JSON.parse(row.payload).cancelPrompt, true);
+    assert.notEqual(row.step, "cancelled");
+    await press(`vw:${row.submission_key}:${row.revision}:x`);
+    assert.equal((await draft()).step, "cancelled");
+  }
   async function review() {
     await command(3, "/salesvisit");
     await command(3, "000ABC");
@@ -269,7 +276,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal(await draft(), null);
       assert.match(
         await command(3, "/buatlaporankunjungan"),
-        /Langkah 1\/19 — Masukkan ID Outlet/
+        /Draf aktif · Langkah 1\/18[\s\S]*Masukkan ID Outlet/
       );
       for (const denied of [1, 2, 4, 5, 99])
         assert.match(
@@ -306,6 +313,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.match(await command(3, "/salesvisit"), /Perdana SA — Selling/);
       assert.equal(await count(), 0);
       await command(3, "/batal");
+      await confirmCancellation();
       assert.equal((await draft()).step, "cancelled");
     }
   );
@@ -339,6 +347,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
     async () => {
       await review();
       await command(3, "N");
+      await confirmCancellation();
       assert.equal((await draft()).step, "cancelled");
       assert.equal(await count(), 1);
       await command(3, "/salesvisit");
@@ -374,6 +383,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal(await count(), 1);
       await db.prepare("UPDATE users SET status='active' WHERE id='u3'").run();
       await command(3, "/batal");
+      await confirmCancellation();
     }
   );
   await t.test(
@@ -417,7 +427,10 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.match(await command(3, "/summary"), /RINGKASAN SALES/);
       assert.match(await command(2, "/summary"), /RINGKASAN SUPERVISOR/);
       assert.match(await command(1, "/summary"), /RINGKASAN SISTEM/);
-      assert.match(await command(3, "/summary argument"), /Format: \/summary/);
+      assert.match(
+        await command(3, "/summary argument"),
+        /Parameter tidak valid.*\/ringkasan/
+      );
       assert.equal(saved.stockReports.length, 1);
       assert.equal(saved.stockReports[0].items[0].quantity, 0);
       assert.match(
@@ -436,7 +449,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
         await command(8, `/detailstok ${saved.stockReports[0].id}`),
         /tidak ditemukan/
       );
-      assert.match(await command(3, "/outlet"), /Format: \/outlet/);
+      assert.match(await command(3, "/outlet"), /pencarian melalui tombol/);
       assert.match(await command(3, "/outlet 000ABC"), /ASDA CELL/);
       assert.match(await command(3, "/outlet missing"), /tidak ditemukan/);
       assert.equal((await post()).status, 200);
@@ -628,14 +641,14 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal((await draft()).step, "stockChoice");
       await press(button("Lewati"));
       assert.equal((await draft()).step, "review");
-      assert.match(deliveries.at(-1).text, /Langkah 19\/19/);
+      assert.match(deliveries.at(-1).text, /Langkah 18\/18/);
       const confirm = button("Konfirmasi dan Simpan");
       const cancel = button("Batalkan");
       const confirmed = await press(confirm);
       assert.match(confirmed.text, /Tanggal:.*WIB/);
       assert.match(confirmed.text, /ID Outlet: 000aBc/);
       assert.match(confirmed.text, /Nama Outlet: ASDA CELL/);
-      assert.match(confirmed.text, /Periode: Minggu 2/);
+      assert.match(confirmed.text, /Periode: Minggu ke-2/);
       assert.match(confirmed.text, /Total Belanja: Rp 1.234.000/);
       await press(confirm, 3, confirmed.body);
       assert.equal(await count(), before + 1);
@@ -659,16 +672,16 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal((await draft()).step, "outlet");
       assert.equal((await draft()).submission_key, newKey);
       await command(3, "/batal");
+      await confirmCancellation();
       assert.equal((await draft()).step, "cancelled");
       await command(3, "/salesvisit");
       assert.equal((await draft()).step, "outlet");
       await press(button("Batalkan"));
+      await confirmCancellation();
       assert.equal((await draft()).step, "cancelled");
       await command(3, "/help");
       assert.ok(
-        menus
-          .at(-1)
-          .commands.some((entry) => entry.command === "buatlaporankunjungan")
+        menus.at(-1).commands.some((entry) => entry.command === "kunjungan")
       );
       assert.deepEqual(menus.at(-1).scope, { type: "chat", chat_id: 3 });
     }

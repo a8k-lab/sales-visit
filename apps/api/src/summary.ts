@@ -89,6 +89,8 @@ export async function operationalSummary(c: Context<WebEnv>) {
   );
   const result: OperationalSummary = {
     role: account.role,
+    // Presentation capability only: every mutation still applies live role,
+    // realm, session and assignment guards; readonly Demo can run simulations.
     readOnly: demo && !demoWriteEnabled(c.env),
     name: account.name,
     salesForceId: account.role === "sales_force" ? account.salesForceId : null,

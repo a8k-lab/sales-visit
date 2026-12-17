@@ -94,6 +94,10 @@ export type BotDemoResult =
     };
 export interface BotIdentityService
   extends BotPlanningService, BotVisitService {
+  telegram(
+    actor: BotActor,
+    input: unknown
+  ): Promise<import("./telegram-operations.ts").TelegramScreenResult>;
   business(
     actor: BotActor,
     input: unknown

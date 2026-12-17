@@ -1,167 +1,129 @@
-# Telegram Bot reference
+# Telegram operational command reference
 
-Private chats only; the verified sender determines authority. `/help` follows the
-live role. Demo Mode overrides the real account's role. Operational data is
-read-only; Sales Force demo accounts may complete isolated Visit simulations.
-A = active Admin; S = active Supervisor; SF = active Sales Force.
+Current implementation: [delivery, security, verification and rollout](telegram-operational-refactor-delivery.md).
 
-## Common and identity
+The Bot is an operational interface to the shared API, not a separate reporting database or a master-data administration interface. Only verified human senders in their own private chat reach these handlers. Command discovery does not grant authorization: the API rechecks the current account, realm, role and relevant assignments.
 
-- `/start`, `/help`, `/me`, `/register`: unchanged registration/profile flows.
-- `/pending [KURSOR]`: A, approval queue, ten per page.
-- `/user ID_TELEGRAM`: A, one exact Telegram-linked user; no bulk fallback.
-- `/approve ID_TELEGRAM admin|supervisor` or `/approve ID_TELEGRAM sales_force KODE_SF`.
-- `/reject ID_TELEGRAM`, `/disable ID_TELEGRAM`, `/enable ID_TELEGRAM`.
-- `/setrole ID_TELEGRAM admin|supervisor` or `/setrole ID_TELEGRAM sales_force KODE_SF`.
+## Commands
 
-Account protection, reserved SF associations and audit logging are unchanged.
-Use Web user management for unlinked demo accounts. IDs remain strings.
+The single registry is `packages/contracts/src/telegram-commands.ts`. Help, per-chat command menus, alias registration and operational command-role checks use this metadata.
 
-## Targeted monitoring
+| Audience                             | Canonical commands                                                                                                                      |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Unregistered                         | `/start`, `/help`, `/register`, `/me`                                                                                                   |
+| All active operational roles         | `/ringkasan`, `/outlet`, `/produk`, `/riwayat`, `/riwayatstok`, `/detailkunjungan`, `/detailstok`, `/target`, `/belumvisit`, `/website` |
+| Sales Force with a valid association | `/jadwal`, `/kunjungan`, `/laporanstok`, `/draft`, `/kembali`, `/konfirmasi`, `/batal`                                                  |
+| Supervisor                           | `/tim`, `/salesforce`, `/jadwalsales`                                                                                                   |
+| Owner/Admin                          | `/salesforce`, `/jadwalsales`, `/supervisor`, `/pending`, `/approve`, `/reject`, `/user`                                                |
+| Enabled Demo environment             | `/demo`, `/demo_login`, `/demo_status`, `/demo_logout`                                                                                  |
 
-| Command                     | Access / result                                                    |
-| --------------------------- | ------------------------------------------------------------------ |
-| `/outlet ID_OUTLET`         | A/S/SF; one Outlet by case-insensitive **business ID**             |
-| `/detailsalesforce KODE_SF` | A/S; one authorized SF, established command retained               |
-| `/supervisor ID_TELEGRAM`   | A; one active Supervisor                                           |
-| `/detailvisit ID_KUNJUNGAN` | A/S/SF; Visit, financial/reporting fields and linked Stock Reports |
-| `/detailstok ID_LAPORAN`    | A/S/SF; one independently authorized Stock Report                  |
-| `/summary`                  | A/S/SF; scoped daily/monthly operational summary                   |
+Pending, disabled and rejected accounts do not receive operational menus. Owner-only protection still applies to Owner targets; Admin is not Owner. Contextual `/cariproduk` and `/produklanjut` remain available inside stock selection but are not advertised as general-purpose catalog commands.
 
-Missing identifiers produce usage instructions, never a list. Unknown/unauthorized
-records do not disclose restricted data. Visit/Stock Report scope is global for A,
-currently assigned team for S, and own records for SF. Outlet catalog access is
-catalog-wide for authorized users; an assigned schedule is not required to report.
-Leading zeros are preserved. Case-colliding business IDs fail as ambiguous.
+### Legacy aliases
 
-Removed registrations: `/outlets`, `/users`, `/salesforce`, `/supervisors`.
-Web lists and shared API/RPC listing operations remain available.
+These reach the same handler, not a duplicate implementation:
 
-## Filtered collections
+| Canonical          | Accepted aliases                       |
+| ------------------ | -------------------------------------- |
+| `/ringkasan`       | `/summary`                             |
+| `/salesforce`      | `/detailsalesforce`                    |
+| `/riwayat`         | `/riwayatvisit`                        |
+| `/riwayatstok`     | `/stockreport`                         |
+| `/detailkunjungan` | `/detailvisit`                         |
+| `/kunjungan`       | `/buatlaporankunjungan`, `/salesvisit` |
 
-At least one substantive filter is required (an offset/cursor alone is insufficient).
-Copy returned continuation commands, which preserve filters.
+Aliases remain callable but do not crowd the primary command menu.
 
-- `/produk q=NAMA [offset=ANGKA]`: ten product references.
-- `/riwayatvisit outletId=ID [offset=ANGKA]`: ten Visits; alternative filters:
-  `q`, `salesForceId`, `channel=web|telegram`, `stock=with|without`,
-  `date=YYYY-MM-DD`, `reportingWeek=1..4`, `reportingMonth=1..12`, `reportingYear`.
-- `/stockreport outletId=ID [offset=ANGKA]` or `/stockreport salesForceId=KODE`:
-  ten Stock Reports, including independent reports.
-- `/penugasan q=NAMA [after=KURSOR]`: A, five assignment records.
+## Discovery, search and pagination
 
-Plain-text replies are split at logical boundaries below Telegram's 4096-unit limit.
+- `/start` opens a role-appropriate dashboard using persisted, authorized records. SF sees personal targets; Supervisor sees the current team; Owner/Admin see realm-wide operational totals.
+- `/outlet`, `/produk` and `/salesforce` without a search open discovery/search rather than an unbounded catalog dump. `/jadwalsales` without a code offers authorized members.
+- Result pages contain at most 10 rows. Buttons preserve search/filter/page state and keep opaque keys out of the displayed control syntax.
+- Search prompts consume the next non-command text once. They expire after 10 minutes. Expired search text is not silently interpreted as a financial or stock answer. `/draft` or another explicit navigation command provides a recovery path.
+- Menus prefer editing the existing Bot message. A non-editable message falls back to a new message. Long report details are split within Telegram's text limit.
+- Inline callback data is at most 64 UTF-8 bytes. Navigation uses opaque, single-use, actor/effective-context-bound server state, not raw credentials or exposed continuation commands.
+- Old, expired, consumed, wrong-actor or wrong-context buttons fail safely. A fresh navigation action remains usable even if the edited Telegram message has a lower message ID than a previous draft answer.
 
-## Visit submission
+Examples:
 
-`/buatlaporankunjungan` — **Membuat laporan kunjungan outlet** — starts/resumes
-the existing durable, 24-hour D1 draft for a real active SF. `/salesvisit` remains
-a compatible entry point to exactly the same wizard, not a second reporting flow.
-Each prompt displays progress through 18 steps (including the automatically
-retrieved Outlet name and review). Answer with ordinary text or the inline
-week/Ya/Tidak buttons, without field prefixes:
+```text
+/outlet 001
+/outlet Nama Outlet
+/produk Voucher
+/salesforce SF001
+/jadwal
+/jadwal senin
+/jadwal semua
+/jadwalsales SF001 selasa
+/riwayat hariini
+/riwayat mingguini
+/riwayat bulanini
+/riwayat semua
+/riwayat dateFrom=2026-12-01 dateTo=2026-12-31 channel=telegram stock=with
+/riwayat reportingWeek=2 reportingMonth=12 reportingYear=2026
+/riwayatstok date=2026-12-01 channel=telegram
+```
 
-1. Outlet **business ID**; the API resolves its existing internal FK and name.
-2. Periode: `1`, `2`, `3` or `4` (Minggu ke-1 through Minggu ke-4).
-3. Saldo Digipos.
-4. Perdana SA: Stok, Selling, Sellout.
-5. VF Data: Stok, Selling, Sellout.
-6. VF Voice: Stok, Selling, Sellout.
-7. Outlet Aktif: CVM, Voice, Digital.
-8. Total Belanja.
-9. Review the complete dated report; **Konfirmasi dan Simpan** saves and
-   **Batalkan** cancels. `Y`/`Ya`, `N`/`Tidak` and `/konfirmasi` remain supported.
+Advanced retained filters include member/outlet IDs, channel, date/range, search, reporting period and optional stock inclusion where applicable. Use interactive selectors for ordinary operation. Invalid/duplicate filters are rejected; dates use Jakarta business boundaries. Calendar weeks and the manually reported **Minggu ke-1–4** are different concepts.
 
-No separate Outlet-name, visit-time, notes or follow-up questions. Visit time is
-captured at Outlet selection; month/year derive from that instant in Asia/Jakarta.
-Periods are business selections, not calculated calendar/ISO weeks.
+Exact outlet business-ID lookup takes priority over fuzzy results. Duplicate business IDs require choosing a specific accessible record, not guessing or replacing its immutable key. Missing business metadata displays as unavailable rather than an invented code. SF member-detail reads use exact query values, preserving slash/dot/long legacy keys without URL path normalization.
 
-All quantities and money require safe nonnegative integers, including zero.
-Money accepts `1000000`, `1.000.000`, `Rp 1.000.000`, `Rp1.000.000`,
-`Rp. 1.000.000`, `rp 1.000.000`, `1 000 000`, with outer whitespace.
-Malformed grouping, decimals, negatives, arbitrary text, exponents and overflow
-are rejected. Booleans accept Y/Yes/Ya and N/No/Tidak, case-insensitively.
-Invalid answers repeat the current question without changing previous answers.
+## Schedules, targets and Supervisor scope
 
-`/batal` cancels an uncommitted draft. After an uncertain submission,
-`/konfirmasi` recovers the same identifier, including across Worker restarts.
-No success is sent before persistence. Starting a genuinely new report requires
-an explicit `/buatlaporankunjungan` or `/salesvisit` after the old report is
-submitted/cancelled/expired. Inline buttons carry the current draft key/revision;
-old buttons cannot answer/cancel a newer prompt or report. Retried confirmations
-recover only the same frozen submission. Successful receipts include the WIB visit
-date, Outlet business ID/name, reporting period and Total Belanja. Telegram reports
-use the same operation/validation/D1 records as Web and appear in its history and
-details. Product-level Stock Reports are not part of this wizard.
+A recurring schedule is a plan, never completion evidence. A target is one SF–Outlet–Jakarta-day pair. Completion requires a committed Visit by that same SF at that outlet within that applicable day, regardless of Web/Telegram channel. Multiple matching Visits complete one target; another member's Visit or another date does not.
 
-### Telegram command menu synchronization
+Daily and calendar-week views expose completed/pending status, outstanding targets, actual Visits outside that day's targets, and appropriate report/entry buttons. Members without targets remain visible in team/global counts. The current recurring plan is applied to the chosen date; it is not a historical archive of past planning changes.
 
-`/start` and `/help` synchronize Telegram's **private-chat-scoped** command menu
-from the same live role/demo-aware entries used by `/help`. Eligible real and demo
-Sales Force accounts see `/buatlaporankunjungan`, `/salesvisit`, `/konfirmasi` and
-`/batal`; demo descriptions explicitly say simulation. Admin/Supervisor demo roles
-do not receive these entries. Successful demo login/account switching/logout also
-refreshes the menu immediately. The backend independently authorizes typed commands
-and stale buttons. Menu API failures do not block help or change report drafts.
+A new Visit selected from a past/future schedule still uses the current server reporting time. No button fabricates or backdates a Visit.
 
-After deployment, send **`/help`** (or **`/start`**) in each intended private chat
-to refresh its menu; persona switches now refresh it automatically. No BotFather
-`/setcommands`, global write-command menu, webhook rotation or separate sync script
-is needed. Nothing synchronizes remotely at build/deployment time. Apply additive
-migration **0017** before deploying API, then deploy Bot. Existing demo credentials
-need one re-login to obtain a simulation session generation. Existing real text
-commands stay compatible.
+Supervisor planning visibility does **not** expand the visit-based Outlet Directory or historical report scope. A scheduled-but-never-visited outlet can appear as a target while its directory/history endpoint remains unavailable to that Supervisor. Reassignment/unassignment affects the next read with the same session.
 
-### Demo Visit simulation
+## Visit and stock drafts
 
-Sales Force demo users follow all the same questions, validation, inline choices,
-review and cancellation. Only explicitly marked demo outlets may be selected. The
-wizard states that confirmation is a simulation, then displays the complete
-submitted report with:
+`/kunjungan [ID_OUTLET]` starts or resumes the existing durable Visit workflow. It never silently replaces another active Visit or stock draft. `/draft` shows the current type/step and actual expiry; Real drafts have a 24-hour TTL, while Demo drafts are additionally bounded by their one-hour session.
 
-> ✅ Simulasi laporan kunjungan berhasil.
->
-> Laporan ini merupakan simulasi dalam Demo Mode dan tidak disimpan sebagai data operasional.
+- Outlet names come from the selected database. SF Visit entry still requires an existing authorized recurring assignment on any weekday, revalidated on submission.
+- Week/boolean choices, Back, Edit Data and cancellation use draft-key/revision-bound callbacks. Plain text remains supported.
+- Progress is derived from the actual sections: Visit without optional stock has 18 steps, with stock 19; independent stock has 3. There is no phantom fixed step.
+- Review supports editing the reporting period, DigiPOS balance, Perdana SA, VF Data, VF Voice, activity flags, Total Belanja and optional stock without clearing unrelated answers.
+- Changing outlet explicitly confirms removal of dependent answers/items. Cancellation explicitly confirms deletion of the unsent draft. Old cancellation keyboards do not bypass the new confirmation.
+- Product buttons select an active product before asking for an integer quantity, including zero. Selected quantities survive search/pagination. Items can be changed/removed; selected-item pages contain 10 rows.
+- Product catalog pages contain 25 active products, with full-catalog keyset search/pagination; there is no hidden first-100 catalog ceiling. A report remains bounded to 100 unique products.
+- Back/review/skip retains useful unsent selections but never claims that skipped quantities were submitted.
+- Inactive products are rechecked at persistence time. Recovery removes only ineligible choices and retains other quantities and Visit answers.
+- `/konfirmasi` and repeated confirmation recover the same deterministic submission. Unknown outcomes do not invent a success or duplicate reports. A committed report cannot be erased by a competing cancellation.
 
-There is no operational Visit ID, Visit/Stock Report insertion or fixture/provenance
-update. Drafts belong to the verified sender and random session generation, not the
-shared persona or real Telegram draft. Switching accounts/re-login resets them;
-logout deletes them; expired sessions cannot continue confirming. Demo callbacks
-remain demo-scoped after logout and cannot act on real drafts. For details, migration
-and Development commands, see [demo simulation](demo-visit-simulation.md).
+`/laporanstok [ID_OUTLET]` is an **independent Stock Report**, not a Visit shortcut. It uses the shared stock operation, server-owned reporter/channel, persisted draft and stable idempotency key. It creates Stock Report/items atomically with `visitId` absent, and never inserts a fake Visit or increases Visit completion. A valid same-realm outlet need not be a recurring Visit target for an independent stock report. Existing linked Visit-plus-stock reporting remains supported by `/kunjungan`.
 
-## Management and schedules
+## Demo and `readOnly`
 
-All existing create/update/delete/assignment/import operations remain:
+- Dedicated `DEMO_DB` is selected only through the verified actor's live Demo session. Missing/expired/disabled Demo never falls through to Real authorization or data.
+- `OperationalSummary.readOnly` and registry `effective(...).readOnly` describe whether Demo **operational persistence** is disabled. They are not permission grants and do not replace role checks.
+- Demo writes require the existing exact environment gates. Read-only Demo SF may run clearly labelled simulations, but simulations create no Visits, Stock Reports, report IDs or operational audits. Owner/Admin/Supervisor do not acquire SF reporting controls.
+- A draft started as a simulation remains a simulation even if Demo writes are enabled later. A committed writable Demo report remains recoverable if writes are disabled before finalization; it is not falsely relabelled an unsaved simulation.
+- Demo write actions such as approval are hidden/denied when read-only. Realm, persona generation, role/link and write-capability changes invalidate old navigation.
+- Bot persona changes do not change browser sessions. Verify/select Demo Mode separately before following a Web administration link.
 
-- `/tambahoutlet BUSINESS_ID NO_RS NAMA_OUTLET` (A).
-- `/editoutlet BUSINESS_ID NO_RS_BARU NAMA_OUTLET_BARU` (A).
-- `/hapusoutlet BUSINESS_ID KONFIRMASI` (A; refuses references).
-- `/jadwal [HARI|semua] [after=KURSOR]` (SF, own; default today Jakarta).
-- `/jadwalsales KODE_SF [HARI] [after=KURSOR]` (A/S, assigned team for S).
-- `/tambahjadwal KODE_SF INTERNAL_OUTLET_ID HARI` (A).
-- `/tambahsalesforce KODE_SF NAMA KONFIRMASI`,
-  `/editsalesforce KODE_SF NAMA_BARU KONFIRMASI`,
-  `/hapussalesforce KODE_SF KONFIRMASI` (A).
-- `/assignsupervisor KODE_SF SUPERVISOR_USER_ID KONFIRMASI`,
-  `/unassignsupervisor KODE_SF KONFIRMASI` (A).
-- `/templatepengguna`, .xlsx caption `/importpengguna`, then
-  `/importpengguna KONFIRMASI` (append `ADMIN` when importing Admins).
-  Existing 256-KiB/50-row limits, atomic validation and audits remain.
+## Administration moved to Web
 
-Example: `/jadwalsales SF001 senin`. Code/day matching is case-insensitive;
-Indonesian days are senin, selasa, rabu, kamis, jumat, sabtu, minggu.
-Schedules remain plans, never evidence of a completed Visit.
+The following public Bot mutations no longer dispatch a write, even with a legacy `KONFIRMASI` suffix or document caption. Authorized Owner/Admin receive a Web destination; unauthorized accounts receive no administrative navigation.
 
-## Demo and tokens
+| Retired commands                                                                             | Existing Web replacement  |
+| -------------------------------------------------------------------------------------------- | ------------------------- |
+| `/tambahoutlet`, `/editoutlet`, `/hapusoutlet`                                               | `/outlets`                |
+| `/tambahjadwal`                                                                              | `/schedules`              |
+| `/tambahsalesforce`, `/editsalesforce`, `/hapussalesforce`                                   | `/master/sales-force`     |
+| `/assignsupervisor`, `/unassignsupervisor`, `/penugasan`                                     | `/supervisor-assignments` |
+| `/setrole`, `/disable`, `/enable`, `/templatepengguna`, `/importpengguna`, `/tambahakundemo` | `/users`                  |
 
-`/demo`, `/demo_login account_id`, `/demo_status`, `/demo_logout` preserve isolated
-local/staging read-only sessions. Real Admins retain
-`/tambahakundemo admin|supervisor|sales_force TOKEN_NAMA [KODE_SF] KONFIRMASI`.
-No Telegram identity is linked by demo login. Production rejects demo support.
+Web destinations use the configured allowed origin, no authentication token in the URL, normal Web login, current role/realm gates, reference checks and mutation receipts/audits. Existing private planning RPC methods are retained for compatibility; retiring chat handlers does not weaken those backend policies.
 
-Simple command IDs/cursors use raw `[A-Za-z0-9_.-]+`; other exact values use `~`
-plus canonical unpadded base64url UTF-8. Copy returned continuations unchanged.
-The Visit wizard accepts the plain business ID rather than an internal token.
+Registration/approval stay available. `/pending` provides explicit role selection and, for SF, explicit association plus confirmation. No applicant is auto-promoted to Admin, Owner or an arbitrary SF. `/approve ID role [KODE_SF]` and `/reject ID` remain supported. Decisions check live protected-role/status/association rules and use existing audit authority. Notifications go only to verified Real Telegram identities, never numeric-looking Demo references.
 
-See [Sales pages, summary rules, demo refresh and Development release](sales-workspace.md).
+## Telegram command menu synchronization
+
+`/start`, `/help`, registration and Demo login/switch/logout refresh the per-private-chat menu. Denials refresh discovery as needed. A Telegram menu/network failure is nonfatal and cannot authorize a request. No BotFather global command update, webhook rotation or new secret is needed.
+
+## Verification and release
+
+See the [delivery report](telegram-operational-refactor-delivery.md) for exact checks, known warnings, local-only evidence, migration order and manual acceptance. Apply **0025 to both databases before API → Bot**, on top of the existing 0024 baseline. Existing accounts/fixtures need no reseed or reset.

@@ -42,6 +42,9 @@ export class BotIdentity
       },
     });
   }
+  telegram(actor: BotActor, input: unknown) {
+    return this.service().telegram(actor, input);
+  }
   business(actor: BotActor, input: unknown) {
     return this.service().business(actor, input);
   }

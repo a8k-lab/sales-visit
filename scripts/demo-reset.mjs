@@ -19,6 +19,7 @@ import {
 } from "./demo-transfer.mjs";
 
 export const resetOrder = [
+  "telegram_interactions",
   "telegram_demo_visit_drafts",
   "telegram_visit_drafts",
   "telegram_demo_sessions",

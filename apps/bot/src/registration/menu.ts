@@ -6,17 +6,18 @@ import type {
 import type { Context } from "grammy";
 
 import { reportHandledFailure } from "../diagnostics.ts";
-import { helpSections } from "./help.ts";
+import { visibleCommands, effective } from "../registry.ts";
 
 // Help and Telegram's per-chat command menu share one role/demo-aware source.
 // No global menu with SF/admin mutations is published to unauthorized users.
 export function commandMenu(account: Account | null, demo: BotDemoResult) {
-  return helpSections(account, demo).flatMap((section) =>
-    section.split("\n").flatMap((line) => {
-      const match = /^\/(\w+)(?: [^—\n]+)? — (.+)$/.exec(line);
-      return match ? [{ command: match[1]!, description: match[2]! }] : [];
-    })
-  );
+  const e = effective(account, demo);
+  return visibleCommands(account, demo).map((d) => ({
+    command: d.command,
+    description: e.readOnly
+      ? (d.simulationDescription ?? d.description)
+      : d.description,
+  }));
 }
 export async function refreshCommandMenu(
   ctx: Context,

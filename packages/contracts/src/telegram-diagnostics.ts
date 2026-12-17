@@ -14,6 +14,7 @@ export type TelegramStage =
   | "command_menu"
   | "webhook_processing";
 export const identityMethods = [
+  "telegram",
   "business",
   "demoAccounts",
   "demoLogin",
