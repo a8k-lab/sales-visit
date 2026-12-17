@@ -135,7 +135,7 @@ export function LoginForm() {
       setReady(prepared);
       if (!preserveMessage)
         setMessage(
-          "Telegram siap. Pilih Masuk dengan Telegram untuk melanjutkan."
+          "Pilih tombol Masuk dengan Telegram. Telegram akan terbuka di jendela baru."
         );
     } catch {
       if (mounted.current && attempt.current === current)
@@ -276,67 +276,78 @@ export function LoginForm() {
     }
   }
   return (
-    <Card>
-      <CardHeader className="text-center">
-        <CardTitle className="text-xl">
-          <h1>Masuk ke Sales Visit</h1>
-        </CardTitle>
-        <CardDescription>
-          Gunakan akun Telegram yang sudah disetujui Admin.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {sessionStorage.getItem("sales-visit.session-ended") && (
-          <p
-            role="status"
-            className="text-muted-foreground text-center text-sm"
-          >
-            Sesi Anda berakhir. Masuk kembali untuk melanjutkan.
-          </p>
-        )}
-        <Button
-          disabled={preparing || busy || demoBusy}
-          onClick={ready ? open : () => void prepare()}
-        >
-          {preparing
-            ? "Memuat…"
-            : verifying
-              ? "Memverifikasi akun…"
-              : busy
-                ? "Menunggu Telegram…"
-                : "Masuk dengan Telegram"}
-        </Button>
-        <p
-          role="status"
-          aria-live="polite"
-          className="text-muted-foreground text-center text-sm"
-        >
-          {message}
-        </p>
-        {busy ? (
-          <Button
-            variant="outline"
-            disabled={verifying}
-            onClick={() => cancel()}
-          >
-            Batal
-          </Button>
-        ) : !preparing && !ready && message ? (
-          <Button
-            variant="outline"
-            disabled={demoBusy}
-            onClick={() => void prepare()}
-          >
-            Coba lagi
-          </Button>
-        ) : null}
-        <DemoLogin
-          disabled={preparing || busy || demoBusy}
-          onLogin={loginDemo}
-        />
-        <p className="text-muted-foreground text-center text-xs">
-          Pantau aktivitas tim atau kirim laporan sesuai akses akun Anda.
-        </p>
+    <Card className="p-0">
+      <CardContent className="grid p-0 md:h-148 md:grid-cols-2">
+        <div className="bg-muted relative hidden md:block">
+          <img
+            src="/login-sales-visit.webp"
+            alt=""
+            width={1122}
+            height={1402}
+            loading="lazy"
+            className="absolute inset-0 size-full object-cover object-[center_38%]"
+          />
+        </div>
+        <div className="flex min-w-0 flex-col justify-center-safe gap-6 p-6 md:min-h-0 md:overflow-y-auto md:p-8">
+          <CardHeader className="gap-2 px-0 text-center">
+            <CardTitle className="text-2xl font-bold">
+              <h1>Masuk ke Sales Visit</h1>
+            </CardTitle>
+            <CardDescription className="text-balance">
+              Gunakan akun Telegram yang sudah disetujui Admin.
+            </CardDescription>
+          </CardHeader>
+          <div className="flex flex-col gap-2">
+            {sessionStorage.getItem("sales-visit.session-ended") && (
+              <p
+                role="status"
+                className="text-muted-foreground text-center text-sm"
+              >
+                Sesi Anda berakhir. Masuk kembali untuk melanjutkan.
+              </p>
+            )}
+            <Button
+              size="lg"
+              disabled={preparing || busy || demoBusy}
+              onClick={ready ? open : () => void prepare()}
+            >
+              {preparing
+                ? "Memuat…"
+                : verifying
+                  ? "Memverifikasi akun…"
+                  : busy
+                    ? "Menunggu Telegram…"
+                    : "Masuk dengan Telegram"}
+            </Button>
+            <p
+              role="status"
+              className="text-muted-foreground min-h-10 text-center text-sm text-pretty"
+            >
+              {message}
+            </p>
+            {busy ? (
+              <Button
+                variant="outline"
+                disabled={verifying}
+                onClick={() => cancel()}
+              >
+                Batal
+              </Button>
+            ) : !preparing && !ready && message ? (
+              <Button
+                variant="outline"
+                disabled={demoBusy}
+                onClick={() => void prepare()}
+              >
+                Coba lagi
+              </Button>
+            ) : null}
+          </div>
+          <DemoLogin
+            disabled={preparing || busy || demoBusy}
+            onLogin={loginDemo}
+          />
+        </div>
       </CardContent>
     </Card>
   );
