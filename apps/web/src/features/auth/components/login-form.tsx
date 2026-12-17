@@ -275,7 +275,7 @@ export function LoginForm() {
   }
   return (
     <Card className="p-0">
-      <CardContent className="grid p-0 md:min-h-80 md:grid-cols-2">
+      <CardContent className="grid p-0 md:h-148 md:grid-cols-2">
         <div className="bg-muted relative hidden md:block">
           <img
             src="/login-sales-visit.webp"
@@ -286,7 +286,7 @@ export function LoginForm() {
             className="absolute inset-0 size-full object-cover object-[center_38%]"
           />
         </div>
-        <div className="flex min-w-0 flex-col justify-center gap-6 p-6 md:p-8">
+        <div className="flex min-w-0 flex-col justify-center-safe gap-6 p-6 md:min-h-0 md:overflow-y-auto md:p-8">
           <CardHeader className="gap-2 px-0 text-center">
             <CardTitle className="text-2xl font-bold">
               <h1>Masuk ke Sales Visit</h1>
