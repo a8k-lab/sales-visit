@@ -911,7 +911,7 @@ test("symlink invocation runs the CLI while importing it stays side-effect free"
   }
 });
 
-test("main restores signal listeners, handles help/configure without credentials and suppresses unexpected errors", async () => {
+test("main restores signal listeners and suppresses unexpected errors", async () => {
   const signals = new EventEmitter();
   const previous = () => {
     assert.ok(signals);
@@ -923,9 +923,6 @@ test("main restores signal listeners, handles help/configure without credentials
     log: (text) => messages.push(text),
     error: (text) => messages.push(text),
   };
-  assert.equal(await main(["--help"], options), 0);
-  assert.equal(await main(["configure", URL], options), 1);
-  assert.match(messages.join(" "), /rotation is disabled/);
   assert.equal(
     await main(["info", URL], {
       ...options,

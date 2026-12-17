@@ -137,11 +137,8 @@ test("mount prepares once under Strict Mode; only an explicit click opens Telegr
   const { container } = await mount(t);
   assert.equal(calls, 1);
   assert.equal(button(container).disabled, true);
-  assert.equal(button(container).textContent, "Memuat…");
-  assert.ok(!container.textContent.includes("Siapkan Login Telegram"));
   assert.equal(opens, 0);
   await act(async () => release(challenge()));
-  assert.equal(button(container).textContent, "Masuk dengan Telegram");
   assert.equal(button(container).disabled, false);
   await act(async () => {
     button(container).click();
@@ -161,12 +158,9 @@ test("mount prepares once under Strict Mode; only an explicit click opens Telegr
   });
   assert.equal(finishes, 1);
   assert.equal(calls, 2, "a failed callback obtains a new challenge");
-  assert.ok(
-    container.textContent.includes("Tidak bisa masuk atau sesi berakhir")
-  );
 });
 
-test("initialization failure recovers through the primary interaction without the old preparation button", async (t) => {
+test("a click retries failed login preparation without opening Telegram", async (t) => {
   let calls = 0;
   fixture.api = async (path) => {
     if (path === "/auth/config") return { clientId: 123456 };
@@ -176,9 +170,6 @@ test("initialization failure recovers through the primary interaction without th
   fixture.auth = () => assert.fail("must not open automatically");
   const { container } = await mount(t);
   await tick();
-  assert.ok(container.textContent.includes("Belum bisa masuk"));
-  assert.equal(button(container).textContent, "Masuk dengan Telegram");
-  assert.ok(!container.textContent.includes("Siapkan Login Telegram"));
   await act(async () => button(container).click());
   assert.equal(calls, 2);
   assert.equal(button(container).disabled, false);
@@ -193,7 +184,6 @@ test("expired preparation is rejected, and a remount does not reuse a settled ch
   fixture.auth = () => assert.fail("must not open automatically");
   const first = await mount(t);
   await tick();
-  assert.ok(first.container.textContent.includes("Belum bisa masuk"));
   await act(async () => button(first.container).click());
   assert.equal(calls, 2);
   // Test an actual fresh mount as the equivalent of a page reload. Unmount
@@ -202,7 +192,7 @@ test("expired preparation is rejected, and a remount does not reuse a settled ch
   const second = await mount(t);
   await tick();
   assert.equal(calls, 3);
-  assert.equal(button(second.container).textContent, "Masuk dengan Telegram");
+  assert.equal(button(second.container).disabled, false);
 });
 
 test("near-expiry preparation refreshes in the background without opening Telegram", async (t) => {

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev --config wrangler.local.jsonc",
     "typecheck": "pnpm cf-typegen && tsc --noEmit",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test --test-concurrency=4 tests/*.test.mjs",
     "db:migrate:local": "node ../../scripts/database-migrate.mjs local DB",
     "db:seed:local": "wrangler d1 execute DB --local --config wrangler.local.jsonc --file seeds/local.sql",
     "deploy": "node ../../scripts/cloudflare-remote.mjs deploy-api",

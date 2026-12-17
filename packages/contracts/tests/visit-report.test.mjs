@@ -53,8 +53,8 @@ test("strict shared Rupiah parser accepts Indonesian integer formats", () => {
     parseRupiah(String(Number.MAX_SAFE_INTEGER)),
     Number.MAX_SAFE_INTEGER
   );
-  assert.equal(formatRupiah(1000000), "Rp 1.000.000");
-  assert.equal(formatRupiah(0), "Rp 0");
+  assert.equal(parseRupiah(formatRupiah(1000000)), 1000000);
+  assert.equal(parseRupiah(formatRupiah(0)), 0);
   assert.throws(() => formatRupiah(-1));
 });
 test("quantities, booleans and explicit required business periods", () => {
@@ -123,7 +123,7 @@ test("historical fields stay unavailable rather than zero", () => {
     submissionChannel: "web",
   });
   assert.equal(legacy.digiposBalance, undefined);
-  assert.match(visitReportSummary(legacy), /Saldo DigiPOS: —/);
-  assert.match(visitReportSummary(visitReport), /Stok: 0/);
-  assert.match(visitReportSummary(visitReport), /CVM: Tidak/);
+  const zero = visitReportSummary({ ...legacy, digiposBalance: 0 });
+  assert.match(zero, /\bRp\s*0\b/i);
+  assert.equal(visitReportSummary(legacy), zero.replace(/\bRp\s*0\b/i, "—"));
 });

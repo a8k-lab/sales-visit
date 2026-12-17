@@ -50,6 +50,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm --filter @sales-visit/web typecheck
+      - run: pnpm --filter @sales-visit/web test
       - run: pnpm build:web
   api:
     runs-on: ubuntu-latest
@@ -64,9 +65,8 @@ jobs:
           pnpm --filter @sales-visit/contracts
           --filter @sales-visit/db --filter @sales-visit/api typecheck
       - run: pnpm --filter @sales-visit/contracts --filter @sales-visit/db test
-      - run: >-
-          node --test
-          apps/api/tests/{api,identity,planning,web-auth,auth-abuse,admin-users,admin-operation,sales-force-management,outlet-management}.test.mjs
+      # This workspace also owns the Telegram Bot integration tests.
+      - run: pnpm --filter @sales-visit/api test
       - if: needs.changes.outputs.db == 'true'
         run: pnpm --filter @sales-visit/db db:check
   bot:
@@ -79,7 +79,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm --filter @sales-visit/bot typecheck
-      - run: node --test apps/api/tests/bot-*.test.mjs
   ci-required:
     name: CI required
     runs-on: ubuntu-latest
