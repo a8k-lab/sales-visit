@@ -105,7 +105,7 @@ export function DemoLogin({
         </Empty>
       )}
       {data.items.length > 0 && (
-        <div className="-m-1 flex max-h-48 flex-col gap-3 overflow-y-auto p-1">
+        <div className="relative -m-1 flex max-h-48 flex-col gap-3 overflow-y-auto p-1">
           {(["admin", "supervisor", "sales_force"] as const).map((role) => {
             const items = data.items.filter((item) => item.role === role);
             return items.length ? (
