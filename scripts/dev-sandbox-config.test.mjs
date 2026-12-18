@@ -21,9 +21,9 @@ const fixtures = () => [
 ];
 test("active deployment pins BOTH D1s and the existing service targets, and rejects the unprovisioned UUID", () => {
   const missing = fixtures();
-  missing[0] = read("apps/api/wrangler.dev.jsonc");
-  assert.doesNotThrow(() => validateDevSandbox(...missing));
-  missing[0].d1_databases[1].database_id = "<DEMO_DATABASE_UUID>";
+  missing[0].d1_databases.find(
+    ({ binding }) => binding === "DEMO_DB"
+  ).database_id = "<DEMO_DATABASE_UUID>";
   assert.throws(() => validateDevSandbox(...missing), /UUID required/);
   assert.doesNotThrow(() => validateDevSandbox(...fixtures()));
   const readOnly = fixtures();

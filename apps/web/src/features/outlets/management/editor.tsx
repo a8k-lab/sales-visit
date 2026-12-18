@@ -94,8 +94,8 @@ export function OutletEditor({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {row
-              ? "ID bisnis tidak dapat diubah. Nama baru juga tampil pada riwayat laporan yang merujuk Outlet ini."
-              : "Buat master bisnis Outlet, bukan akun pengguna. ID bisnis unik, peka huruf besar/kecil, dan tidak dapat diubah."}
+              ? "ID bisnis tidak bisa diubah. Nama baru juga akan tampil di laporan lama untuk Outlet ini."
+              : "Tambahkan data Outlet, bukan akun pengguna. ID bisnis harus unik, membedakan huruf besar dan kecil, dan tidak bisa diubah."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -153,8 +153,8 @@ export function OutletEditor({
                 id={fieldId + "-name-help"}
                 className="text-muted-foreground text-sm"
               >
-                Wajib 1–256 karakter setelah spasi awal/akhir dirapikan; tanpa
-                karakter kontrol.
+                Isi 1 sampai 256 karakter, tidak termasuk spasi di awal atau
+                akhir. Jangan gunakan karakter kontrol.
               </p>
             </Field>
             <Field data-invalid={invalid("noRs")}>
@@ -179,18 +179,16 @@ export function OutletEditor({
               id={fieldId + "-key-help"}
               className="text-muted-foreground text-sm"
             >
-              ID bisnis dan No. RS wajib 1–256 karakter, tidak boleh hanya spasi
-              atau berisi karakter kontrol. Nilai disimpan persis, termasuk
-              spasi. No. RS bukan nomor telepon.{" "}
+              ID bisnis dan No. RS harus berisi 1 sampai 256 karakter. Jangan
+              isi hanya dengan spasi atau gunakan karakter kontrol. Nilai
+              disimpan persis, termasuk spasi. No. RS bukan nomor telepon.{" "}
               {row?.noRs === null
-                ? "Kosongkan No. RS untuk mempertahankan data lama yang belum tersedia."
-                : "No. RS yang sudah tersedia tidak dapat dikosongkan."}
+                ? "Biarkan No. RS kosong jika data lama belum punya nomor."
+                : "No. RS yang sudah tercatat tidak bisa dikosongkan."}
             </p>
           </FieldGroup>
           {submitted && !validation.success && (
-            <p role="alert">
-              Periksa ID bisnis, nama, dan No. RS sesuai ketentuan di atas.
-            </p>
+            <p role="alert">Periksa kembali ID bisnis, nama, dan No. RS.</p>
           )}
           {mutation.error && <p role="alert">{mutation.error}</p>}
           <OutletOutcome onMessage={onMessage} />

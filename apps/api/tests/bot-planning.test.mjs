@@ -89,7 +89,8 @@ test("opaque tokens, safe message packing, and all sanitized result codes", asyn
   await planningResult(ctx, async () => {
     throw Error("sensitive SQL/token");
   });
-  assert.match(messages.at(-1), /Koneksi ke API gagal/);
+  assert.match(messages.at(-1), /hasil[^.!?\n]*belum pasti/i);
+  assert.match(messages.at(-1), /periksa daftar sebelum mencoba lagi/i);
   assert.doesNotMatch(messages.join(""), /sensitive/);
 });
 test("Telegram planning console, retired mutation boundaries and retained private planning RPC compatibility on migrated native D1", async (t) => {

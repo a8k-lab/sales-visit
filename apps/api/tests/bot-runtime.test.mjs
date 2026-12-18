@@ -320,7 +320,8 @@ test("real Worker webhook/RPC diagnoses getMe, delivery, menu, bootstrap and D1 
     for (const realm of ["real", "demo"]) {
       if (realm === "demo") {
         assert.equal((await post("/demo_login " + persona, actor)).status, 200);
-        assert.match(replies.at(-1), /Demo Mode aktif/);
+        assert.match(replies.at(-1), /\/demo_status\b/);
+        assert.match(replies.at(-1), /\/demo_logout\b/);
         assert.equal(
           (
             await demo

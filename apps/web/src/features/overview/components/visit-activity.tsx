@@ -14,10 +14,10 @@ export function VisitActivity({ days }: { days: OverviewData["dailyVisits"] }) {
     <Card className="min-w-0">
       <CardHeader>
         <CardTitle>
-          <h2>Kunjungan tercatat per tanggal</h2>
+          <h2>Kunjungan per hari</h2>
         </CardTitle>
         <CardDescription>
-          14 hari kalender hingga hari ini · Waktu dalam WIB
+          14 hari terakhir, termasuk hari ini · WIB
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -27,7 +27,7 @@ export function VisitActivity({ days }: { days: OverviewData["dailyVisits"] }) {
               {days[0]?.label} – {days.at(-1)?.label}
             </p>
             <ol
-              aria-label="Jumlah kunjungan tercatat per tanggal"
+              aria-label="Jumlah kunjungan per hari"
               className="grid grid-cols-14 gap-1 sm:gap-2"
             >
               {days.map((day) => (
@@ -57,13 +57,13 @@ export function VisitActivity({ days }: { days: OverviewData["dailyVisits"] }) {
               ))}
             </ol>
             <p className="text-muted-foreground text-xs">
-              Tanggal (WIB) · Hari tanpa kunjungan bernilai 0.
+              Tanggal (WIB) · 0 berarti tidak ada kunjungan.
             </p>
           </>
         ) : (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>Belum ada kunjungan tercatat</EmptyTitle>
+              <EmptyTitle>Belum ada kunjungan</EmptyTitle>
             </EmptyHeader>
           </Empty>
         )}

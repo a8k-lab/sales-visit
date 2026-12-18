@@ -31,25 +31,25 @@ export function OverviewPage() {
   const data = useLoaderData({ from: "/dashboard/overview" });
   const metrics = [
     {
-      title: "Total Kunjungan",
+      title: "Total kunjungan",
       count: data.metrics.visits,
       icon: ClipboardTextIcon,
-      description: "Kunjungan dalam periode pelaporan",
+      description: "Kunjungan pada periode ini",
     },
     {
-      title: "Outlet Dikunjungi",
+      title: "Outlet yang dikunjungi",
       count: data.metrics.outlets,
       icon: StorefrontIcon,
-      description: "Outlet unik dalam catatan kunjungan",
+      description: "Jumlah Outlet berbeda yang dikunjungi",
     },
     {
-      title: "Sales Force yang Berkunjung",
+      title: "Sales Force yang berkunjung",
       count: data.metrics.salesForce,
       icon: UsersIcon,
-      description: "Petugas unik dalam catatan kunjungan",
+      description: "Jumlah anggota tim yang melakukan kunjungan",
     },
     {
-      title: "Laporan Stok",
+      title: "Laporan stok",
       count: data.metrics.stockReports,
       icon: NotebookIcon,
       description: "Termasuk laporan tanpa kunjungan",
@@ -65,17 +65,17 @@ export function OverviewPage() {
           Ringkasan
         </h1>
         <p className="text-muted-foreground max-w-2xl text-sm">
-          Aktivitas operasional sesuai akses Anda · 14 hari kalender hingga hari
+          Aktivitas yang bisa Anda lihat dalam 14 hari terakhir, termasuk hari
           ini (WIB).
         </p>
       </div>
-      <nav aria-label="Aksi cepat" className="flex flex-wrap gap-2">
+      <nav aria-label="Buka halaman" className="flex flex-wrap gap-2">
         <Button
           nativeButton={false}
           variant="outline"
           render={<Link to="/visits" search={{}} />}
         >
-          Lihat Kunjungan
+          Lihat kunjungan
         </Button>
         <Button
           nativeButton={false}
@@ -89,7 +89,7 @@ export function OverviewPage() {
         <AdminGettingStarted />
       )}
       <section
-        aria-label="Ringkasan periode pelaporan"
+        aria-label="Ringkasan periode ini"
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
       >
         {metrics.map(({ title, count, icon: Icon, description }) => (

@@ -88,10 +88,8 @@ function check(profile, demo, names) {
   const text = helpSections(profile, demo).join("\n\n"),
     menu = commandMenu(profile, demo ?? { ok: false, code: "disabled" });
   assert.ok(text.length > 0 && text.length < 4096);
-  assert.match(text, /^👤 Umum\n/);
-  const listed = [...text.matchAll(/^\/(\w+)(?: [^—\n]+)? — .+$/gm)].map(
-    (m) => m[1]
-  );
+  assert.doesNotMatch(text, /\b(?:APP_ENV|DEMO_AUTH_ENABLED)\b/);
+  const listed = [...text.matchAll(/^\/(\w+)\b/gm)].map((m) => m[1]);
   assert.deepEqual(listed.toSorted(), names.toSorted());
   assert.deepEqual(menu.map((c) => c.command).toSorted(), names.toSorted());
   for (const name of listed) assert.ok(handlers.has(name), name);
@@ -166,7 +164,7 @@ test("effective Demo persona overrides real Owner/Admin; readonly, writable, exp
       const names = [...expected(role, !writable), ...demoCommands];
       const text = check(account("owner"), demo, names);
       check(null, demo, names);
-      if (!writable) assert.match(text, /simulasi dan tidak disimpan/);
+      if (!writable) assert.match(text, /simulasi[\s\S]*tidak disimpan/i);
       if (role !== "sales_force") assert.doesNotMatch(text, /^\/kunjungan /m);
     }
   for (const code of ["expired", "unavailable"])

@@ -283,10 +283,9 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
   assert.equal(deliveries.length, before);
   assert.equal((await command("/demo_login demo-admin-01")).status, 200);
   assert.equal((await session()).user_id, "demo-admin-01");
-  assert.match(
-    lastText(),
-    /Demo Mode aktif[\s\S]*Budi Santoso[\s\S]*Role: Admin[\s\S]*Sesi: 60 menit/
-  );
+  assert.match(lastText(), /Budi Santoso[\s\S]*Admin/);
+  assert.match(lastText(), /\/demo_status\b/);
+  assert.match(lastText(), /\/demo_logout\b/);
   const start = deliveries.length;
   await command("/help");
   assert.equal(
@@ -294,18 +293,18 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
     1
   );
   assert.ok(lastText().length < 4096);
-  assert.match(lastText(), /Monitoring/);
+  assert.match(lastText(), /\/ringkasan\b/);
   assert.doesNotMatch(
     lastText(),
     /\/users|\/approve|\/tambahoutlet|\/salesvisit|\/register/
   );
   await command("/demo_login missing");
-  assert.match(lastText(), /tidak tersedia/);
+  assert.match(lastText(), /\/demo\b/);
   assert.equal((await session()).user_id, "demo-admin-01");
   await command("/demo_login demo-sf-01");
   assert.match(lastText(), /Rizky Pratama[\s\S]*Sales Force/);
   await command("/help");
-  assert.match(lastText(), /\/jadwal \[hari\|semua\] —/);
+  assert.match(lastText(), /\/jadwal\b/);
   assert.doesNotMatch(lastText(), /\/jadwalsales/);
   for (const name of [
     "kunjungan",

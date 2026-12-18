@@ -45,10 +45,10 @@ export function dashboardBreadcrumb(
   return {
     title:
       section === "visits"
-        ? "Detail Kunjungan"
+        ? "Detail kunjungan"
         : section === "outlets"
           ? "Detail Outlet"
-          : "Detail Laporan Stok",
+          : "Detail laporan stok",
     parent: { title: menu.group },
     list: {
       title: menu.title,

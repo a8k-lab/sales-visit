@@ -32,7 +32,7 @@ export const args = (text: string) => text.trim().split(/\s+/).filter(Boolean);
 export function displayId(value: string): string {
   return planningIdSchema.safeParse(value).success
     ? encodeToken(value)
-    : "[ID di luar batas operasi; hubungi administrator]";
+    : "[ID melebihi batas. Hubungi Admin.]";
 }
 export function nextPage(prefix: string, cursor: string): string {
   return planningIdSchema.safeParse(cursor).success
@@ -61,16 +61,16 @@ export async function replyBlocks(
   if (text) await ctx.reply(text, options);
 }
 const errors = {
-  invalid: "Parameter tidak valid. Ketik /help untuk format perintah.",
+  invalid: "Format perintah tidak sesuai. Ketik /help untuk bantuan.",
   ambiguous:
-    "Kode ambigu: beberapa data memiliki kode yang sama tanpa membedakan huruf besar/kecil. Hubungi Admin.",
-  forbidden: "Akses ditolak. Periksa role dan status aktif melalui /me.",
+    "Ada beberapa kode yang sama jika huruf besar dan kecil dianggap setara. Hubungi Admin.",
+  forbidden: "Akses ditolak. Ketik /me untuk memeriksa peran dan status akun.",
   not_found: "Outlet tidak ditemukan.",
   referenced:
-    "Outlet masih dirujuk Jadwal, Visit, atau Stock Report; tidak dapat dihapus.",
-  duplicate: "ID bisnis Outlet atau penugasan yang sama sudah ada.",
+    "Outlet tidak bisa dihapus karena masih terkait dengan jadwal, kunjungan, atau laporan stok.",
+  duplicate: "ID bisnis Outlet atau penugasan itu sudah ada.",
   association_unavailable:
-    "Asosiasi Sales Force aktif tidak ditemukan atau tidak unik. Hubungi Admin.",
+    "Tautan Sales Force aktif tidak ditemukan atau ada lebih dari satu. Hubungi Admin.",
   reference_not_found:
     "Sales Force atau Outlet tidak ditemukan. Periksa ID bisnis yang dipilih.",
   unavailable:
@@ -86,7 +86,7 @@ export async function planningResult<T>(
   } catch (error) {
     reportHandledFailure(ctx, error, "service_binding");
     await ctx.reply(
-      "Koneksi ke API gagal; hasil operasi belum dapat dipastikan. Periksa daftar sebelum mengulangi perubahan. Bot tidak mencoba ulang otomatis."
+      "Koneksi terputus dan hasil permintaan belum pasti. Periksa daftar sebelum mencoba lagi. Bot tidak mengirim ulang otomatis."
     );
     return undefined;
   }
@@ -105,7 +105,7 @@ export async function parseOrUsage<T>(
   } catch {
     await ctx.reply(
       usage +
-        "\nID/kursor: salin token persis dari balasan bot. Ketik /help untuk bantuan."
+        "\nUntuk ID atau kursor, salin token persis dari balasan bot. Ketik /help untuk bantuan."
     );
     return undefined;
   }

@@ -35,9 +35,7 @@ export function VisitDetailPage() {
     };
   return (
     <>
-      {filters.submitted && (
-        <p role="status">Laporan kunjungan berhasil disimpan.</p>
-      )}
+      {filters.submitted && <p role="status">Laporan kunjungan tersimpan.</p>}
       <Button
         nativeButton={false}
         variant="ghost"
@@ -84,7 +82,7 @@ export function VisitDetailPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Sales Force dan informasi kunjungan</CardTitle>
+            <CardTitle>Rincian kunjungan</CardTitle>
             <CardDescription>
               Petugas dan kanal pelaporan kunjungan.
             </CardDescription>
@@ -131,11 +129,11 @@ export function VisitDetailPage() {
       >
         {[
           "Periode",
-          "Saldo Digipos",
+          "Saldo DigiPOS",
           "Perdana SA",
           "VF Data",
           "VF Voice",
-          "Outlet Aktif",
+          "Outlet aktif",
           "Total Belanja",
         ].map((section) => (
           <Card key={section}>
@@ -188,7 +186,7 @@ export function VisitDetailPage() {
         ))}
       </section>
       <p className="text-muted-foreground text-xs">
-        Nilai — berarti belum tersedia pada laporan lama.
+        Tanda — berarti nilai belum tercatat di laporan lama.
       </p>
       <ReportHistory visitId={visit.id} initial={visit.stockReports} />
     </>

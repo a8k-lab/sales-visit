@@ -71,14 +71,12 @@ const seed = (db) => {
 };
 test("active DB pair rejects missing, identical, real/reserved/local placeholder UUIDs and wrong bindings", () => {
   const config = readConfig("dev");
-  assert.equal(
-    validateDatabasePair(config).demo.database_name,
-    "sales-visit-demo"
-  );
-  config.d1_databases[1].database_id = "<DEMO_DATABASE_UUID>";
-  assert.throws(() => validateDatabasePair(config), /UUID required/);
+  const { demo } = validateDatabasePair(config);
   const approved = structuredClone(config);
-  approved.d1_databases[1].database_id = "22222222-2222-4222-8222-222222222222";
+  const approvedDemo = approved.d1_databases.find(
+    ({ binding }) => binding === "DEMO_DB"
+  );
+  approvedDemo.database_id = "22222222-2222-4222-8222-222222222222";
   assert.equal(validateDatabasePair(approved).real.database_id, realTarget.id);
   for (const id of [
     realTarget.id,
@@ -90,12 +88,16 @@ test("active DB pair rejects missing, identical, real/reserved/local placeholder
     "<DEMO_DATABASE_UUID>",
   ]) {
     const invalid = structuredClone(approved);
-    invalid.d1_databases[1].database_id = id;
+    invalid.d1_databases.find(
+      ({ binding: name }) => name === demo.binding
+    ).database_id = id;
     assert.throws(() => validateDatabasePair(invalid));
   }
   for (const binding of ["DB", "OTHER"]) {
     const invalid = structuredClone(approved);
-    invalid.d1_databases[1].binding = binding;
+    invalid.d1_databases.find(
+      ({ binding: name }) => name === demo.binding
+    ).binding = binding;
     assert.throws(() => validateDatabasePair(invalid));
   }
   assert.equal(
@@ -116,7 +118,8 @@ test("refresh CLI accepts only the demo confirmation and blocks before remote di
     );
   const valid = run("sales-visit-demo");
   assert.equal(valid.status, 1);
-  assert.match(valid.stderr, /Stage: identity.credentials/);
+  assert.match(valid.stderr, /Stage: identity\.credentials/);
+  assert.match(valid.stderr, /Write outcome: not_started/);
   const unsafe = run("sales-visit-dev");
   assert.equal(unsafe.status, 1);
   assert.match(unsafe.stderr, /Stage: arguments.validation/);

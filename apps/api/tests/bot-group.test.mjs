@@ -127,9 +127,8 @@ test("group middleware ignores ordinary text and allows only private commands to
       "/enable 100",
     ]) {
       await message(text, command(text), type);
-      assert.deepEqual(replies, [
-        "Gunakan chat pribadi dengan bot untuk registrasi dan administrasi.",
-      ]);
+      assert.equal(replies.length, 1);
+      assert.match(replies[0], /chat pribadi/i);
       assert.deepEqual(calls, []);
     }
   }

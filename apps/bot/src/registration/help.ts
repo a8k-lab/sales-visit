@@ -17,10 +17,10 @@ export function helpSections(
   }
   const captions: Record<string, string> = {
     Umum: "👤 Umum",
-    Operasional: "📊 Monitoring / Operasional",
+    Operasional: "📊 Pemantauan operasional",
     Pelaporan: "📝 Pelaporan",
     Persetujuan: "✅ Persetujuan",
-    "Demo Mode": "🧪 Demo Mode",
+    "Demo Mode": "🧪 Mode demo",
   };
   return [...groups]
     .map(([title, entries]) =>
@@ -29,7 +29,7 @@ export function helpSections(
     .concat(
       e.readOnly
         ? [
-            "Demo Mode hanya-baca; pelaporan Sales Force merupakan simulasi dan tidak disimpan secara operasional.",
+            "Mode demo hanya baca. Laporan Sales Force hanya simulasi dan tidak disimpan sebagai data operasional.",
           ]
         : [],
       e.role === "owner" || e.role === "admin"

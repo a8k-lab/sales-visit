@@ -29,11 +29,11 @@ import { RupiahInput } from "../components/rupiah-input";
 import type { StockRow } from "../lib/visit-entry";
 import { loadVisitOutletOptions } from "../lib/visit-outlet-options";
 const sections = [
-  "Saldo Digipos",
+  "Saldo DigiPOS",
   "Perdana SA",
   "VF Data",
   "VF Voice",
-  "Outlet Aktif",
+  "Outlet aktif",
   "Total Belanja",
 ];
 export function NewVisitPage() {
@@ -252,11 +252,11 @@ export function NewVisitPage() {
         setError(
           inactive
             ? "Produk telah dinonaktifkan. Pilih produk aktif pengganti; jumlah dan jawaban lain tetap tersimpan."
-            : "Data atau izin tidak valid. Jawaban tetap tersimpan; periksa lalu coba lagi."
+            : "Isian atau izin tidak sesuai. Isian Anda masih ada. Periksa lalu coba lagi."
         );
       } else
         setError(
-          "Hasil penyimpanan belum dapat dipastikan. Coba simpan lagi dengan data yang sama; duplikat dicegah."
+          "Hasil penyimpanan belum pasti. Simpan lagi dengan data yang sama agar tidak membuat laporan ganda."
         );
     } finally {
       sending.current = false;
@@ -269,10 +269,10 @@ export function NewVisitPage() {
     return <p role="status">{error || "Memeriksa izin pelaporan…"}</p>;
   return (
     <section className="flex max-w-3xl flex-col gap-5">
-      <h1 className="text-2xl font-semibold">Buat Laporan Kunjungan</h1>
+      <h1 className="text-2xl font-semibold">Buat laporan kunjungan</h1>
       {!allowed && (
         <p role="status">
-          Demo Mode hanya baca. Anda dapat mencoba formulir tanpa menyimpan.
+          Mode demo hanya baca. Anda bisa mencoba formulir tanpa menyimpan.
         </p>
       )}
       {error && <p role="alert">{error}</p>}

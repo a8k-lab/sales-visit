@@ -29,7 +29,7 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
     ) {
       await ctx
         .answerCallbackQuery({
-          text: "Gunakan tombol di chat pribadi milikmu.",
+          text: "Gunakan tombol di chat pribadi Anda dengan bot.",
         })
         .catch((error) =>
           reportHandledFailure(ctx, error, "telegram_response")
@@ -44,13 +44,13 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
         )
       ) {
         await ctx.reply(
-          "Gunakan chat pribadi dengan bot untuk registrasi dan administrasi."
+          "Buka chat pribadi dengan bot untuk mendaftar atau mengelola akun."
         );
       }
       return;
     }
     if (ctx.chat.id !== ctx.from.id) {
-      await ctx.reply("Akses ditolak. Gunakan chat pribadi milikmu.");
+      await ctx.reply("Akses ditolak. Gunakan chat pribadi Anda dengan bot.");
       return;
     }
     await next();
@@ -63,7 +63,7 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
   bot.on("callback_query", async (ctx) => {
     await ctx
       .answerCallbackQuery({
-        text: "Tombol tidak tersedia. Ketik /help untuk perintah saat ini.",
+        text: "Tombol ini tidak tersedia. Ketik /help untuk melihat perintah yang bisa dipakai.",
       })
       .catch((error) => reportHandledFailure(ctx, error, "telegram_response"));
   });

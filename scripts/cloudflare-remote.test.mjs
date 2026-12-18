@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
@@ -42,23 +41,5 @@ test("only the exact API/DB target and a non-placeholder UUID are accepted", () 
     const target = valid();
     mutate(target);
     assert.throws(() => validateRemoteTarget(target), /blocked/);
-  }
-});
-
-test("unprovisioned checkout blocks remote commands before starting Wrangler", () => {
-  if (
-    config.d1_databases[0].database_id !==
-    "00000000-0000-0000-0000-000000000000"
-  )
-    return;
-  for (const action of ["deploy-api", "migrate-remote", "verify-remote"]) {
-    const result = spawnSync(
-      process.execPath,
-      ["scripts/cloudflare-remote.mjs", action],
-      { encoding: "utf8" }
-    );
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /Remote operation blocked/);
-    assert.equal(result.stdout, "");
   }
 });

@@ -91,8 +91,17 @@ test("ambiguous operational RPC failure is acknowledged without retry, legacy CR
     }),
   });
   assert.equal(response.status, 200);
-  assert.match(messages.join(""), /Hasil permintaan belum dapat dipastikan/);
-  assert.doesNotMatch(messages.join(""), /sensitive|database/);
+  assert.equal(messages.length, 1);
+  // An uncertain write needs a list check before the user tries again.
+  assert.match(
+    messages[0],
+    /\b(?:hasil|status|perubahan|penyimpanan)\b[^.!?\n]*\b(?:belum|tidak)\s+(?:pasti|jelas|diketahui|bisa dipastikan)\b/i
+  );
+  assert.match(
+    messages[0],
+    /\b(?:cek|periksa|lihat)\b[^.!?\n]*\bdaftar\b[^.!?\n]*\bsebelum\b[^.!?\n]*\b(?:(?:mencoba|coba|mengirim|kirim)\s+(?:lagi|ulang|kembali)|mengulangi|ulangi)\b/i
+  );
+  assert.doesNotMatch(messages[0], /sensitive|database failure/i);
   const api = await mf.getWorker("fault-api");
   assert.deepEqual(await (await api.fetch("https://test/")).json(), {
     calls: 1,

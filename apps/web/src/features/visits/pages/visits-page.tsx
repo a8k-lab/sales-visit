@@ -95,7 +95,7 @@ export function VisitsPage() {
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
-      setExportMessage("Laporan kunjungan berhasil diekspor.");
+      setExportMessage("Laporan kunjungan diekspor.");
     } catch (error) {
       const detail =
         error instanceof ApiError
@@ -153,14 +153,14 @@ export function VisitsPage() {
           onClick={() => void exportExcel()}
         >
           <FileXlsIcon data-icon="inline-start" />
-          {exporting ? "Mengekspor…" : "Export Excel"}
+          {exporting ? "Mengekspor…" : "Ekspor ke Excel"}
         </Button>
         {own && (
           <Button
             nativeButton={false}
             render={<Link to="/visits/new" search={{}} />}
           >
-            Buat Laporan Kunjungan
+            Buat laporan kunjungan
           </Button>
         )}
       </div>
@@ -190,7 +190,7 @@ export function VisitsPage() {
                   grouped
                   id="visit-search"
                   maxLength={200}
-                  placeholder="Cari ID / nama outlet, ID kunjungan, atau catatan…"
+                  placeholder="Cari ID atau nama Outlet, ID kunjungan, atau catatan"
                   value={requestedFilters.q}
                   onValueChange={(value) => update("q", value)}
                 />

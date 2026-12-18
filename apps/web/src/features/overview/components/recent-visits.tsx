@@ -25,9 +25,7 @@ export function RecentVisits({
         <CardTitle>
           <h2>Kunjungan terbaru</h2>
         </CardTitle>
-        <CardDescription>
-          Lima kunjungan terakhir berdasarkan waktu kunjungan · WIB
-        </CardDescription>
+        <CardDescription>Lima kunjungan terbaru · WIB</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {visits.length ? (
@@ -65,7 +63,7 @@ export function RecentVisits({
         ) : (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>Belum ada kunjungan tercatat</EmptyTitle>
+              <EmptyTitle>Belum ada kunjungan</EmptyTitle>
             </EmptyHeader>
           </Empty>
         )}

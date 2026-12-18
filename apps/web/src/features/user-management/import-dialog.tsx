@@ -81,7 +81,7 @@ export function ImportUsersDialog() {
       setMessage(
         details && typeof details.error === "string"
           ? details.error
-          : "Operasi gagal. Jika penyimpanan terputus, periksa hasil operasi sebelum mencoba kembali."
+          : "Permintaan gagal. Jika penyimpanan terputus, periksa hasilnya sebelum mencoba lagi."
       );
     } finally {
       setBusy(false);
@@ -96,19 +96,19 @@ export function ImportUsersDialog() {
     >
       <DialogTrigger render={<Button variant="outline" />}>
         <UploadSimpleIcon data-icon="inline-start" />
-        Import Pengguna
+        Impor pengguna
       </DialogTrigger>
       <DialogContent
         className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl"
         showCloseButton={!busy}
       >
         <DialogHeader>
-          <DialogTitle>Import Pengguna</DialogTitle>
+          <DialogTitle>Impor pengguna</DialogTitle>
           <DialogDescription>
-            Isi lembar Pengguna pada template .xlsx (maksimal 256 KiB, 50
-            baris). ID harus teks. Semua baris harus valid; akun dibuat aktif
-            tanpa persetujuan Telegram tambahan. Contoh hanya ada di lembar
-            Petunjuk.
+            Isi lembar Pengguna di template .xlsx (maksimal 256 KiB dan 50
+            baris). Tulis ID sebagai teks. Semua baris harus valid. Akun
+            langsung aktif tanpa persetujuan tambahan lewat Telegram. Lihat
+            contoh di lembar Petunjuk.
             {demo &&
               " Dalam sandbox, telegram_id hanya ID uji lokal; tidak ditautkan ke akun Telegram nyata dan tidak diperiksa terhadap identitas nyata."}
           </DialogDescription>
@@ -118,7 +118,7 @@ export function ImportUsersDialog() {
           disabled={busy}
           onClick={() => void run(download)}
         >
-          Download Template Excel
+          Unduh template Excel
         </Button>
         <Field>
           <FieldLabel htmlFor="import-users-file" required>
@@ -205,8 +205,7 @@ export function ImportUsersDialog() {
                   onChange={(e) => setAdmins(e.target.checked)}
                 />
                 <FieldLabel htmlFor="confirm-import-admins" required>
-                  Saya mengonfirmasi pembuatan akun dengan akses Owner atau
-                  Admin.
+                  Saya menyetujui pembuatan akun dengan akses Owner atau Admin.
                 </FieldLabel>
               </Field>
             )}
@@ -251,7 +250,7 @@ export function ImportUsersDialog() {
                 })
               }
             >
-              {busy ? "Memproses…" : "Konfirmasi Import Pengguna"}
+              {busy ? "Memproses…" : "Konfirmasi impor pengguna"}
             </Button>
           </>
         )}

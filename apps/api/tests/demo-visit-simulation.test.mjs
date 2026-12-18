@@ -406,10 +406,10 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       await Promise.all([deliver(confirmation), deliver(confirmation)]);
       assert.match(
         text(),
-        /✅ Simulasi laporan kunjungan berhasil\.\n\nLaporan ini merupakan simulasi dalam Demo Mode dan tidak disimpan sebagai data operasional\./
+        /simulasi[\s\S]*tidak disimpan sebagai data operasional/i
       );
       for (const label of [
-        "Saldo Digipos: Rp 0",
+        "Saldo DigiPOS: Rp 0",
         "Perdana SA",
         "VF Data",
         "VF Voice",

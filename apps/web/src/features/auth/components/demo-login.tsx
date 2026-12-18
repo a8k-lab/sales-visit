@@ -8,6 +8,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { api, ApiError, roleLabel, type Account } from "../session";
@@ -58,14 +59,20 @@ export function DemoLogin({
   if (loading)
     return (
       <div className="flex flex-col gap-2">
-        <p role="status">Memeriksa ketersediaan Demo Login…</p>
+        <Separator />
+        <p role="status" className="text-muted-foreground">
+          Memuat akun demo…
+        </p>
         <Skeleton className="h-9 w-full" aria-hidden="true" />
       </div>
     );
   if (error)
     return (
       <div className="flex flex-col gap-2">
-        <p role="alert">Demo Login belum dapat dimuat.</p>
+        <Separator />
+        <p role="alert" className="text-muted-foreground">
+          Akun demo tidak bisa dimuat.
+        </p>
         <Button variant="outline" disabled={disabled} onClick={retry}>
           Coba lagi
         </Button>
@@ -73,46 +80,55 @@ export function DemoLogin({
     );
   if (!data) return null;
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="demo-title">
-      <h2 id="demo-title" className="font-semibold">
-        Demo Login
-      </h2>
-      <Badge variant="secondary">
-        Non-produksi · {data.environment === "local" ? "Lokal" : "Staging"}
-      </Badge>
-      <p className="text-muted-foreground text-sm">
-        Pilih akun untuk masuk tanpa kata sandi. Perubahan tersimpan di
-        lingkungan ini.
+    <section className="flex flex-col gap-3" aria-labelledby="demo-title">
+      <Separator />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="demo-title" className="font-semibold">
+          Masuk dengan akun demo
+        </h2>
+        <Badge variant="secondary">
+          {data.environment === "local" ? "Lokal" : "Staging"}
+        </Badge>
+      </div>
+      <p className="text-muted-foreground">
+        Pilih akun untuk masuk tanpa kata sandi. Perubahan hanya tersimpan di
+        lingkungan demo.
       </p>
       {!data.items.length && (
         <Empty>
           <EmptyHeader>
             <EmptyTitle>Belum ada akun demo aktif</EmptyTitle>
             <EmptyDescription>
-              Jalankan seed atau hubungi Admin.
+              Hubungi Admin untuk menyiapkan akun demo.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
-      {(["owner", "admin", "supervisor", "sales_force"] as const).map(
-        (role) => {
-          const items = data.items.filter((item) => item.role === role);
-          return items.length ? (
-            <div key={role} className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium">{roleLabel(role)}</h3>
-              {items.map((item) => (
-                <Button
-                  key={item.id}
-                  variant="outline"
-                  disabled={disabled}
-                  onClick={() => void onLogin(item.id)}
-                >
-                  {item.name} · {roleLabel(item.role)}
-                </Button>
-              ))}
-            </div>
-          ) : null;
-        }
+      {data.items.length > 0 && (
+        <div className="relative -m-1 flex max-h-48 flex-col gap-3 overflow-y-auto p-1">
+          {(["owner", "admin", "supervisor", "sales_force"] as const).map(
+            (role) => {
+              const items = data.items.filter((item) => item.role === role);
+              return items.length ? (
+                <div key={role} className="flex flex-col gap-2">
+                  <h3 className="text-sm font-medium">{roleLabel(role)}</h3>
+                  {items.map((item) => (
+                    <Button
+                      key={item.id}
+                      variant="outline"
+                      disabled={disabled}
+                      className="h-auto min-h-9 justify-start py-1.5 text-left wrap-anywhere whitespace-normal"
+                      onClick={() => void onLogin(item.id)}
+                    >
+                      {item.name}
+                      <span className="sr-only">, {roleLabel(role)}</span>
+                    </Button>
+                  ))}
+                </div>
+              ) : null;
+            }
+          )}
+        </div>
       )}
     </section>
   );

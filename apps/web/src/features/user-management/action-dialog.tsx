@@ -44,20 +44,20 @@ type Action = "approve" | "reject" | "role" | "disable" | "enable";
 const labels: Record<Action, string> = {
   approve: "Setujui",
   reject: "Tolak",
-  role: "Ubah role",
+  role: "Ubah peran",
   disable: "Nonaktifkan",
   enable: "Aktifkan kembali",
 };
 const consequences: Record<Action, string> = {
-  role: "Perubahan role langsung mengubah akses akun. Penugasan Supervisor tetap tersimpan, tetapi akses pemantauan hanya berlaku untuk Supervisor aktif. Promosi ke Admin memberikan hak pengelolaan penuh dan dilindungi dari penurunan role.",
+  role: "Akses berubah begitu peran disimpan. Penugasan tetap tercatat, tetapi hanya Supervisor aktif yang bisa memantau. Owner dapat mengelola akun administratif. Admin tidak dapat menurunkan peran Admin aktif atau mengelola Owner.",
   disable:
-    "Akun akan langsung kehilangan akses Web dan Telegram Bot. Role, asosiasi Sales Force, serta penugasan Supervisor tetap tersimpan.",
+    "Akun langsung kehilangan akses ke Dashboard Web dan Telegram Bot. Peran, tautan Sales Force, dan penugasan Supervisor tetap tersimpan.",
   enable:
-    "Akun akan memperoleh kembali akses sesuai role dan penugasan yang tersimpan. Pastikan akses tersebut masih sesuai.",
+    "Akun mendapat kembali akses sesuai peran dan penugasan yang tersimpan. Pastikan aksesnya masih sesuai.",
   approve:
-    "Pilih satu role untuk memberikan akses akun. Identitas tetap berasal dari registrasi Telegram.",
+    "Pilih peran untuk menentukan akses akun. Identitas Telegram saat pendaftaran tidak berubah.",
   reject:
-    "Penolakan bersifat final. Akun tidak dapat diaktifkan atau mendaftar ulang melalui alur saat ini.",
+    "Penolakan tidak bisa dibatalkan. Akun tidak bisa diaktifkan atau mendaftar ulang lewat cara ini.",
 };
 
 export function AccountAction({
@@ -166,7 +166,7 @@ export function AccountAction({
         }),
       });
       finishOperation(operationId);
-      message = `${labels[action]} akun ${accountName(row)} berhasil.`;
+      message = `Perubahan akun ${accountName(row)} tersimpan.`;
       setOpen(false);
     } catch (failure) {
       if (!operationId) {
@@ -190,7 +190,7 @@ export function AccountAction({
                   "error" in failure.details &&
                   failure.details.error === "last_owner"
                 ? "Owner aktif terakhir tidak dapat dinonaktifkan atau diturunkan perannya."
-                : `Permintaan berakhir dengan HTTP ${failure.status}, tanpa respons sukses. Periksa data akun sebelum melakukan tindakan lagi.`;
+                : `Perubahan ditolak (${failure.status}). Periksa data akun sebelum membuat perubahan lain.`;
           setError(message);
         } catch {
           setError(
@@ -201,7 +201,7 @@ export function AccountAction({
         // Unknown HTTP errors (e.g. proxy 408), transport/JSON errors and 5xx may hide a
         // committed or still-running write. No account GET can unlock this.
         setError(
-          "Hasil perubahan belum pasti. Jangan kirim ulang; periksa hasil operasi."
+          "Hasil perubahan belum pasti. Periksa hasilnya dan jangan kirim ulang."
         );
       }
     } finally {
@@ -222,7 +222,7 @@ export function AccountAction({
     }
   };
   const sfOptions = row.salesForceId
-    ? [{ id: row.salesForceId, name: "Asosiasi tersimpan" }]
+    ? [{ id: row.salesForceId, name: "Tautan tersimpan" }]
     : (options?.items ?? []);
   return (
     <Dialog
@@ -264,8 +264,8 @@ export function AccountAction({
             {demo
               ? consequences[action]
                   .replace(
-                    "Identitas tetap berasal dari registrasi Telegram.",
-                    "Identitas uji tetap berada di sandbox."
+                    "Identitas Telegram saat pendaftaran tidak berubah.",
+                    "Identitas uji hanya berlaku di sandbox."
                   )
                   .replace(
                     "hak pengelolaan penuh",
@@ -289,7 +289,7 @@ export function AccountAction({
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor={fieldId + "-role"} required>
-                Role akun
+                Peran akun
               </FieldLabel>
               <Select
                 items={roles.map((value) => ({

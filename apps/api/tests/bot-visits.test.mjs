@@ -310,7 +310,13 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       await boot();
       db = await mf.getD1Database("DB", "api");
       assert.equal((await draft()).submission_key, key);
-      assert.match(await command(3, "/salesvisit"), /Perdana SA — Selling/);
+      await command(3, "/salesvisit");
+      assert.equal((await draft()).step, "notes");
+      assert.equal(
+        JSON.parse((await draft()).payload).perdanaSaSelling,
+        undefined
+      );
+      assert.equal(JSON.parse((await draft()).payload).perdanaSaStock, 0);
       assert.equal(await count(), 0);
       await command(3, "/batal");
       await confirmCancellation();
@@ -424,31 +430,33 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       const saved = await response.json();
       assert.equal(saved.reportingMonth, 12);
       assert.equal(saved.reportingYear, 2012);
-      assert.match(await command(3, "/summary"), /RINGKASAN SALES/);
-      assert.match(await command(2, "/summary"), /RINGKASAN SUPERVISOR/);
-      assert.match(await command(1, "/summary"), /RINGKASAN SISTEM/);
+      assert.match(await command(3, "/summary"), /\/kunjungan\b/);
+      for (const actor of [1, 2]) {
+        const summary = await command(actor, "/summary");
+        assert.match(summary, /ringkasan/i);
+        assert.doesNotMatch(summary, /\/kunjungan\b/);
+      }
       assert.match(
         await command(3, "/summary argument"),
         /Parameter tidak valid.*\/ringkasan/
       );
       assert.equal(saved.stockReports.length, 1);
       assert.equal(saved.stockReports[0].items[0].quantity, 0);
-      assert.match(
-        await command(3, `/detailvisit ${saved.id}`),
-        /Saldo Digipos: Rp 1.000.000/
-      );
-      assert.match(
-        await command(8, `/detailvisit ${saved.id}`),
-        /tidak ditemukan/
-      );
-      assert.match(
-        await command(3, `/detailstok ${saved.stockReports[0].id}`),
-        /LAPORAN STOK/
-      );
-      assert.match(
-        await command(8, `/detailstok ${saved.stockReports[0].id}`),
-        /tidak ditemukan/
-      );
+      for (const [name, id] of [
+        ["detailvisit", saved.id],
+        ["detailstok", saved.stockReports[0].id],
+      ]) {
+        const allowed = await command(3, `/${name} ${id}`);
+        assert.ok(allowed.includes("ASDA CELL"));
+        if (name === "detailvisit")
+          assert.match(allowed, /\bRp\s*1\.000\.000\b/i);
+        else assert.match(allowed, /Product:\s*0\b/);
+        const denied = await command(8, `/${name} ${id}`);
+        assert.ok(denied.trim());
+        assert.ok(!denied.includes(id));
+        assert.doesNotMatch(denied, /ASDA CELL|Product|1\.000\.000/);
+        assert.equal(denied, await command(8, `/${name} missing`));
+      }
       assert.match(await command(3, "/outlet"), /pencarian melalui tombol/);
       assert.match(await command(3, "/outlet 000ABC"), /ASDA CELL/);
       assert.match(await command(3, "/outlet missing"), /tidak ditemukan/);

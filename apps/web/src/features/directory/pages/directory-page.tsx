@@ -50,13 +50,13 @@ export function DirectoryPage() {
           {title}
         </h1>
         <p className="text-muted-foreground text-sm">
-          Data referensi sesuai akses Anda.
+          Data referensi yang bisa Anda lihat.
         </p>
       </div>
       <Card>
         <CardHeader>
           <CardTitle>{title}</CardTitle>
-          <CardDescription>Nama dan ID dari master data.</CardDescription>
+          <CardDescription>Nama dan ID yang tercatat.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
           <Field>
@@ -80,10 +80,10 @@ export function DirectoryPage() {
           {!page.items.length && (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>Belum ada data yang sesuai</EmptyTitle>
+                <EmptyTitle>Tidak ada hasil yang cocok</EmptyTitle>
                 <EmptyDescription>
                   {search.q
-                    ? "Ubah pencarian untuk melihat data lainnya."
+                    ? "Coba kata kunci lain."
                     : "Produk aktif yang tersedia akan tampil di sini."}
                 </EmptyDescription>
               </EmptyHeader>

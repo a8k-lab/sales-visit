@@ -99,10 +99,12 @@ test("readOnly describes realm persistence rather than role authority; simulated
     summary.readOnly = true;
     const text = summaryText(summary);
     if (role === "sales_force") {
-      assert.match(text, /\/kunjungan — Simulasi \(tidak disimpan\)/);
-      assert.doesNotMatch(text, /— Input/);
+      assert.match(text, /\/kunjungan[^\n]*simulasi[^\n]*tidak disimpan/i);
       summary.readOnly = false;
-      assert.match(summaryText(summary), /\/kunjungan — Input kunjungan/);
+      const writable = summaryText(summary);
+      assert.match(writable, /\/kunjungan\b/);
+      assert.match(writable, /\/laporanstok\b/);
+      assert.doesNotMatch(writable, /simulasi|tidak disimpan/i);
     } else assert.doesNotMatch(text, /\/kunjungan|\/laporanstok/);
   }
   for (const d of commandRegistry)

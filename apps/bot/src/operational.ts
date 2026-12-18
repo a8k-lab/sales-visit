@@ -27,7 +27,7 @@ export async function runOperation(
   } catch (error) {
     reportHandledFailure(ctx, error, "middleware");
     await ctx.reply(
-      "Hasil permintaan belum dapat dipastikan. Tidak diulang otomatis. Buka /start dan periksa status terbaru sebelum mencoba lagi."
+      "Hasil permintaan belum pasti. Bot tidak mengirim ulang otomatis. Buka /start dan periksa daftar terbaru sebelum mencoba lagi."
     );
     return;
   }

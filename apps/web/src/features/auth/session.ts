@@ -47,7 +47,9 @@ export function clearSession() {
 }
 export class SessionExpiredError extends Error {
   constructor() {
-    super("Sesi berakhir atau login ditolak. Silakan masuk kembali.");
+    super(
+      "Sesi berakhir atau akses masuk ditolak. Masuk kembali untuk melanjutkan."
+    );
   }
 }
 export class ApiError extends Error {
@@ -56,8 +58,8 @@ export class ApiError extends Error {
   constructor(status: number, details: unknown = null) {
     super(
       status === 403
-        ? "Akses tidak diizinkan."
-        : "Layanan tidak tersedia. Silakan coba lagi."
+        ? "Akun Anda tidak punya akses."
+        : "Layanan tidak tersedia. Coba lagi."
     );
     this.status = status;
     this.details = details;
@@ -96,7 +98,9 @@ export async function api<T>(
       : AbortSignal.timeout(15000),
   });
   if (!unchanged())
-    throw new SessionChangedError("Akun telah berubah. Data lama diabaikan.");
+    throw new SessionChangedError(
+      "Akun berganti. Data dari akun sebelumnya tidak ditampilkan."
+    );
   if (response.status === 401) {
     // An older in-flight request must not clear a freshly issued session.
     if (credential && token() === credential) {
@@ -113,13 +117,17 @@ export async function api<T>(
       /* Non-JSON failures retain the generic message. */
     }
     if (!unchanged())
-      throw new SessionChangedError("Akun telah berubah. Data lama diabaikan.");
+      throw new SessionChangedError(
+        "Akun berganti. Data dari akun sebelumnya tidak ditampilkan."
+      );
     throw new ApiError(response.status, details);
   }
   if (format === "download") {
     const blob = await response.blob();
     if (!unchanged())
-      throw new SessionChangedError("Akun telah berubah. Data lama diabaikan.");
+      throw new SessionChangedError(
+        "Akun berganti. Data dari akun sebelumnya tidak ditampilkan."
+      );
     return {
       blob,
       filename:
@@ -130,7 +138,9 @@ export async function api<T>(
   }
   const data = (await response.json()) as T;
   if (!unchanged())
-    throw new SessionChangedError("Akun telah berubah. Data lama diabaikan.");
+    throw new SessionChangedError(
+      "Akun berganti. Data dari akun sebelumnya tidak ditampilkan."
+    );
   return data;
 }
 export async function restoreSession() {

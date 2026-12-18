@@ -12,7 +12,10 @@ import {
   canonical,
 } from "./demo-fixtures.mjs";
 import { sqlStatements } from "./demo-refresh-preflight.mjs";
-import { validateRefreshTarget } from "./demo-refresh.mjs";
+import {
+  refresh as refreshWithConfiguration,
+  validateRefreshTarget,
+} from "./demo-refresh.mjs";
 import { refresh, demoUUID } from "./fixtures/demo-refresh.mjs";
 const now = Date.parse("2027-03-15T08:00:00Z"),
   fixture = fixtureState(now);
@@ -269,7 +272,7 @@ test("business-code collisions are skipped rather than inserted or overwritten",
     "Real SF"
   );
 });
-test("target protection, migration prerequisite and explicit remote confirmation fail closed", async () => {
+test("invalid deployment targets and missing migrations fail closed", async () => {
   const dev = readJSON("apps/api/wrangler.dev.jsonc"),
     prod = readJSON("apps/api/wrangler.jsonc");
   assert.throws(() => validateRefreshTarget("production", prod, prod, {}));
@@ -288,9 +291,26 @@ test("target protection, migration prerequisite and explicit remote confirmation
   const changed = structuredClone(dev);
   changed.d1_databases[0].database_id = prod.d1_databases[0].database_id;
   assert.throws(() => validateRefreshTarget("dev", changed, prod, {}));
+  dev.d1_databases.find(({ binding }) => binding === "DEMO_DB").database_id =
+    "<DEMO_DATABASE_UUID>";
+  let remoteCalls = 0;
+  const unexpectedRemoteCall = async () => {
+    remoteCalls++;
+  };
   await assert.rejects(
-    refresh({ target: "dev", apply: true, env: {}, output: () => {} })
+    refreshWithConfiguration({
+      target: "dev",
+      apply: true,
+      confirm: "sales-visit-demo",
+      configuration: dev,
+      env: {},
+      inspect: unexpectedRemoteCall,
+      execute: unexpectedRemoteCall,
+      output: () => {},
+    }),
+    { stage: "target.validation", outcome: "not_started" }
   );
+  assert.equal(remoteCalls, 0);
   let calls = 0;
   await assert.rejects(
     refresh({
