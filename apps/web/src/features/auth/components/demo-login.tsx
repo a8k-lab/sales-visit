@@ -106,26 +106,28 @@ export function DemoLogin({
       )}
       {data.items.length > 0 && (
         <div className="relative -m-1 flex max-h-48 flex-col gap-3 overflow-y-auto p-1">
-          {(["admin", "supervisor", "sales_force"] as const).map((role) => {
-            const items = data.items.filter((item) => item.role === role);
-            return items.length ? (
-              <div key={role} className="flex flex-col gap-2">
-                <h3 className="text-sm font-medium">{roleLabel(role)}</h3>
-                {items.map((item) => (
-                  <Button
-                    key={item.id}
-                    variant="outline"
-                    disabled={disabled}
-                    className="h-auto min-h-9 justify-start py-1.5 text-left wrap-anywhere whitespace-normal"
-                    onClick={() => void onLogin(item.id)}
-                  >
-                    {item.name}
-                    <span className="sr-only">, {roleLabel(role)}</span>
-                  </Button>
-                ))}
-              </div>
-            ) : null;
-          })}
+          {(["owner", "admin", "supervisor", "sales_force"] as const).map(
+            (role) => {
+              const items = data.items.filter((item) => item.role === role);
+              return items.length ? (
+                <div key={role} className="flex flex-col gap-2">
+                  <h3 className="text-sm font-medium">{roleLabel(role)}</h3>
+                  {items.map((item) => (
+                    <Button
+                      key={item.id}
+                      variant="outline"
+                      disabled={disabled}
+                      className="h-auto min-h-9 justify-start py-1.5 text-left wrap-anywhere whitespace-normal"
+                      onClick={() => void onLogin(item.id)}
+                    >
+                      {item.name}
+                      <span className="sr-only">, {roleLabel(role)}</span>
+                    </Button>
+                  ))}
+                </div>
+              ) : null;
+            }
+          )}
         </div>
       )}
     </section>

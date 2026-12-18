@@ -1,4 +1,5 @@
 import { UploadSimpleIcon } from "@phosphor-icons/react";
+import { isAdministrator } from "@sales-visit/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -109,7 +110,7 @@ export function ImportUsersDialog() {
             langsung aktif tanpa persetujuan tambahan lewat Telegram. Lihat
             contoh di lembar Petunjuk.
             {demo &&
-              " Di sandbox, telegram_id hanya ID uji. Sistem tidak menautkan atau mencocokkannya dengan akun Telegram asli."}
+              " Dalam sandbox, telegram_id hanya ID uji lokal; tidak ditautkan ke akun Telegram nyata dan tidak diperiksa terhadap identitas nyata."}
           </DialogDescription>
         </DialogHeader>
         <Button
@@ -169,9 +170,9 @@ export function ImportUsersDialog() {
                 <TableRow>
                   {[
                     "Baris",
-                    "ID Telegram",
+                    "Telegram ID",
                     "Nama",
-                    "Peran",
+                    "Role",
                     "Kode SF",
                     "Validasi",
                   ].map((title) => (
@@ -192,7 +193,7 @@ export function ImportUsersDialog() {
                 ))}
               </TableBody>
             </Table>
-            {preview.rows.some((row) => row.role === "admin") && (
+            {preview.rows.some((row) => isAdministrator(row.role)) && (
               <Field orientation="horizontal">
                 <Input
                   id="confirm-import-admins"
@@ -204,7 +205,7 @@ export function ImportUsersDialog() {
                   onChange={(e) => setAdmins(e.target.checked)}
                 />
                 <FieldLabel htmlFor="confirm-import-admins" required>
-                  Saya menyetujui pembuatan akun dengan akses Admin.
+                  Saya menyetujui pembuatan akun dengan akses Owner atau Admin.
                 </FieldLabel>
               </Field>
             )}
@@ -213,7 +214,8 @@ export function ImportUsersDialog() {
                 busy ||
                 uncertain ||
                 !!preview.invalid ||
-                (preview.rows.some((row) => row.role === "admin") && !admins)
+                (preview.rows.some((row) => isAdministrator(row.role)) &&
+                  !admins)
               }
               onClick={() =>
                 void run(async () => {
@@ -240,7 +242,7 @@ export function ImportUsersDialog() {
                   );
                   setUncertain(false);
                   setMessage(
-                    `${result.imported} pengguna diimpor. Akun langsung aktif.`
+                    `${result.imported} pengguna berhasil diimpor. Akun Telegram langsung aktif.`
                   );
                   setPreview(null);
                   setFile(null);
@@ -265,13 +267,13 @@ export function ImportUsersDialog() {
                   setUncertain(false);
                   setPreview(null);
                   setFile(null);
-                  setMessage("Hasil impor tersimpan.");
+                  setMessage("Impor berhasil disimpan.");
                   await router.invalidate();
                 } else if (outcome.status === "not_committed") {
                   setUncertain(false);
                   setOperationId(null);
                   setMessage(
-                    "Tidak ada perubahan yang tersimpan. Unggah ulang berkas untuk memeriksanya lagi."
+                    "Tidak ada perubahan tersimpan. Unggah ulang untuk validasi terbaru."
                   );
                   setPreview(null);
                 } else

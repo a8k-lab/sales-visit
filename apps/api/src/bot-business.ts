@@ -16,6 +16,7 @@ const reads = new Set([
   "/sales-force",
   "/outlets",
   "/products",
+  "/schedules",
   "/visits",
   "/stock-reports",
   "/supervisors",
@@ -89,7 +90,9 @@ export async function botBusiness(
   if (
     !(reading
       ? reads.has(url.pathname) ||
-        /^\/(visits|sales-force|stock-reports)\/[^/]+$/.test(url.pathname) ||
+        /^\/(visits|outlets|sales-force|stock-reports)\/[^/]+$/.test(
+          url.pathname
+        ) ||
         /^\/admin\/(users|sales-force|outlets)\/operations\/web:[^/]+$/.test(
           url.pathname
         )

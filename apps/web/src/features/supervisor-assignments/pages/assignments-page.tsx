@@ -1,3 +1,4 @@
+import { isAdministrator } from "@sales-visit/contracts";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -37,6 +38,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api, useAccount } from "@/features/auth/session";
+import { useDebouncedSearch } from "@/hooks/use-debounce";
 
 type Supervisor = { id: string; name: string };
 type Assignment = {
@@ -215,15 +217,11 @@ export function AssignmentsPage() {
   const [after, setAfter] = useState("");
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<Page<Group> | null>(null);
-  const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setAfter("");
-      setQuery(search.trim());
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [search]);
+  const [search, setSearch] = useDebouncedSearch(query, (value) => {
+    setAfter("");
+    setQuery(value.trim());
+  });
   const [supervisors, setSupervisors] = useState<Supervisor[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -232,7 +230,7 @@ export function AssignmentsPage() {
   const [needsReload, setNeedsReload] = useState(false);
   const saving = useRef(false);
   useEffect(() => {
-    if (account?.role !== "admin") return;
+    if (!isAdministrator(account?.role)) return;
     let cancelled = false;
     setLoading(true);
     setError("");
@@ -264,8 +262,8 @@ export function AssignmentsPage() {
       cancelled = true;
     };
   }, [account?.role, after, revision, query]);
-  if (account?.role !== "admin")
-    return <p role="alert">Halaman ini hanya untuk Admin.</p>;
+  if (!isAdministrator(account?.role))
+    return <p role="alert">Halaman ini hanya untuk Owner atau Admin.</p>;
   const save = async (row: Assignment, supervisorUserId: string | null) => {
     if (
       saving.current ||
@@ -368,15 +366,15 @@ export function AssignmentsPage() {
                   <section
                     key={group.cursor}
                     className="flex flex-col gap-3"
-                    aria-label={group.supervisorName ?? "Belum ditugaskan"}
+                    aria-label={group.supervisorName ?? "Belum Ditugaskan"}
                   >
                     <h2 className="text-lg font-semibold">
                       {group.supervisorUserId
                         ? `Supervisor: ${group.supervisorName}`
-                        : "Belum ditugaskan"}
+                        : "Belum Ditugaskan"}
                     </h2>
                     <p className="text-muted-foreground text-sm">
-                      Jumlah Sales Force: {group.total}
+                      Total Sales Force: {group.total}
                     </p>
                     {group.supervisorUserId &&
                       (group.supervisorStatus !== "active" ||
@@ -469,7 +467,12 @@ export function AssignmentsPage() {
                   render={
                     <Link
                       to="/users"
-                      search={{ after: "", pendingAfter: "", status: "" }}
+                      search={{
+                        q: "",
+                        after: "",
+                        pendingAfter: "",
+                        status: "",
+                      }}
                     />
                   }
                 >

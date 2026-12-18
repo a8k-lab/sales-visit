@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
+import { sqlStatements } from "../../../scripts/demo-refresh-preflight.mjs";
 import { createApp } from "../src/index.ts";
 import { masterReferences } from "../src/sales-force-management.ts";
 import { hashToken } from "../src/web-auth.ts";
@@ -22,9 +23,9 @@ async function setup(t) {
   const dir = new URL("../../../packages/db/migrations/", import.meta.url);
   const migrate = (file) =>
     db.batch(
-      readFileSync(new URL(file, dir), "utf8")
-        .replace(/^\s*--.*$/gm, "")
-        .split(";")
+      sqlStatements(
+        readFileSync(new URL(file, dir), "utf8").replace(/^\s*--.*$/gm, "")
+      )
         .map((s) => s.trim())
         .filter(Boolean)
         .map((s) => db.prepare(s))
@@ -32,7 +33,10 @@ async function setup(t) {
   const files = readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
     .toSorted();
-  for (const file of files.filter((f) => !f.startsWith("0009_")))
+  for (const file of files.filter(
+    (f) =>
+      !f.startsWith("0009_") && !f.startsWith("0022_") && !f.startsWith("0023_")
+  ))
     await migrate(file);
   const run = (sql, ...args) =>
     db
@@ -74,7 +78,10 @@ async function setup(t) {
   );
   // Apply additive migration to populated pre-A2 schema, not just an empty DB.
   const before = await db.prepare("SELECT * FROM visits").all();
-  for (const file of files.filter((f) => f.startsWith("0009_")))
+  for (const file of files.filter(
+    (f) =>
+      f.startsWith("0009_") || f.startsWith("0022_") || f.startsWith("0023_")
+  ))
     await migrate(file);
   assert.deepEqual(
     (await db.prepare("SELECT * FROM visits").all()).results,
@@ -125,12 +132,9 @@ async function setup(t) {
     ).n;
   const row = (id) =>
     db.prepare("SELECT * FROM sales_force WHERE id = ?").bind(id).first();
-  const outcome = async (id, actor = "admin") =>
-    (
-      await (
-        await request("/admin/sales-force/operations/" + id, {}, db, actor)
-      ).json()
-    ).status;
+  const outcome = async (id) =>
+    (await (await request("/admin/sales-force/operations/" + id)).json())
+      .status;
   const pause = () => {
     let enter, release;
     const entered = new Promise((resolve) => {
@@ -602,8 +606,29 @@ test("Sales Force master management with migrated disposable D1", async (t) => {
         [201, 409]
       );
       assert.equal(await count(), n + 1);
-      const winner = responses[0].status === 201 ? "admin" : "admin2";
-      assert.equal(await outcome(operationId, winner), "committed");
+      // Either authorized actor may win; Promise.all preserves input order,
+      // not D1 commit order. Receipts remain private to the winning actor.
+      const firstWon = responses[0].status === 201;
+      const winner = firstWon ? "admin" : "admin2";
+      const loser = firstWon ? "admin2" : "admin";
+      assert.equal(!!(await row("same-op-a")), firstWon);
+      assert.equal(!!(await row("same-op-b")), !firstWon);
+      const receipt = await request(
+        "/admin/sales-force/operations/" + operationId,
+        {},
+        db,
+        winner
+      );
+      assert.equal(receipt.status, 200);
+      assert.equal((await receipt.json()).status, "committed");
+      const deniedReceipt = await request(
+        "/admin/sales-force/operations/" + operationId,
+        {},
+        db,
+        loser
+      );
+      assert.equal(deniedReceipt.status, 403);
+      assert.deepEqual(await deniedReceipt.json(), { error: "Access denied" });
     }
   );
   await t.test(

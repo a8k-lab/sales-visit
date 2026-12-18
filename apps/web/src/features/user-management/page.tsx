@@ -1,7 +1,9 @@
+import { isAdministrator, accountRoles } from "@sales-visit/contracts";
 import type { ManagedAccount, UserPage } from "@sales-visit/contracts";
 import { useLoaderData, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { DebouncedSearchInput } from "@/components/debounced-search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,7 +55,7 @@ function UserTable({
               ? account.demo.writable
                 ? "Ubah filter status atau buat pendaftaran lewat Tambah akun demo."
                 : "Coba status atau halaman lain dalam daftar demo."
-              : "Coba status atau halaman lain. Anggota tim mendaftar lewat Telegram Bot. Setelah itu, Admin bisa menyetujui akun dan menentukan peran di sini."}
+              : "Coba status atau halaman lain. Anggota tim mendaftar lewat Telegram Bot. Setelah itu, Owner atau Admin bisa menyetujui akun sesuai kewenangannya."}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -63,7 +65,7 @@ function UserTable({
       <TableHeader>
         <TableRow>
           <TableHead>
-            {account?.demo ? "Nama / ID sandbox" : "Nama / Telegram"}
+            {account?.demo ? "Nama / ID Sandbox" : "Nama / Telegram"}
           </TableHead>
           <TableHead>Peran</TableHead>
           <TableHead>Status</TableHead>
@@ -88,7 +90,9 @@ function UserRow({
   onMessage: (message: string) => void;
 }) {
   const account = useAccount();
-  const canWrite = !account?.demo || account.demo.writable;
+  const canWrite =
+    (!account?.demo || account.demo.writable) &&
+    (row.role !== "owner" || account?.role === "owner");
   return (
     <TableRow>
       <TableCell>
@@ -120,21 +124,28 @@ function UserRow({
       <TableCell>
         {canWrite ? (
           <div className="flex flex-wrap gap-2">
-            {row.status === "active" && row.role !== "admin" && (
-              <>
-                <AccountAction row={row} action="role" onMessage={onMessage} />
-                <AccountAction
-                  row={row}
-                  action="disable"
-                  onMessage={onMessage}
-                />
-              </>
-            )}
-            {row.status === "active" && row.role === "admin" && (
-              <span className="text-muted-foreground text-xs">
-                Admin dilindungi
-              </span>
-            )}
+            {row.status === "active" &&
+              (account?.role === "owner" || !isAdministrator(row.role)) && (
+                <>
+                  <AccountAction
+                    row={row}
+                    action="role"
+                    onMessage={onMessage}
+                  />
+                  <AccountAction
+                    row={row}
+                    action="disable"
+                    onMessage={onMessage}
+                  />
+                </>
+              )}
+            {row.status === "active" &&
+              account?.role !== "owner" &&
+              isAdministrator(row.role) && (
+                <span className="text-muted-foreground text-xs">
+                  Admin dilindungi
+                </span>
+              )}
             {row.status === "disabled" && (
               <AccountAction row={row} action="enable" onMessage={onMessage} />
             )}
@@ -171,8 +182,8 @@ export function UserManagementPage() {
   const search = useSearch({ from: "/dashboard/users" });
   const navigate = useNavigate({ from: "/users" });
   const [message, setMessage] = useState("");
-  if (account?.role !== "admin")
-    return <p role="alert">Halaman ini hanya untuk Admin.</p>;
+  if (!isAdministrator(account?.role))
+    return <p role="alert">Halaman ini hanya untuk Owner atau Admin.</p>;
   const pagination = (page: UserPage, key: "after" | "pendingAfter") => (
     <div className="flex gap-2">
       <Button
@@ -207,6 +218,21 @@ export function UserManagementPage() {
             : "Tinjau pendaftaran Telegram, impor pengguna aktif, dan kelola akses akun. Identitas akun yang sudah ada tidak bisa diganti."}
         </p>
       </div>
+      <Field>
+        <FieldLabel htmlFor="users-search">Cari pengguna</FieldLabel>
+        <DebouncedSearchInput
+          id="users-search"
+          maxLength={200}
+          value={search.q}
+          onValueChange={(q) =>
+            void navigate({
+              search: (prev) => ({ ...prev, q, after: "", pendingAfter: "" }),
+              replace: true,
+              resetScroll: false,
+            })
+          }
+        />
+      </Field>
       <p role="status" aria-live="polite">
         {message}
       </p>
@@ -266,6 +292,38 @@ export function UserManagementPage() {
                 {Object.entries(statusLabels).map(([value, label]) => (
                   <SelectItem key={value} value={value}>
                     {label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field className="max-w-xs">
+          <FieldLabel htmlFor="user-role-filter">Peran akun</FieldLabel>
+          <Select
+            value={search.role ?? ""}
+            items={[
+              { value: "", label: "Semua peran" },
+              ...accountRoles.map((value) => ({
+                value,
+                label: roleLabel(value),
+              })),
+            ]}
+            onValueChange={(role) =>
+              void navigate({
+                search: (prev) => ({ ...prev, role: role ?? "", after: "" }),
+              })
+            }
+          >
+            <SelectTrigger id="user-role-filter">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="">Semua peran</SelectItem>
+                {accountRoles.map((role) => (
+                  <SelectItem key={role} value={role}>
+                    {roleLabel(role)}
                   </SelectItem>
                 ))}
               </SelectGroup>

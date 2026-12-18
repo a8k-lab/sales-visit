@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 export interface Account {
   id: string;
   name: string;
-  role: "admin" | "supervisor" | "sales_force";
+  role: "owner" | "admin" | "supervisor" | "sales_force";
   salesForceId: string | null;
   realm?: "real" | "demo";
   demo?: { environment: string; writable: boolean };
@@ -18,6 +18,7 @@ export const accountCacheKey = () =>
         account.id,
         account.role,
         account.salesForceId,
+        account.demo?.writable ?? null,
         sessionGeneration,
       ])
     : `anonymous:${sessionGeneration}`;
@@ -81,7 +82,9 @@ export async function api<T>(
   )
     throw new Error("Layanan login belum tersedia.");
   const headers = new Headers(init.headers);
-  const credential = token();
+  const credential = token(),
+    scope = accountCacheKey();
+  const unchanged = () => credential === token() && scope === accountCacheKey();
   if (credential) headers.set("Authorization", `Bearer ${credential}`);
   if (init.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`${base.replace(/\/$/, "")}${path}`, {
@@ -90,9 +93,11 @@ export async function api<T>(
     cache: "no-store",
     // Cloudflare Access uses its own cookie; application identity stays Bearer-only.
     credentials: "include",
-    signal: AbortSignal.timeout(15000),
+    signal: init.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
   });
-  if (credential !== token())
+  if (!unchanged())
     throw new SessionChangedError(
       "Akun berganti. Data dari akun sebelumnya tidak ditampilkan."
     );
@@ -111,11 +116,15 @@ export async function api<T>(
     } catch {
       /* Non-JSON failures retain the generic message. */
     }
+    if (!unchanged())
+      throw new SessionChangedError(
+        "Akun berganti. Data dari akun sebelumnya tidak ditampilkan."
+      );
     throw new ApiError(response.status, details);
   }
   if (format === "download") {
     const blob = await response.blob();
-    if (credential !== token())
+    if (!unchanged())
       throw new SessionChangedError(
         "Akun berganti. Data dari akun sebelumnya tidak ditampilkan."
       );
@@ -128,7 +137,7 @@ export async function api<T>(
     } as T;
   }
   const data = (await response.json()) as T;
-  if (credential !== token())
+  if (!unchanged())
     throw new SessionChangedError(
       "Akun berganti. Data dari akun sebelumnya tidak ditampilkan."
     );
@@ -180,7 +189,7 @@ export async function logout() {
 export function safeReturn(value: unknown) {
   if (
     typeof value !== "string" ||
-    !/^\/(overview|visits|outlets|directory|supervisor-assignments|users|master\/sales-force)(\/|\?|$)/.test(
+    !/^\/(overview|visits|stock-reports|outlets|directory|supervisor-assignments|users|master\/sales-force)(\/|\?|$)/.test(
       value
     ) ||
     value.includes("\\") ||
@@ -190,6 +199,9 @@ export function safeReturn(value: unknown) {
   return value;
 }
 export const roleLabel = (role: Account["role"]) =>
-  ({ admin: "Admin", supervisor: "Supervisor", sales_force: "Sales Force" })[
-    role
-  ];
+  ({
+    owner: "Owner",
+    admin: "Admin",
+    supervisor: "Supervisor",
+    sales_force: "Sales Force",
+  })[role];

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
-test("ambiguous create RPC transport failure is acknowledged without retry or raw error leakage", async (t) => {
+test("ambiguous operational RPC failure is acknowledged without retry, legacy CRUD dispatch or raw error leakage", async (t) => {
   const bundle = await build({
     entryPoints: [
       fileURLToPath(new URL("../../bot/src/index.ts", import.meta.url)),
@@ -27,11 +27,12 @@ test("ambiguous create RPC transport failure is acknowledged without retry or ra
           compatibilityDate: "2026-11-02",
           // Test-only named binding fault injector, never deployed or configured by env.
           script: `import { WorkerEntrypoint } from 'cloudflare:workers';
-        let calls = 0;
+        let calls=0,legacyCreates=0;
         export class BotIdentity extends WorkerEntrypoint {
-          async createOutlet() { calls++; throw new Error('sensitive database failure'); }
+          async telegram(){calls++;throw new Error('sensitive database failure');}
+          async createOutlet(){legacyCreates++;throw new Error('unsafe legacy dispatch');}
         }
-        export default { fetch() { return Response.json({ calls }); } };`,
+        export default {fetch(){return Response.json({calls,legacyCreates});}};`,
         },
         {
           name: "bot",
@@ -104,5 +105,6 @@ test("ambiguous create RPC transport failure is acknowledged without retry or ra
   const api = await mf.getWorker("fault-api");
   assert.deepEqual(await (await api.fetch("https://test/")).json(), {
     calls: 1,
+    legacyCreates: 0,
   });
 });

@@ -1,3 +1,4 @@
+import { isAdministrator } from "@sales-visit/contracts";
 import type {
   OperationalSummary,
   WebSchedulePage,
@@ -31,6 +32,7 @@ import { LoginPage } from "@/features/auth/pages/login-page";
 import { WorkspacePage } from "@/features/auth/pages/workspace-page";
 import {
   ApiError,
+  accountCacheKey,
   api,
   currentAccount,
   restoreSession,
@@ -41,22 +43,27 @@ import {
   type DirectoryKind,
 } from "@/features/directory/directory-data";
 import { DirectoryPage } from "@/features/directory/pages/directory-page";
+import { productSearch } from "@/features/directory/product-data";
 import {
   loadOutletDetail,
   loadOutletDirectory,
   validOffset,
+  directorySearch,
+  detailSearch,
 } from "@/features/outlets/lib/outlet-data";
 import { OutletDetailPage } from "@/features/outlets/pages/outlet-detail-page";
 import { OutletsPage } from "@/features/outlets/pages/outlets-page";
 import { loadOverview } from "@/features/overview/lib/overview-data";
 import { OverviewPage } from "@/features/overview/pages/overview-page";
 import {
+  loadMemberDetail,
+  memberDetailSearch,
   loadMaster,
   masterSearch,
 } from "@/features/sales-force-management/data";
+import { SalesForceDetailPage } from "@/features/sales-force-management/detail-page";
 import { SalesForceManagementPage } from "@/features/sales-force-management/page";
-import { StockDetailPage } from "@/features/stock-reports/pages/stock-detail-page";
-import { StockEntryPage } from "@/features/stock-reports/pages/stock-entry-page";
+import { ReportCompatibilityPage } from "@/features/stock-reports/pages/report-compatibility-page";
 import { AssignmentsPage } from "@/features/supervisor-assignments/pages/assignments-page";
 import { loadUsers, userSearch } from "@/features/user-management/data";
 import { UserManagementPage } from "@/features/user-management/page";
@@ -64,9 +71,17 @@ import {
   validateVisitSearch,
   type VisitFilters,
 } from "@/features/visits/lib/filter-visits";
+import {
+  loadSchedules,
+  scheduleSearch,
+  type ScheduleSearch,
+} from "@/features/visits/lib/schedule-data";
 import { loadVisits, loadVisit } from "@/features/visits/lib/visit-reads";
 import { NewVisitPage } from "@/features/visits/pages/new-visit-page";
-import { SchedulesPage } from "@/features/visits/pages/schedules-page";
+import {
+  SchedulesPage,
+  SchedulesPending,
+} from "@/features/visits/pages/schedules-page";
 import { VisitDetailPage } from "@/features/visits/pages/visit-detail-page";
 import { VisitsPage } from "@/features/visits/pages/visits-page";
 
@@ -175,56 +190,92 @@ const workspaceRoute = createRoute({
 const schedulesRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/schedules",
-  validateSearch: (
-    search: SearchSchemaInput & { weekday?: string; after?: string; q?: string }
-  ) => ({
-    weekday:
-      typeof search.weekday === "string" &&
-      /^(today|all|[1-7])$/.test(search.weekday)
-        ? search.weekday
-        : "today",
-    after: typeof search.after === "string" ? search.after : "",
-    q: typeof search.q === "string" ? search.q.slice(0, 200) : "",
-  }),
-  loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => {
-    const weekday =
-      deps.weekday === "today"
-        ? String(new Date(Date.now() + 7 * 3600000).getUTCDay() || 7)
-        : deps.weekday;
-    const q = new URLSearchParams({
-      ...(weekday === "all" ? {} : { weekday }),
-      ...(deps.after ? { after: deps.after } : {}),
-      ...(deps.q.trim() ? { q: deps.q.trim() } : {}),
-    });
-    return api<WebSchedulePage>(`/schedules?${q}`);
-  },
-  pendingComponent: OperationalPending,
+  validateSearch: (search: SearchSchemaInput & Partial<ScheduleSearch>) =>
+    scheduleSearch(search),
+  loaderDeps: ({ search }) => ({ ...search, scope: accountCacheKey() }),
+  loader: ({ deps, abortController }) =>
+    // loaderDeps may run before the parent has restored the session on a
+    // cold load. Resolve role here, after the authenticated beforeLoad.
+    loadSchedules(
+      deps,
+      currentAccount()?.role === "sales_force",
+      abortController.signal
+    ),
+  pendingComponent: SchedulesPending,
   errorComponent: OperationalError,
   component: SchedulesPage,
 });
 const stockEntryRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/stock-reports/new",
-  component: StockEntryPage,
   beforeLoad: () => {
-    if (currentAccount()?.role !== "sales_force")
-      throw redirect({ to: "/overview", replace: true });
+    throw redirect({ to: "/visits/new", replace: true });
   },
 });
 const stockDetailRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/stock-reports/$reportId",
-  loader: ({ params }) =>
-    orNotFound(
+  loader: async ({ params, abortController }) => {
+    const scope = accountCacheKey(),
+      signal = abortController.signal;
+    const report = await orNotFound(
       api<NamedStockReport>(
-        `/stock-reports/${encodeURIComponent(params.reportId)}`
+        `/stock-reports/${encodeURIComponent(params.reportId)}`,
+        { signal }
       )
-    ),
+    );
+    try {
+      await api(
+        `/outlets/${encodeURIComponent(report.outletId)}?view=monitoring&tab=visits`,
+        { signal }
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404)
+        return { report, scope };
+      throw error;
+    }
+    throw redirect({
+      to: "/outlets/$outletId",
+      params: { outletId: report.outletId },
+      search: { tab: "stock" },
+      replace: true,
+    });
+  },
+  component: ReportCompatibilityPage,
   pendingComponent: OperationalPending,
   errorComponent: OperationalError,
   notFoundComponent: NotFoundPage,
-  component: StockDetailPage,
+});
+const legacyStocksRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: "/stock-reports",
+  validateSearch: (search: SearchSchemaInput & { outletId?: string }) => ({
+    outletId:
+      typeof search.outletId === "string" && search.outletId.length <= 256
+        ? search.outletId
+        : "",
+  }),
+  beforeLoad: async ({ search, abortController }) => {
+    if (search.outletId) {
+      try {
+        await api(
+          `/outlets/${encodeURIComponent(search.outletId)}?view=monitoring&tab=visits`,
+          { signal: abortController.signal }
+        );
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404)
+          throw redirect({ to: "/outlets", search: {}, replace: true });
+        throw error;
+      }
+      throw redirect({
+        to: "/outlets/$outletId",
+        params: { outletId: search.outletId },
+        search: { tab: "stock" },
+        replace: true,
+      });
+    }
+    throw redirect({ to: "/outlets", search: {}, replace: true });
+  },
 });
 const overviewRoute = createRoute({
   getParentRoute: () => dashboardRoute,
@@ -238,8 +289,9 @@ const visitsRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/visits",
   validateSearch: visitSearch,
-  loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => loadVisits(deps),
+  loaderDeps: ({ search }) => ({ ...search, scope: accountCacheKey() }),
+  loader: ({ deps, abortController }) =>
+    loadVisits(deps, abortController.signal),
   pendingComponent: OperationalPending,
   errorComponent: OperationalError,
   component: VisitsPage,
@@ -258,10 +310,16 @@ const detailRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/visits/$visitId",
   validateSearch: (
-    search: SearchSchemaInput & Partial<VisitFilters> & { submitted?: boolean }
+    search: SearchSchemaInput &
+      Partial<VisitFilters> & { submitted?: boolean; outletReturn?: string }
   ) => ({
     ...validateVisitSearch(search),
     submitted: search.submitted === true,
+    outletReturn:
+      typeof search.outletReturn === "string" &&
+      search.outletReturn.length <= 4096
+        ? search.outletReturn
+        : "",
   }),
   loader: ({ params }) => orNotFound(loadVisit(params.visitId)),
   pendingComponent: OperationalPending,
@@ -273,19 +331,41 @@ const directoryRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/directory",
   beforeLoad: ({ search }) => {
-    if (
-      currentAccount()?.role === "sales_force" &&
-      search.kind === "sales-force"
-    )
-      throw redirect({ to: "/workspace", replace: true });
+    if (search.kind === "stock-reports")
+      throw redirect({
+        to: "/stock-reports",
+        search: { outletId: search.outletId ?? "" },
+        replace: true,
+      });
+    if (search.kind === "sales-force") {
+      if (isAdministrator(currentAccount()?.role))
+        throw redirect({
+          to: "/master/sales-force",
+          search: { q: search.q, after: "" },
+          replace: true,
+        });
+      throw redirect({
+        to:
+          currentAccount()?.role === "sales_force" ? "/workspace" : "/overview",
+        replace: true,
+      });
+    }
   },
   validateSearch: (
     search: SearchSchemaInput & {
       kind?: DirectoryKind;
+      outletId?: string;
       q?: string;
       offset?: number;
+      status?: string;
+      sort?: string;
+      direction?: string;
+      page?: number;
     }
   ) => ({
+    ...(typeof search.outletId === "string" && search.outletId.length <= 256
+      ? { outletId: search.outletId }
+      : {}),
     kind: (["sales-force", "products", "stock-reports"].includes(
       search.kind ?? ""
     )
@@ -293,9 +373,11 @@ const directoryRoute = createRoute({
       : "sales-force") as DirectoryKind,
     q: typeof search.q === "string" ? search.q.slice(0, 200) : "",
     offset: validOffset(search.offset),
+    ...productSearch(search),
   }),
   loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => loadDirectory(deps.kind, deps.q, deps.offset),
+  loader: ({ deps, abortController }) =>
+    loadDirectory(deps.kind, deps.q, deps.offset, deps, abortController.signal),
   pendingComponent: OperationalPending,
   errorComponent: OperationalError,
   component: DirectoryPage,
@@ -305,7 +387,7 @@ const usersRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/users",
   beforeLoad: () => {
-    if (currentAccount()?.role !== "admin")
+    if (!isAdministrator(currentAccount()?.role))
       throw redirect({ to: "/overview", replace: true });
   },
   validateSearch: userSearch,
@@ -320,15 +402,47 @@ const salesForceMasterRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/master/sales-force",
   beforeLoad: () => {
-    if (currentAccount()?.role !== "admin")
+    if (!isAdministrator(currentAccount()?.role))
       throw redirect({ to: "/overview", replace: true });
   },
-  validateSearch: masterSearch,
-  loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => loadMaster(deps),
+  validateSearch: (
+    input: SearchSchemaInput & {
+      q?: string;
+      after?: string;
+      account?: string;
+      supervisor?: string;
+      outlet?: string;
+      page?: number;
+    }
+  ) => masterSearch(input),
+  loaderDeps: ({ search }) => ({ ...search, scope: accountCacheKey() }),
+  loader: ({ deps, abortController }) =>
+    loadMaster(masterSearch(deps), abortController.signal),
+  staleTime: 0,
+  gcTime: 0,
+  preload: false,
   pendingComponent: OperationalPending,
   errorComponent: OperationalError,
   component: SalesForceManagementPage,
+});
+
+const salesForceDetailRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: "/master/sales-force/detail",
+  beforeLoad: () => {
+    if (!isAdministrator(currentAccount()?.role))
+      throw redirect({ to: "/overview", replace: true });
+  },
+  validateSearch: memberDetailSearch,
+  loaderDeps: ({ search }) => ({ ...search, scope: accountCacheKey() }),
+  loader: ({ deps, abortController }) =>
+    loadMemberDetail(deps.id, deps, abortController.signal),
+  pendingComponent: OperationalPending,
+  errorComponent: OperationalError,
+  component: SalesForceDetailPage,
+  staleTime: 0,
+  gcTime: 0,
+  preload: false,
 });
 
 const assignmentsRoute = createRoute({
@@ -340,14 +454,14 @@ const assignmentsRoute = createRoute({
 const outletsRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/outlets",
-  validateSearch: (
-    search: SearchSchemaInput & { q?: string; offset?: number }
-  ) => ({
-    q: typeof search.q === "string" ? search.q.slice(0, 200) : "",
-    offset: validOffset(search.offset),
-  }),
-  loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => loadOutletDirectory(deps.q, deps.offset),
+  validateSearch: (search: SearchSchemaInput & Record<string, unknown>) =>
+    directorySearch(search),
+  loaderDeps: ({ search }) => ({ ...search, scope: accountCacheKey() }),
+  staleTime: 0,
+  preloadStaleTime: 0,
+  gcTime: 0,
+  loader: ({ deps, abortController }) =>
+    loadOutletDirectory(deps, abortController.signal),
   pendingComponent: OperationalPending,
   errorComponent: OperationalError,
   component: OutletsPage,
@@ -355,17 +469,14 @@ const outletsRoute = createRoute({
 const outletDetailRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: "/outlets/$outletId",
-  validateSearch: (
-    search: SearchSchemaInput & { visitOffset?: number; reportOffset?: number }
-  ) => ({
-    visitOffset: validOffset(search.visitOffset),
-    reportOffset: validOffset(search.reportOffset),
-  }),
-  loaderDeps: ({ search }) => search,
-  loader: ({ params, deps }) =>
-    orNotFound(
-      loadOutletDetail(params.outletId, deps.visitOffset, deps.reportOffset)
-    ),
+  validateSearch: (search: SearchSchemaInput & Record<string, unknown>) =>
+    detailSearch(search),
+  loaderDeps: ({ search }) => ({ ...search, scope: accountCacheKey() }),
+  staleTime: 0,
+  preloadStaleTime: 0,
+  gcTime: 0,
+  loader: ({ params, deps, abortController }) =>
+    orNotFound(loadOutletDetail(params.outletId, deps, abortController.signal)),
   pendingComponent: OperationalPending,
   errorComponent: OperationalError,
   component: OutletDetailPage,
@@ -379,12 +490,14 @@ export const router = createRouter({
     dashboardRoute.addChildren([
       workspaceRoute,
       schedulesRoute,
+      legacyStocksRoute,
       stockEntryRoute,
       stockDetailRoute,
       overviewRoute,
       assignmentsRoute,
       usersRoute,
       salesForceMasterRoute,
+      salesForceDetailRoute,
       visitsRoute,
       newVisitRoute,
       detailRoute,

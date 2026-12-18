@@ -1,20 +1,21 @@
 import {
-  ArrowRightIcon,
   ClipboardTextIcon,
   MagnifyingGlassIcon,
   FileXlsIcon,
 } from "@phosphor-icons/react";
-import { formatRupiah, type VisitListItem } from "@sales-visit/contracts";
+import { VISIT_PAGE_SIZE, VISIT_MAX_OFFSET } from "@sales-visit/contracts";
 import {
   Link,
   useLoaderData,
   useNavigate,
   useSearch,
+  useRouterState,
 } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
-import { ChannelBadge } from "@/components/channel-badge";
-import { ReadPagination } from "@/components/read-pagination";
+import { NumberedPagination } from "@/components/data-table-controls";
+import { DebouncedSearchInput } from "@/components/debounced-search-input";
+import { OperationalPending } from "@/components/operational-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,55 +25,40 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { api, ApiError, type DownloadFile } from "@/features/auth/session";
-import { useAccount } from "@/features/auth/session";
+  api,
+  ApiError,
+  accountCacheKey,
+  useAccount,
+  type DownloadFile,
+} from "@/features/auth/session";
 import { FilterSelect } from "@/features/visits/components/filter-select";
-import type { VisitFilters } from "@/features/visits/lib/filter-visits";
+import { VisitTable } from "@/features/visits/components/visit-table";
+import {
+  validateVisitSearch,
+  type VisitFilters,
+} from "@/features/visits/lib/filter-visits";
 import { visitFilterQuery } from "@/features/visits/lib/visit-reads";
-
-function visitContext(visit: VisitListItem) {
-  return {
-    outlet: visit.outlet ?? { id: visit.outletId, name: visit.outletId },
-    member: visit.member ?? {
-      id: visit.salesForceId,
-      name: visit.salesForceId,
-    },
-    reports: { length: visit.stockReportCount },
-  };
-}
-import { formatTime } from "@/lib/formatters";
 
 export function VisitsPage() {
   const own = useAccount()?.role === "sales_force";
-  const filters = useSearch({ from: "/dashboard/visits" });
+  const filters = validateVisitSearch(useSearch({ from: "/dashboard/visits" }));
   const navigate = useNavigate({ from: "/visits" });
   const data = useLoaderData({ from: "/dashboard/visits" });
-  const results = data.items;
+  const loading = useRouterState({ select: (state) => state.isLoading });
+  const requested = useRouterState({
+    select: (state) => state.location.search,
+  });
+  const requestedFilters = validateVisitSearch(requested);
+  const results = loading ? [] : data.items;
   const [exporting, setExporting] = useState(false),
     [exportMessage, setExportMessage] = useState("");
+  const [searchReset, setSearchReset] = useState(0);
   const exportBusy = useRef(false);
+  if (data.scope !== accountCacheKey()) return <OperationalPending />;
   const exportExcel = async () => {
     if (exportBusy.current) return;
     setExportMessage("");
@@ -85,6 +71,7 @@ export function VisitsPage() {
     exportBusy.current = true;
     setExporting(true);
     try {
+      // Filters only: list sort/offset must never alter the export contract.
       const file = await api<DownloadFile>(
         `/visits/export.xlsx?${visitFilterQuery(filters)}`,
         {},
@@ -97,8 +84,8 @@ export function VisitsPage() {
         )
       )
         throw new Error("Invalid Excel response");
-      const url = URL.createObjectURL(file.blob);
-      const anchor = document.createElement("a");
+      const url = URL.createObjectURL(file.blob),
+        anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = file.filename;
       try {
@@ -115,7 +102,8 @@ export function VisitsPage() {
           ? (error.details as { error?: string } | null)
           : null;
       setExportMessage(
-        detail?.error ?? "Ekspor gagal. Periksa koneksi lalu coba lagi."
+        detail?.error ??
+          "Ekspor belum berhasil. Periksa koneksi lalu coba lagi."
       );
     } finally {
       exportBusy.current = false;
@@ -132,9 +120,17 @@ export function VisitsPage() {
       replace: true,
       resetScroll: false,
     });
-  const reset = () =>
+  const reset = () => {
+    setSearchReset((value) => value + 1);
     void navigate({ search: {}, replace: true, resetScroll: false });
-  const filtered = Object.values(filters).some(Boolean);
+  };
+  const filtered =
+    Object.entries(filters).some(
+      ([key, value]) =>
+        !["sort", "direction", "offset"].includes(key) && !!value
+    ) ||
+    filters.sort !== "visitedAt" ||
+    filters.direction !== "desc";
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -145,13 +141,14 @@ export function VisitsPage() {
           Kunjungan
         </h1>
         <p className="text-muted-foreground max-w-2xl text-sm">
-          Laporan kunjungan Sales Force dari Dashboard Web dan Telegram Bot.
+          Tinjau kunjungan Outlet yang dilaporkan Sales Force melalui Dashboard
+          Web dan Telegram Bot.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
-          disabled={exporting}
+          disabled={exporting || loading}
           aria-busy={exporting}
           onClick={() => void exportExcel()}
         >
@@ -168,7 +165,7 @@ export function VisitsPage() {
         )}
       </div>
       {exportMessage && <p role="status">{exportMessage}</p>}
-      <Card>
+      <Card className="min-w-0">
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>Aktivitas kunjungan</CardTitle>
@@ -176,20 +173,26 @@ export function VisitsPage() {
               {data.total.toLocaleString("id-ID")} kunjungan
             </Badge>
           </div>
-          <CardDescription>Waktu dalam WIB</CardDescription>
+          <CardDescription>Data operasional · Waktu dalam WIB</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-5">
+        <CardContent
+          className="flex min-w-0 flex-col gap-5"
+          aria-busy={loading}
+        >
           <FieldGroup className="gap-4">
             <Field>
               <FieldLabel htmlFor="visit-search" className="sr-only">
                 Cari kunjungan
               </FieldLabel>
               <InputGroup>
-                <InputGroupInput
+                <DebouncedSearchInput
+                  key={searchReset}
+                  grouped
                   id="visit-search"
+                  maxLength={200}
                   placeholder="Cari ID atau nama Outlet, ID kunjungan, atau catatan"
-                  value={filters.q}
-                  onChange={(event) => update("q", event.target.value)}
+                  value={requestedFilters.q}
+                  onValueChange={(value) => update("q", value)}
                 />
                 <InputGroupAddon>
                   <MagnifyingGlassIcon />
@@ -214,7 +217,7 @@ export function VisitsPage() {
                     <Input
                       id={key}
                       list={`${key}-options`}
-                      value={filters[key]}
+                      value={requestedFilters[key]}
                       onChange={(event) => update(key, event.target.value)}
                       placeholder="Semua"
                     />
@@ -234,7 +237,7 @@ export function VisitsPage() {
               <FilterSelect
                 id="channel"
                 label="Kanal pelaporan"
-                value={filters.channel}
+                value={requestedFilters.channel}
                 onChange={(value) => update("channel", value)}
                 options={[
                   { value: "web", label: "Dashboard Web" },
@@ -244,7 +247,7 @@ export function VisitsPage() {
               <FilterSelect
                 id="stock"
                 label="Laporan stok"
-                value={filters.stock}
+                value={requestedFilters.stock}
                 onChange={(value) => update("stock", value)}
                 options={[
                   { value: "with", label: "Dengan laporan stok" },
@@ -254,7 +257,7 @@ export function VisitsPage() {
               <FilterSelect
                 id="reportingWeek"
                 label="Periode laporan"
-                value={filters.reportingWeek}
+                value={requestedFilters.reportingWeek}
                 onChange={(value) => update("reportingWeek", value)}
                 options={[1, 2, 3, 4].map((week) => ({
                   value: String(week),
@@ -264,7 +267,7 @@ export function VisitsPage() {
               <FilterSelect
                 id="reportingMonth"
                 label="Bulan laporan"
-                value={filters.reportingMonth}
+                value={requestedFilters.reportingMonth}
                 onChange={(value) => update("reportingMonth", value)}
                 options={Array.from({ length: 12 }, (_, i) => ({
                   value: String(i + 1),
@@ -280,9 +283,9 @@ export function VisitsPage() {
                 <FieldLabel htmlFor="reportingYear">Tahun laporan</FieldLabel>
                 <Input
                   id="reportingYear"
-                  key={filters.reportingYear}
+                  key={requestedFilters.reportingYear}
                   inputMode="numeric"
-                  defaultValue={filters.reportingYear}
+                  defaultValue={requestedFilters.reportingYear}
                   onBlur={(event) =>
                     update("reportingYear", event.target.value)
                   }
@@ -300,10 +303,14 @@ export function VisitsPage() {
                   <Input
                     id={key}
                     type="date"
-                    value={filters[key]}
-                    min={key === "dateTo" ? filters.dateFrom : undefined}
-                    max={key === "dateFrom" ? filters.dateTo : undefined}
-                    onChange={(e) => update(key, e.target.value)}
+                    value={requestedFilters[key]}
+                    min={
+                      key === "dateTo" ? requestedFilters.dateFrom : undefined
+                    }
+                    max={
+                      key === "dateFrom" ? requestedFilters.dateTo : undefined
+                    }
+                    onChange={(event) => update(key, event.target.value)}
                   />
                 </Field>
               ))}
@@ -312,192 +319,70 @@ export function VisitsPage() {
                 <Input
                   id="date"
                   type="date"
-                  value={filters.date}
+                  value={requestedFilters.date}
                   onChange={(event) => update("date", event.target.value)}
                 />
               </Field>
             </div>
           </FieldGroup>
-          <div className="flex min-h-8 items-center justify-between gap-2">
-            <p role="status" className="text-muted-foreground text-xs">
-              Menampilkan {results.length} dari {data.total} kunjungan · Terbaru
-              dahulu
-            </p>
-            {filtered && (
+          {filtered && (
+            <div className="flex justify-end">
               <Button variant="ghost" size="sm" onClick={reset}>
-                Reset filter
+                Hapus filter
               </Button>
-            )}
-          </div>
-          {results.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <MagnifyingGlassIcon />
-                </EmptyMedia>
-                <EmptyTitle>
-                  {filtered
-                    ? "Tidak ada kunjungan yang sesuai"
-                    : "Belum ada laporan kunjungan"}
-                </EmptyTitle>
-                <EmptyDescription>
-                  Coba kata kunci lain atau pilih Reset filter untuk melihat
-                  semua kunjungan.
-                </EmptyDescription>
-              </EmptyHeader>
-              <Button variant="outline" onClick={reset}>
-                Reset filter
-              </Button>
-            </Empty>
-          ) : (
-            <>
-              <div className="hidden md:block">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Outlet / kunjungan</TableHead>
-                      <TableHead>Sales Force</TableHead>
-                      <TableHead>Waktu kunjungan</TableHead>
-                      <TableHead>Saldo DigiPOS</TableHead>
-                      <TableHead>Periode / Total Belanja</TableHead>
-                      <TableHead>Kanal pelaporan</TableHead>
-                      <TableHead>Laporan stok</TableHead>
-                      <TableHead>
-                        <span className="sr-only">Detail</span>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {results.map((visit) => {
-                      const { outlet, member, reports } = visitContext(visit);
-                      return (
-                        <TableRow key={visit.id}>
-                          <TableCell>
-                            <Link
-                              className="font-medium underline-offset-4 hover:underline"
-                              to="/visits/$visitId"
-                              params={{ visitId: visit.id }}
-                              search={filters}
-                            >
-                              {outlet.name}
-                            </Link>
-                            <span className="text-muted-foreground mt-1 block text-xs">
-                              {visit.id} ·{" "}
-                              {visit.outlet?.businessId ?? visit.outletId}
-                            </span>
-                          </TableCell>
-                          <TableCell>{member.name}</TableCell>
-                          <TableCell className="tabular-nums">
-                            {formatTime(visit.visitedAt)}
-                          </TableCell>
-                          <TableCell>
-                            {visit.digiposBalance === undefined
-                              ? "—"
-                              : formatRupiah(visit.digiposBalance)}
-                          </TableCell>
-                          <TableCell>
-                            {visit.reportingWeek === undefined
-                              ? "—"
-                              : `Minggu ke-${visit.reportingWeek} · ${visit.reportingMonth}/${visit.reportingYear}`}
-                            <br />
-                            {visit.totalPurchase === undefined
-                              ? "—"
-                              : formatRupiah(visit.totalPurchase)}
-                          </TableCell>
-                          <TableCell>
-                            <ChannelBadge channel={visit.submissionChannel} />
-                          </TableCell>
-                          <TableCell>
-                            <Badge
-                              variant={reports.length ? "secondary" : "outline"}
-                            >
-                              {reports.length
-                                ? `${reports.length} laporan`
-                                : "Tidak ada"}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            <Button
-                              nativeButton={false}
-                              variant="ghost"
-                              render={
-                                <Link
-                                  to="/visits/$visitId"
-                                  params={{ visitId: visit.id }}
-                                  search={filters}
-                                  aria-label={`Lihat kunjungan ${visit.id}`}
-                                />
-                              }
-                            >
-                              Lihat detail{" "}
-                              <ArrowRightIcon data-icon="inline-end" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
-              <div className="flex flex-col gap-3 md:hidden">
-                {results.map((visit) => {
-                  const { outlet, member, reports } = visitContext(visit);
-                  return (
-                    <Link
-                      key={visit.id}
-                      to="/visits/$visitId"
-                      params={{ visitId: visit.id }}
-                      search={filters}
-                      className="focus-visible:outline-ring flex flex-col gap-3 rounded-lg border p-4 focus-visible:outline-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium">{outlet.name}</span>
-                        <ArrowRightIcon aria-hidden="true" />
-                      </div>
-                      <div className="text-muted-foreground text-xs">
-                        {visit.id} · {formatTime(visit.visitedAt)} WIB
-                      </div>
-                      <p className="text-sm">
-                        {member.name} ·{" "}
-                        {visit.outlet?.businessId ?? visit.outletId}
-                      </p>
-                      <p className="text-sm">
-                        Saldo DigiPOS:{" "}
-                        {visit.digiposBalance === undefined
-                          ? "—"
-                          : formatRupiah(visit.digiposBalance)}
-                      </p>
-                      <p className="text-sm">
-                        {visit.reportingWeek === undefined
-                          ? "Periode: —"
-                          : `Minggu ke-${visit.reportingWeek} · ${visit.reportingMonth}/${visit.reportingYear}`}{" "}
-                        ·{" "}
-                        {visit.totalPurchase === undefined
-                          ? "Belanja: —"
-                          : formatRupiah(visit.totalPurchase)}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <ChannelBadge channel={visit.submissionChannel} />
-                        <Badge variant="secondary">
-                          {reports.length} laporan stok
-                        </Badge>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </>
+            </div>
           )}
-          <ReadPagination
-            offset={Number(filters.offset || 0)}
-            count={results.length}
-            total={data.total}
-            onChange={(offset) => update("offset", String(offset))}
+          <VisitTable
+            rows={results}
+            filters={{
+              ...filters,
+              offset: data.offset ? String(data.offset) : "",
+            }}
+            loading={loading}
+            filtered={filtered}
+            onSort={(sort) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  sort,
+                  direction:
+                    previous.sort === sort && previous.direction === "asc"
+                      ? "desc"
+                      : "asc",
+                  offset: "",
+                }),
+                resetScroll: false,
+              })
+            }
           />
+          <NumberedPagination
+            page={data.offset / VISIT_PAGE_SIZE + 1}
+            pageSize={VISIT_PAGE_SIZE}
+            total={data.total}
+            count={results.length}
+            recordLabel="kunjungan"
+            navigationLabel="Halaman kunjungan"
+            pageLimit={VISIT_MAX_OFFSET / VISIT_PAGE_SIZE + 1}
+            onPage={(page) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  offset: String((page - 1) * VISIT_PAGE_SIZE),
+                }),
+                resetScroll: false,
+              })
+            }
+          />
+          {data.total > VISIT_MAX_OFFSET + VISIT_PAGE_SIZE && (
+            <p className="text-muted-foreground text-xs">
+              Batas penelusuran 100.000 offset. Persempit filter untuk
+              menjangkau hasil lainnya.
+            </p>
+          )}
           <p className="text-muted-foreground flex items-start gap-2 text-xs">
             <ClipboardTextIcon className="size-4 shrink-0" />
-            Laporan stok tidak wajib. Jumlahnya sesuai waktu pelaporan, bukan
-            stok terkini.
+            Laporan stok bersifat opsional dan mencatat jumlah pada waktu
+            pelaporan, bukan stok terkini.
           </p>
         </CardContent>
       </Card>

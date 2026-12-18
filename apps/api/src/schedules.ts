@@ -104,7 +104,7 @@ export class ScheduleOperations {
       "salesForceCode" in filter && typeof filter.salesForceCode === "string"
         ? filter.salesForceCode
         : null;
-    const codeScope = `(EXISTS (SELECT 1 FROM actor WHERE role = 'admin') OR EXISTS (
+    const codeScope = `(EXISTS (SELECT 1 FROM actor WHERE role IN ('owner','admin')) OR EXISTS (
       SELECT 1 FROM sales_force_supervisors a JOIN actor ON actor.userId = a.supervisor_user_id
       WHERE actor.role = 'supervisor' AND a.sales_force_id = sf.id))`;
     const codeMatch = `SELECT sf.id FROM sales_force sf WHERE sf.id = ? COLLATE NOCASE
@@ -113,14 +113,14 @@ export class ScheduleOperations {
     // Telegram targets must yield the same result, even when no plan matches.
     const target = `SELECT target_link.sales_force_id FROM (${verifiedLinks}) target_link
       WHERE target_link.telegram_user_id = ? AND (
-        EXISTS (SELECT 1 FROM actor WHERE role = 'admin') OR EXISTS (
+        EXISTS (SELECT 1 FROM actor WHERE role IN ('owner','admin')) OR EXISTS (
           SELECT 1 FROM sales_force_supervisors target_assignment JOIN actor
             ON actor.userId = target_assignment.supervisor_user_id
           WHERE actor.role = 'supervisor'
             AND target_assignment.sales_force_id = target_link.sales_force_id))`;
     const scope = own
       ? "s.sales_force_id = (SELECT salesForceId FROM actor)"
-      : `(EXISTS (SELECT 1 FROM actor WHERE role = 'admin') OR EXISTS (
+      : `(EXISTS (SELECT 1 FROM actor WHERE role IN ('owner','admin')) OR EXISTS (
           SELECT 1 FROM sales_force_supervisors assignment JOIN actor ON actor.userId = assignment.supervisor_user_id
           WHERE actor.role = 'supervisor' AND assignment.sales_force_id = s.sales_force_id))
         AND (? IS NULL OR s.sales_force_id = ?) AND (? IS NULL OR s.sales_force_id = (${target}))
@@ -199,7 +199,12 @@ export class ScheduleOperations {
     if (!parsed.success) return { ok: false, code: "invalid" };
     const { salesForceId, outletId, weekday } = parsed.data;
     const references = `EXISTS (SELECT 1 FROM sales_force WHERE id = ? AND (${dedicatedDemoSql} OR demo_only=0)) AND EXISTS (SELECT 1 FROM outlets WHERE id = ? AND (${dedicatedDemoSql} OR demo_only=0))`;
+    const batchId = crypto.randomUUID();
     const result = await planningBatch(this.db, actor, "admin", (guard) => [
+      {
+        sql: `INSERT INTO operational_write_context(id,actor_user_id,actor_role,batch_id) SELECT 1,userId,role,? FROM actor WHERE ${guard} AND ${references}`,
+        values: [batchId, salesForceId, outletId],
+      },
       {
         sql: `INSERT INTO visit_schedules (id, sales_force_id, outlet_id, weekday)
           SELECT ?, ?, ?, ? WHERE ${guard} AND ${references}
@@ -217,15 +222,19 @@ export class ScheduleOperations {
         sql: `SELECT 1 AS found WHERE ${guard} AND ${references}`,
         values: [salesForceId, outletId],
       },
+      {
+        sql: `DELETE FROM operational_write_context WHERE batch_id=?`,
+        values: [batchId],
+      },
     ]);
     if (!result.ok) return result;
     const row = visitScheduleSchema
       .optional()
-      .parse(result.data[0]!.results[0]);
+      .parse(result.data[1]!.results[0]);
     if (row) return { ok: true, data: row };
     return {
       ok: false,
-      code: result.data[1]!.results.length
+      code: result.data[2]!.results.length
         ? "duplicate"
         : "reference_not_found",
     };

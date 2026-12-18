@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { commandRegistry, validateRegistry } from "@sales-visit/contracts";
 import { build } from "esbuild";
 
 import { helpSections } from "../../bot/src/registration/help.ts";
@@ -9,7 +10,7 @@ import {
   commandMenu,
   syncCommandMenu,
 } from "../../bot/src/registration/menu.ts";
-const bundle = await build({
+const compiled = await build({
   entryPoints: [
     fileURLToPath(new URL("../../bot/src/commands.ts", import.meta.url)),
   ],
@@ -21,7 +22,7 @@ const bundle = await build({
 });
 const { installCommands } = await import(
   "data:text/javascript;base64," +
-    Buffer.from(bundle.outputFiles[0].text).toString("base64")
+    Buffer.from(compiled.outputFiles[0].text).toString("base64")
 );
 const handlers = new Set();
 installCommands(
@@ -30,44 +31,37 @@ installCommands(
     on() {},
     callbackQuery() {},
     command(name) {
+      assert.ok(!handlers.has(name), name);
       handlers.add(name);
     },
   },
   {}
 );
-const general = ["start", "help", "me"];
-const monitor = ["jadwalsales", "outlet", "detailsalesforce"];
-const reports = [
-  "summary",
-  "riwayatvisit",
-  "detailvisit",
-  "stockreport",
-  "detailstok",
-  "produk",
-];
-const assignments = ["supervisor", "penugasan"];
-const writes = [
-  "pending",
-  "user",
-  "approve",
-  "reject",
-  "setrole",
-  "disable",
-  "enable",
-  "templatepengguna",
-  "importpengguna",
-  "tambahoutlet",
-  "editoutlet",
-  "hapusoutlet",
-  "tambahjadwal",
-  "tambahsalesforce",
-  "editsalesforce",
-  "hapussalesforce",
-  "assignsupervisor",
-  "unassignsupervisor",
-];
-const visit = ["buatlaporankunjungan", "salesvisit", "konfirmasi", "batal"];
-const demoCommands = ["demo", "demo_login", "demo_status", "demo_logout"];
+const general = ["start", "help", "me"],
+  common = [
+    "website",
+    "ringkasan",
+    "target",
+    "belumvisit",
+    "outlet",
+    "produk",
+    "riwayat",
+    "riwayatstok",
+    "detailkunjungan",
+    "detailstok",
+  ],
+  monitor = ["salesforce", "jadwalsales"],
+  sf = [
+    "jadwal",
+    "kunjungan",
+    "laporanstok",
+    "draft",
+    "konfirmasi",
+    "batal",
+    "kembali",
+  ],
+  admin = ["pending", "approve", "reject", "user", "supervisor"],
+  demoCommands = ["demo", "demo_login", "demo_status", "demo_logout"];
 const account = (role, status = "active") => ({
   id: "u",
   telegramUserId: "900",
@@ -79,130 +73,123 @@ const account = (role, status = "active") => ({
   lastName: null,
   createdAt: 1,
 });
-function check(profile, demo, expected) {
-  const sections = helpSections(profile, demo),
-    text = sections.join("\n\n");
+function expected(role, readonly = false) {
+  return [
+    ...general,
+    ...common,
+    ...(role === "sales_force" ? sf : monitor),
+    ...(role === "supervisor" ? ["tim"] : []),
+    ...(["owner", "admin"].includes(role)
+      ? admin.filter((c) => !readonly || !["approve", "reject"].includes(c))
+      : []),
+  ];
+}
+function check(profile, demo, names) {
+  const text = helpSections(profile, demo).join("\n\n"),
+    menu = commandMenu(profile, demo ?? { ok: false, code: "disabled" });
   assert.ok(text.length > 0 && text.length < 4096);
-  const commands = [...text.matchAll(/^\/(\w+)\b/gm)].map((match) => match[1]);
-  assert.deepEqual(commands.toSorted(), expected.toSorted());
-  for (const name of commands) assert.ok(handlers.has(name), name);
-  const menu = commandMenu(profile, demo ?? { ok: false, code: "disabled" });
-  assert.deepEqual(
-    menu.map((entry) => entry.command).toSorted(),
-    expected.toSorted()
-  );
+  assert.doesNotMatch(text, /\b(?:APP_ENV|DEMO_AUTH_ENABLED)\b/);
+  const listed = [...text.matchAll(/^\/(\w+)\b/gm)].map((m) => m[1]);
+  assert.deepEqual(listed.toSorted(), names.toSorted());
+  assert.deepEqual(menu.map((c) => c.command).toSorted(), names.toSorted());
+  for (const name of listed) assert.ok(handlers.has(name), name);
   assert.ok(
     menu.every(
-      (entry) =>
-        /^[a-z0-9_]{1,32}$/.test(entry.command) &&
-        entry.description.length <= 256
+      (c) =>
+        /^[a-z0-9_]{1,32}$/.test(c.command) &&
+        c.description.length > 0 &&
+        c.description.length <= 256
     )
   );
-  assert.doesNotMatch(text, /\b(?:APP_ENV|DEMO_AUTH_ENABLED)\b/);
+  for (const d of commandRegistry) {
+    if (d.web || d.contextual)
+      assert.ok(!listed.includes(d.command), d.command);
+    for (const alias of d.aliases ?? []) {
+      assert.ok(handlers.has(alias));
+      assert.ok(!listed.includes(alias));
+    }
+  }
+  return text;
 }
-test("minimal help lists only registered handlers authorized for each effective role/status", () => {
-  for (const removed of [
+test("central registry validates all canonical names/aliases and role/status help never advertises retired handlers", () => {
+  assert.doesNotThrow(() => validateRegistry());
+  assert.throws(() =>
+    validateRegistry([...commandRegistry, commandRegistry[0]])
+  );
+  assert.throws(() =>
+    validateRegistry([{ ...commandRegistry[0], description: "" }])
+  );
+  check(null, undefined, [...general, "register"]);
+  for (const status of ["pending", "disabled", "rejected"])
+    check(account("admin", status), undefined, general);
+  for (const role of ["owner", "admin", "supervisor", "sales_force"])
+    check(account(role), undefined, expected(role));
+  for (const name of [
     "outletinternal",
     "outlets",
     "users",
     "supervisors",
-    "salesforce",
     "dashboard",
     "carioutlet",
     "editoutletinternal",
     "hapusoutletinternal",
   ])
-    assert.ok(!handlers.has(removed), removed);
-  check(null, undefined, [...general, "register"]);
-  for (const status of ["pending", "disabled", "rejected"])
-    check(account("admin", status), undefined, general);
-  check(account("admin"), undefined, [
-    ...general,
-    ...monitor,
-    ...reports,
-    ...assignments,
-    ...writes,
-  ]);
-  check(account("supervisor"), undefined, [...general, ...monitor, ...reports]);
-  check(account("sales_force"), undefined, [
-    ...general,
-    "jadwal",
-    "outlet",
-    ...reports,
-    ...visit,
-  ]);
+    assert.ok(!handlers.has(name));
+  for (const d of commandRegistry.filter((entry) => entry.web))
+    assert.ok(
+      !handlers.has(d.command),
+      "retired mutations are intercepted without registered CRUD handlers"
+    );
 });
-test("Demo role overrides real Admin; only SF visit simulation is advertised", () => {
+test("effective Demo persona overrides real Owner/Admin; readonly, writable, expired and unavailable menus are distinct", () => {
   check(account("admin"), { ok: true, data: null }, [
-    ...general,
-    ...monitor,
-    ...reports,
-    ...assignments,
-    ...writes,
+    ...expected("admin"),
     ...demoCommands,
   ]);
-  check(
-    account("admin"),
-    {
-      ok: true,
-      data: {
-        account: {
-          id: "demo-admin",
-          name: "Demo",
-          role: "admin",
-          salesForceId: null,
+  for (const role of ["owner", "admin", "supervisor", "sales_force"])
+    for (const writable of [true, false]) {
+      const demo = {
+        ok: true,
+        data: {
+          account: {
+            id: "selected",
+            name: "Demo",
+            role,
+            salesForceId: role === "sales_force" ? "sf" : null,
+          },
+          expiresAt: Date.now() + 3600000,
+          ...(writable ? { writable: true } : {}),
         },
-        expiresAt: Date.now() + 3600000,
-        writable: true,
-      },
-    },
-    [
-      ...general,
-      ...monitor,
-      ...reports,
-      ...assignments,
-      ...writes,
-      ...demoCommands,
-      "tambahakundemo",
-    ]
-  );
-  for (const role of ["admin", "supervisor", "sales_force"]) {
-    const selected = {
-      ok: true,
-      data: {
-        account: { id: "selected", name: "Demo", role, salesForceId: "sf" },
-        expiresAt: Date.now() + 3600000,
-      },
-    };
-    const expected = [
-      ...general,
-      ...demoCommands,
-      ...reports,
-      ...(role === "sales_force" ? ["jadwal", "outlet", ...visit] : monitor),
-      ...(role === "admin"
-        ? [...assignments, "pending", "user", "templatepengguna"]
-        : []),
-    ];
-    check(role === "supervisor" ? null : account("admin"), selected, expected);
-  }
-  check(account("admin"), { ok: false, code: "expired" }, [
-    ...general,
-    ...demoCommands,
-  ]);
+      };
+      const names = [...expected(role, !writable), ...demoCommands];
+      const text = check(account("owner"), demo, names);
+      check(null, demo, names);
+      if (!writable) assert.match(text, /simulasi[\s\S]*tidak disimpan/i);
+      if (role !== "sales_force") assert.doesNotMatch(text, /^\/kunjungan /m);
+    }
+  for (const code of ["expired", "unavailable"])
+    check(account("admin"), { ok: false, code }, [...general, ...demoCommands]);
 });
-test("command menu synchronization is private-chat scoped, role-aware and nonfatal", async () => {
-  const calls = [];
-  const ctx = {
-    chat: { id: 900, type: "private" },
-    from: { id: 900 },
-    api: { setMyCommands: async (...args) => calls.push(args) },
-  };
+test("private-chat command menu sync advertises canonicals only, rejects other chat/sender scopes and survives Telegram failure", async () => {
+  const calls = [],
+    ctx = {
+      chat: { id: 900, type: "private" },
+      from: { id: 900 },
+      api: { setMyCommands: async (...a) => calls.push(a) },
+    };
   await syncCommandMenu(ctx, account("sales_force"), {
     ok: false,
     code: "disabled",
   });
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0][1], { scope: { type: "chat", chat_id: 900 } });
+  assert.ok(calls[0][0].some((c) => c.command === "kunjungan"));
+  assert.ok(calls[0][0].some((c) => c.command === "laporanstok"));
+  assert.ok(
+    !calls[0][0].some((c) =>
+      ["salesvisit", "buatlaporankunjungan"].includes(c.command)
+    )
+  );
   await syncCommandMenu(
     { ...ctx, chat: { id: 900, type: "group" } },
     account("sales_force"),
@@ -218,7 +205,7 @@ test("command menu synchronization is private-chat scoped, role-aware and nonfat
       ...ctx,
       api: {
         setMyCommands: async () => {
-          throw new Error("network");
+          throw Error("network");
         },
       },
     },

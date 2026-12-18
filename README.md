@@ -9,7 +9,58 @@ workspace includes scoped metrics, schedules, histories and stock reporting.
 See [Sales workspace](docs/sales-workspace.md) and the current
 [dedicated demo database architecture and operator runbook](docs/demo-database.md).
 The existing `sales-visit-dev` DB is production-critical; demo business data uses
-`sales-visit-demo`. Remote release is blocked until its owner-provided UUID is set.
+independent `sales-visit-demo`. Latest main includes both UUIDs; remote activation
+still requires explicit owner approval and verification.
+
+## Owner and combined reporting
+
+Web and Telegram Visit creation now include optional product-level Stock Reports
+in one atomic submission. Visits also expose complete linked stock and authorized
+unlinked history; standalone stock pages redirect into reporting. Searches use a
+shared 300ms debounce. `owner` inherits Admin capabilities and manages protected
+accounts subject to per-realm last-active-Owner protection. Verified original
+bootstrap Admin upgrade retains identity, relationships and the old receipt.
+Use `ID_TELEGRAM_OWNER_PERTAMA=871331604`, not the old variable. See the
+[current feature/migration/operator runbook](docs/owner-reporting.md) and
+[implementation checkpoint](docs/owner-reporting-progress.md). Migration 0022 is
+required in both active D1s; no remote migration/deployment is performed here.
+
+Existing verified real Admins without bootstrap history now authenticate without
+being promoted. See [legacy Owner recovery](docs/legacy-owner-recovery.md) for the
+separate two-approver, fresh-identity-proof recovery CLI and additive migration 0023. Remote recovery is disabled until the reviewed account/key policy is pinned;
+there is no public override or fabricated historical receipt.
+
+## Schedule and product management
+
+Jadwal Kunjungan now supports delegated Supervisor planning, bounded bulk previews,
+edit/delete and weekly workload distribution. Daftar Produk adds Owner/Admin
+create/rename/deactivate/reactivate, with active-product eligibility enforced for
+new Web/Bot reports and immutable mutation audits. See the
+[delivery, security, migration and separately authorized release runbook](docs/schedule-product-management-delivery.md).
+Forward migration 0024 is required in **both** D1s before API → Bot → Web release;
+no remote action was performed here.
+
+## Sales Force console
+
+Kelola Sales Force is the single administrative Sales Force destination, with
+server-backed summaries/filters, member details, integrated Supervisor management
+and grouped outlet weekday editing/removal/transfer. The product directory and
+Penugasan Supervisor page remain available. This extension reuses the existing
+schedule/audit schema and requires no new migration. See the
+[implementation, tests and operator acceptance guide](docs/sales-force-console-delivery.md).
+
+## Telegram operational console
+
+The Bot now uses a typed Indonesian command registry, compatible legacy aliases,
+role/Demo-aware dashboards, durable search/navigation, persisted Visit completion,
+and an editable draft/product picker. `/laporanstok` submits an independent Stock
+Report without creating a Visit. Administrative chat writes redirect to existing
+Web management; registration and explicit protected approval remain available.
+Read-only Demo simulations cannot become operational reports after a capability
+change. Apply forward migration **0025 to both D1s before API → Bot**; existing
+accounts/fixtures need no reseed or reset. See the
+[command reference](docs/telegram-bot-reference.md) and
+[verification and operator rollout](docs/telegram-operational-refactor-delivery.md).
 
 ## Tech stack and workspace
 
@@ -41,7 +92,7 @@ npm install --global pnpm@10.30.1
 node --version  # v24.x
 pnpm --version # 10.30.1
 
-git clone https://github.com/a8k-lab/sales-visit.git
+git clone https://github.com/rtrivaldo/sales-visit.git
 cd sales-visit
 pnpm install
 ```
@@ -69,7 +120,8 @@ For Web + API **without Telegram**, set `APP_ENV="local"` and
 `DEMO_AUTH_ENABLED="true"` in `apps/api/.dev.vars` (included in the example).
 Leave `TELEGRAM_CLIENT_ID` empty and skip all Bot configuration/startup. After
 seeding below, open `/login` and choose an account under **Demo Login**.
-These are real D1 Users and sessions with live role-based authorization.
+These are persisted sandbox D1 Users/sessions in DEMO_DB, not real Telegram
+identities; live role-based authorization still applies.
 Telegram Login remains available separately; preparation starts automatically,
 while the popup opens only after an explicit **Masuk dengan Telegram** click.
 See [demo/staging setup and safety](docs/demo-environment.md).
@@ -80,12 +132,12 @@ See [demo/staging setup and safety](docs/demo-environment.md).
 pnpm db:migrate:local
 pnpm db:migrate:demo:local
 pnpm db:seed:local # optional original synthetic fixtures
-pnpm db:seed:demo:local # 20 demo accounts + operational fixtures
+pnpm db:seed:demo:local # 21 demo accounts + operational fixtures
 ```
 
 The real and demo seeds use distinct local bindings. Demo seeding uses guarded
 fixture reconciliation: user-created/modified data is protected, not overwritten. Demo personas have no Telegram identity. The demo seed includes
-2 Admins, 4 Supervisors and 14 Sales Force users with distinct associations.
+1 Owner, 2 Admins, 4 Supervisors and 14 Sales Force users with distinct associations.
 For Telegram-only registration/approval, see
 [Bot account setup](apps/bot/README.md#local-accounts).
 

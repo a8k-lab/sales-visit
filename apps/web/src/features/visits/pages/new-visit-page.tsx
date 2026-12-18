@@ -1,5 +1,6 @@
 import {
   createVisitSchema,
+  parseQuantity,
   parseVisitAnswer,
   visitQuestions,
   type CreateVisit,
@@ -21,9 +22,11 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api, useAccount, ApiError } from "@/features/auth/session";
+import { VisitStockFields } from "@/features/stock-reports/components/visit-stock-fields";
 
 import { EntrySelect } from "../components/entry-select";
 import { RupiahInput } from "../components/rupiah-input";
+import type { StockRow } from "../lib/visit-entry";
 import { loadVisitOutletOptions } from "../lib/visit-outlet-options";
 const sections = [
   "Saldo DigiPOS",
@@ -52,6 +55,8 @@ export function NewVisitPage() {
   const [values, setValues] = useState<Record<string, string>>({}),
     [errors, setErrors] = useState<Record<string, string>>({}),
     [error, setError] = useState("");
+  const [includeStock, setIncludeStock] = useState(false),
+    [stockRows, setStockRows] = useState<StockRow[]>([]);
   const [allowed, setAllowed] = useState<boolean | null>(null),
     [pending, setPending] = useState(false);
   const sending = useRef(false),
@@ -65,7 +70,9 @@ export function NewVisitPage() {
       })
       .catch(() => {
         if (active)
-          setError("Izin pelaporan belum bisa diperiksa. Muat ulang halaman.");
+          setError(
+            "Izin pelaporan belum dapat diperiksa. Muat ulang untuk mencoba lagi."
+          );
       });
     return () => {
       active = false;
@@ -86,7 +93,7 @@ export function NewVisitPage() {
         if (active) {
           setOptions([]);
           setOptionsError(
-            "Daftar Outlet tidak bisa dimuat. Periksa koneksi lalu coba lagi."
+            "Daftar outlet belum dapat dimuat. Periksa koneksi lalu coba lagi."
           );
         }
       })
@@ -163,19 +170,38 @@ export function NewVisitPage() {
     for (const [field] of visitQuestions)
       data[field] = parseVisitAnswer(field, values[field] ?? "");
     const nextErrors: Record<string, string> = {};
+    if (includeStock) {
+      data.stockReport = {
+        reportedAt: new Date().toISOString(),
+        items: stockRows.map((r) => ({
+          productId: r.productId,
+          quantity: parseQuantity(r.quantity),
+        })),
+      };
+      if (!stockRows.length) nextErrors.rows = "Tambahkan minimal satu produk.";
+      const seen = new Set<string>();
+      for (const row of stockRows) {
+        if (!row.productId || seen.has(row.productId))
+          nextErrors[`${row.id}.product`] = "Pilih produk yang berbeda.";
+        seen.add(row.productId);
+        if (parseQuantity(row.quantity) === undefined)
+          nextErrors[`${row.id}.quantity`] =
+            "Isi bilangan bulat nol atau lebih.";
+      }
+    }
     const parsed = createVisitSchema.safeParse(data);
     if (!parsed.success)
       for (const issue of parsed.error.issues)
         nextErrors[String(issue.path[0])] =
           issue.path[0] === "outletId"
-            ? "Pilih Outlet yang bisa Anda akses."
+            ? "Pilih outlet yang dapat Anda akses."
             : issue.path[0] === "visitedAt"
-              ? "Periksa tanggal dan waktu kunjungan."
+              ? "Isi tanggal kunjungan yang valid."
               : String(issue.path[0]).startsWith("is")
                 ? "Pilih Ya atau Tidak."
                 : issue.path[0] === "reportingWeek"
-                  ? "Pilih minggu ke-1 sampai ke-4."
-                  : "Isi bilangan bulat dari 0 sampai 9.007.199.254.740.991.";
+                  ? "Pilih Minggu 1 sampai Minggu 4."
+                  : "Isi bilangan bulat 0 sampai 9.007.199.254.740.991; pecahan dan nilai negatif tidak diperbolehkan.";
     setErrors(nextErrors);
     setError("");
     return !Object.keys(nextErrors).length && parsed.success
@@ -186,7 +212,7 @@ export function NewVisitPage() {
     if (sending.current) return;
     if (!allowed) {
       setError(
-        "Isian sudah sesuai. Mode demo hanya baca, jadi data tidak disimpan."
+        "Pratinjau valid. Demo Mode hanya baca; tidak ada data disimpan."
       );
       return;
     }
@@ -214,8 +240,19 @@ export function NewVisitPage() {
         frozen.current = null;
         key.current = crypto.randomUUID();
         if (cause.status === 404) setOptionsRevision((value) => value + 1);
+        const inactive =
+          cause.status === 400 &&
+          typeof cause.details === "object" &&
+          cause.details !== null &&
+          "error" in cause.details &&
+          typeof cause.details.error === "string" &&
+          cause.details.error.startsWith("Produk telah dinonaktifkan.");
+        if (inactive)
+          window.dispatchEvent(new Event("product-catalog-changed"));
         setError(
-          "Isian atau izin tidak sesuai. Isian Anda masih ada. Periksa lalu coba lagi."
+          inactive
+            ? "Produk telah dinonaktifkan. Pilih produk aktif pengganti; jumlah dan jawaban lain tetap tersimpan."
+            : "Isian atau izin tidak sesuai. Isian Anda masih ada. Periksa lalu coba lagi."
         );
       } else
         setError(
@@ -227,7 +264,7 @@ export function NewVisitPage() {
     }
   }
   if (account?.role !== "sales_force")
-    return <p>Hanya Sales Force yang bisa membuat laporan ini.</p>;
+    return <p>Pelaporan hanya tersedia untuk Sales Force.</p>;
   if (allowed === null)
     return <p role="status">{error || "Memeriksa izin pelaporan…"}</p>;
   return (
@@ -246,7 +283,7 @@ export function NewVisitPage() {
           if (optionsLoading || optionsError || !selected) {
             setErrors((old) => ({
               ...old,
-              outletId: "Pilih Outlet dari daftar tugas Anda.",
+              outletId: "Pilih outlet yang ditugaskan kepada Anda.",
             }));
             return;
           }
@@ -260,7 +297,7 @@ export function NewVisitPage() {
             className="flex min-w-0 flex-col gap-6"
           >
             <FieldSet>
-              <FieldLegend>Informasi kunjungan</FieldLegend>
+              <FieldLegend>Informasi Kunjungan</FieldLegend>
               <p className="text-muted-foreground text-sm">
                 Sales Force: {account.name} · {account.salesForceId}
               </p>
@@ -271,7 +308,7 @@ export function NewVisitPage() {
                 disabled={optionsLoading || !!optionsError || !options.length}
                 error={
                   selectionUnavailable
-                    ? "Outlet ini tidak lagi ada di daftar tugas Anda. Pilih Outlet lain."
+                    ? "Outlet yang dipilih tidak lagi ditugaskan kepada Anda. Pilih outlet lain."
                     : errors.outletId
                 }
                 onChange={(id) => {
@@ -283,9 +320,13 @@ export function NewVisitPage() {
                   label: `${o.businessId ?? o.id} — ${o.name}`,
                 }))}
               />
-              {optionsLoading && <p role="status">Memuat Outlet tugas Anda…</p>}
+              {optionsLoading && (
+                <p role="status">Memuat outlet yang ditugaskan…</p>
+              )}
               {!optionsLoading && !optionsError && !options.length && (
-                <p role="status">Belum ada Outlet dalam daftar tugas Anda.</p>
+                <p role="status">
+                  Belum ada outlet yang ditugaskan kepada Anda.
+                </p>
               )}
               {optionsError && (
                 <div>
@@ -302,7 +343,7 @@ export function NewVisitPage() {
               {input(visitQuestions[0])}
               <Field data-invalid={!!errors.visitedAt}>
                 <FieldLabel htmlFor="visitedAt" required>
-                  Tanggal dan waktu kunjungan
+                  Tanggal Kunjungan
                 </FieldLabel>
                 <Input
                   id="visitedAt"
@@ -339,6 +380,13 @@ export function NewVisitPage() {
                 </FieldGroup>
               </FieldSet>
             ))}
+            <VisitStockFields
+              enabled={includeStock}
+              rows={stockRows}
+              errors={errors}
+              onToggle={() => setIncludeStock((value) => !value)}
+              onChange={setStockRows}
+            />
           </fieldset>
           <Button
             type="submit"

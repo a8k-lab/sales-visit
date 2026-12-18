@@ -1,3 +1,4 @@
+import { reportTelegramFailure } from "@sales-visit/contracts";
 import { createDb, sql, stockReports } from "@sales-visit/db";
 import { Hono, type Context } from "hono";
 
@@ -14,13 +15,18 @@ import { businessDatabase, DatabaseUnavailable } from "./database-context.ts";
 import { demoWriteEnabled } from "./demo-auth.ts";
 import { demoOutletPredicate, webDemoCatalogScope } from "./demo-data.ts";
 import {
+  scheduleManagementRoutes,
+  productManagementRoutes,
+} from "./operational-management.ts";
+import {
   createVisit,
   createStockReport,
   OperationError,
   type TrustedIdentity,
 } from "./operations.ts";
 import { outletManagementRoutes } from "./outlet-management.ts";
-import { operationalScope } from "./read-scope.ts";
+import { outletDirectory } from "./outlet-monitoring.ts";
+import { operationalScope, outletDirectoryScope } from "./read-scope.ts";
 import { toStockReport } from "./records.ts";
 import { salesForceManagementRoutes } from "./sales-force-management.ts";
 import { operationalSummary } from "./summary.ts";
@@ -28,7 +34,12 @@ import { supervisorAssignmentRoutes } from "./supervisor-assignments.ts";
 import { userImportRoutes } from "./user-import.ts";
 import { exportVisits } from "./visit-export.ts";
 import { visitOutletOptions } from "./visit-outlet-options.ts";
-import { listVisits, validReadQuery, visitDetail } from "./visit-reads.ts";
+import {
+  listVisits,
+  validReadQuery,
+  visitDetail,
+  stockQueryFilters,
+} from "./visit-reads.ts";
 import {
   authRoutes,
   authenticateWeb,
@@ -60,6 +71,18 @@ export function createApp(
       c.header("Access-Control-Allow-Credentials", "true");
       if (c.req.method === "OPTIONS") {
         const method = c.req.header("Access-Control-Request-Method");
+        const management =
+          /^\/(schedule-management|admin\/products)(\/|$)/.test(c.req.path);
+        const methods = [
+          "GET",
+          "POST",
+          "PUT",
+          ...(management ? ["PATCH"] : []),
+          ...(c.req.path.startsWith("/schedule-management/") ||
+          c.req.path === "/schedule-management"
+            ? ["DELETE"]
+            : []),
+        ];
         const headers = (c.req.header("Access-Control-Request-Headers") ?? "")
           .toLowerCase()
           .split(",")
@@ -67,14 +90,14 @@ export function createApp(
           .filter(Boolean);
         if (
           !method ||
-          !["GET", "POST", "PUT"].includes(method) ||
+          !methods.includes(method) ||
           headers.some(
             (h) =>
               !["authorization", "content-type", "idempotency-key"].includes(h)
           )
         )
           return c.json({ error: "Invalid preflight" }, 403);
-        c.header("Access-Control-Allow-Methods", "GET, POST, PUT");
+        c.header("Access-Control-Allow-Methods", methods.join(", "));
         c.header(
           "Access-Control-Allow-Headers",
           "Authorization, Content-Type, Idempotency-Key"
@@ -89,6 +112,8 @@ export function createApp(
   app.route("/admin/users", adminUserRoutes());
   app.route("/admin/sales-force", salesForceManagementRoutes());
   app.route("/admin/outlets", outletManagementRoutes());
+  app.route("/admin/products", productManagementRoutes());
+  app.route("/schedule-management", scheduleManagementRoutes());
   // Dedicated routes authenticate themselves, including PUT requests.
   app.route("/", supervisorAssignmentRoutes());
 
@@ -220,12 +245,13 @@ export function createApp(
   });
 
   app.get("/outlets", async (c) => {
+    if (c.req.query("view") === "directory") return outletDirectory(c);
     if (c.req.query("view") === "page") return catalogPage(c, "outlets");
     const rows = await createDb(businessDatabase(c)).query.outlets.findMany({
       ...page(c),
       columns: { id: true, name: true },
-      where: () =>
-        webDemoCatalogScope(c.get("account").id, demoOutletPredicate()),
+      where: (table) =>
+        sql`${webDemoCatalogScope(c.get("account").id, demoOutletPredicate())} and ${outletDirectoryScope(c.get("account").id, table.id)}`,
       orderBy: (table, { asc }) => [asc(table.id)],
     });
     return c.json(rows);
@@ -238,6 +264,7 @@ export function createApp(
     const rows = await createDb(businessDatabase(c)).query.products.findMany({
       ...page(c),
       columns: { id: true, name: true },
+      where: (table, { eq }) => eq(table.active, true),
       orderBy: (table, { asc }) => [asc(table.id)],
     });
     return c.json(rows);
@@ -290,11 +317,20 @@ export function createApp(
   });
 
   app.get("/stock-reports", async (c) => {
+    const filters = stockQueryFilters(c.req.query());
+    const linked = c.req.query("visitId");
+    const association = linked
+      ? sql`${stockReports.visitId}=${linked} AND EXISTS(SELECT 1 FROM visits linked_visit WHERE linked_visit.id=${linked} AND ${operationalScope(c.get("account").id, sql.raw("linked_visit.sales_force_id"))})`
+      : c.req.query("unlinked") === "true"
+        ? sql`${stockReports.visitId} IS NULL`
+        : sql`1=1`;
     const query = createDb(businessDatabase(c)).query.stockReports.findMany({
       ...page(c),
       where: (table, { and, eq }) =>
         and(
           operationalScope(c.get("account").id, table.reporterSalesForceId),
+          association,
+          ...filters,
           c.req.query("reporterSalesForceId")
             ? eq(
                 table.reporterSalesForceId,
@@ -325,6 +361,8 @@ export function createApp(
       return c.json((await query).map(toStockReport));
     const conditions = [
       operationalScope(c.get("account").id, stockReports.reporterSalesForceId),
+      association,
+      ...filters,
     ];
     for (const key of ["reporterSalesForceId", "salesForceId"] as const) {
       const value = c.req.query(key);
@@ -356,7 +394,14 @@ export function createApp(
   });
 
   app.notFound((c) => c.json({ error: "Not found" }, 404));
-  app.onError((_error, c) => c.json({ error: "Service unavailable" }, 503));
+  app.onError((error, c) => {
+    reportTelegramFailure(error, {
+      layer: "api",
+      stage: "api_handler",
+      httpStatus: 503,
+    });
+    return c.json({ error: "Service unavailable" }, 503);
+  });
 
   return app;
 }

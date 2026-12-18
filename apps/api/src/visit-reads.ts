@@ -1,4 +1,10 @@
-import { createDb, sql, visits } from "@sales-visit/db";
+import {
+  outletDirectoryQuerySchema,
+  outletDashboardQuerySchema,
+  scheduleTableQuerySchema,
+  visitListSortSchema,
+} from "@sales-visit/contracts";
+import { createDb, sql, visits, stockReports } from "@sales-visit/db";
 import type { Context } from "hono";
 
 import { businessDatabase, dedicatedDemoSql } from "./database-context.ts";
@@ -10,11 +16,35 @@ export function validReadQuery(c: Context<WebEnv>) {
   if (c.req.url.length > 16384) return false;
   const query = c.req.query();
   const path = c.req.path;
+  if (
+    (path === "/outlets" && query.view === "directory") ||
+    (/^\/outlets\/[^/]+$/.test(path) && query.view === "monitoring")
+  ) {
+    const schema =
+      query.view === "directory"
+        ? outletDirectoryQuerySchema
+        : outletDashboardQuerySchema;
+    const allowed = ["view", ...Object.keys(schema.shape)];
+    return (
+      !Object.keys(query).some(
+        (key) => !allowed.includes(key) || (c.req.queries(key)?.length ?? 0) > 1
+      ) && schema.safeParse(query).success
+    );
+  }
+  if (path === "/schedules" && query.view === "table") {
+    const allowed = ["view", ...Object.keys(scheduleTableQuerySchema.shape)];
+    return (
+      !Object.keys(query).some(
+        (key) => !allowed.includes(key) || (c.req.queries(key)?.length ?? 0) > 1
+      ) && scheduleTableQuerySchema.safeParse(query).success
+    );
+  }
   const paging = ["view", "limit", "offset"];
   const allowed =
     path === "/visits" || path === "/visits/export.xlsx"
       ? [
           ...paging,
+          ...(path === "/visits" ? ["sort", "direction"] : []),
           "salesForceId",
           "outletId",
           "channel",
@@ -30,20 +60,47 @@ export function validReadQuery(c: Context<WebEnv>) {
       : path === "/schedules"
         ? ["weekday", "salesForceId", "after", "q"]
         : path === "/stock-reports"
-          ? [...paging, "salesForceId", "reporterSalesForceId", "outletId"]
+          ? [
+              ...paging,
+              "salesForceId",
+              "reporterSalesForceId",
+              "outletId",
+              "visitId",
+              "unlinked",
+              "q",
+              "date",
+              "dateFrom",
+              "dateTo",
+              "channel",
+            ]
           : ["/sales-force", "/outlets", "/products"].includes(path)
             ? [
                 ...paging,
                 ...(query.view === "page"
-                  ? ["q", ...(path === "/outlets" ? ["assigned"] : [])]
+                  ? [
+                      "q",
+                      ...(path === "/outlets"
+                        ? ["assigned", "businessId", "fields"]
+                        : path === "/sales-force"
+                          ? ["id"]
+                          : []),
+                    ]
                   : []),
               ]
             : path === "/visits/outlet-options"
               ? ["after"]
               : path.startsWith("/visits/")
-                ? ["include"]
+                ? ["include", "stockPage"]
                 : [];
+  if (path === "/visits" && !visitListSortSchema.safeParse(query).success)
+    return false;
+  if (
+    query.unlinked !== undefined &&
+    (query.unlinked !== "true" || query.visitId)
+  )
+    return false;
   if (query.assigned !== undefined && query.assigned !== "own") return false;
+  if (query.fields !== undefined && query.fields !== "business") return false;
   for (const [key, max] of [
     ["reportingWeek", 4],
     ["reportingMonth", 12],
@@ -56,16 +113,27 @@ export function validReadQuery(c: Context<WebEnv>) {
     )
       return false;
   }
+  if (query.stockPage !== undefined && query.stockPage !== "first")
+    return false;
   if (query.include !== undefined && query.include !== "references")
     return false;
   if (Object.keys(query).some((key) => !allowed.includes(key))) return false;
   if (Object.keys(query).some((key) => (c.req.queries(key)?.length ?? 0) > 1))
     return false;
-  for (const key of ["salesForceId", "reporterSalesForceId", "outletId", "q"]) {
+  for (const key of [
+    "salesForceId",
+    "reporterSalesForceId",
+    "outletId",
+    "visitId",
+    "q",
+    "id",
+    "businessId",
+  ]) {
     const value = query[key];
     if (
       value !== undefined &&
       (!value.length ||
+        (key === "businessId" && value.length > 256) ||
         (key === "q" &&
           (!value.trim() ||
             value.length > 200 ||
@@ -96,6 +164,30 @@ export function validReadQuery(c: Context<WebEnv>) {
   return true;
 }
 
+export function stockQueryFilters(q: Record<string, string | undefined>) {
+  const filters = [];
+  if (q.channel)
+    filters.push(sql`${stockReports.submissionChannel}=${q.channel}`);
+  if (q.date) {
+    const start = Date.parse(q.date + "T00:00:00+07:00");
+    filters.push(
+      sql`${stockReports.reportedAt}>=${start} AND ${stockReports.reportedAt}<${start + 86400000}`
+    );
+  }
+  if (q.dateFrom)
+    filters.push(
+      sql`${stockReports.reportedAt}>=${Date.parse(q.dateFrom + "T00:00:00+07:00")}`
+    );
+  if (q.dateTo)
+    filters.push(
+      sql`${stockReports.reportedAt}<${Date.parse(q.dateTo + "T00:00:00+07:00") + 86400000}`
+    );
+  if (q.q)
+    filters.push(
+      sql`instr(lower(coalesce((SELECT name FROM outlets WHERE id=${stockReports.outletId}),'')||' '||coalesce((SELECT business_id FROM outlets WHERE id=${stockReports.outletId}),'')||' '||coalesce((SELECT name FROM sales_force WHERE id=${stockReports.reporterSalesForceId}),'')),lower(${q.q.trim()}))>0`
+    );
+  return filters;
+}
 export function visitQueryScope(
   user: string,
   q: Record<string, string | undefined>
@@ -150,20 +242,51 @@ export async function listVisits(c: Context<WebEnv>) {
   const db = createDb(businessDatabase(c));
   const q = c.req.query();
   const { where, reportScope } = visitQueryScope(c.get("account").id, q);
+  const sorting = visitListSortSchema.parse(q);
+  // Reuse the exact authorized aggregation displayed in each row. No per-row
+  // HTTP requests and no unscoped count can influence filtering or ordering.
+  const reportCount = sql<number>`(select count(*) from stock_reports report_scope where ${reportScope})`;
   const rowsQuery = db.query.visits.findMany({
     where,
     limit: Number(q.limit ?? 100),
     offset: Number(q.offset ?? 0),
-    orderBy: (t, { desc, asc }) => [desc(t.visitedAt), asc(t.id)],
+    orderBy: (t, { desc, asc }) => {
+      const order = sorting.direction === "asc" ? asc : desc;
+      // Count is non-null and already selected by extras. Order that scoped
+      // aggregate directly instead of repeating the correlated expression.
+      if (sorting.sort === "stockReportCount")
+        return [order(sql.identifier("stock_report_count")), asc(t.id)];
+      const keys = {
+        outletName: [
+          sql`(select sort_outlet.name from outlets sort_outlet where sort_outlet.id=${t.outletId}) COLLATE NOCASE`,
+        ],
+        salesForceName: [
+          sql`(select sort_sf.name from sales_force sort_sf where sort_sf.id=${t.salesForceId}) COLLATE NOCASE`,
+        ],
+        visitedAt: [t.visitedAt],
+        digiposBalance: [t.digiposBalance],
+        reportingPeriod: [t.reportingYear, t.reportingMonth, t.reportingWeek],
+        totalPurchase: [t.totalPurchase],
+        submissionChannel: [
+          sql`case when ${t.submissionChannel}='web' then 'Dashboard Web' else 'Telegram Bot' end`,
+        ],
+      }[sorting.sort];
+      const missing = sql.join(
+        keys.map((key) => sql`${key} is null`),
+        sql` or `
+      );
+      return [
+        asc(sql`case when ${missing} then 1 else 0 end`),
+        ...keys.map((key) => order(key)),
+        asc(t.id),
+      ];
+    },
     with: {
       outlet: { columns: { id: true, name: true, businessId: true } },
       salesForce: { columns: { id: true, name: true } },
     },
     extras: {
-      stockReportCount:
-        sql<number>`(select count(*) from stock_reports report_scope where ${reportScope})`.as(
-          "stock_report_count"
-        ),
+      stockReportCount: reportCount.as("stock_report_count"),
     },
   });
   if (q.view !== "page") return c.json((await rowsQuery).map(toVisit));
@@ -196,7 +319,7 @@ export async function visitDetail(c: Context<WebEnv>) {
       outlet: { columns: { id: true, name: true, businessId: true } },
       salesForce: { columns: { id: true, name: true } },
       stockReports: {
-        limit: 100,
+        limit: c.req.query("stockPage") === "first" ? 100 : undefined,
         where: (t) =>
           operationalScope(c.get("account").id, t.reporterSalesForceId),
         orderBy: (t, { desc, asc }) => [desc(t.reportedAt), asc(t.id)],

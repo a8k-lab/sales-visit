@@ -10,6 +10,31 @@ Private ESM workspace package owning Drizzle schemas, relations, and versioned
 SQLite migrations for Cloudflare D1. Domain: [`CONTEXT.md`](../../CONTEXT.md)
 and ADRs 0002–0005. No API, auth, frontend, or Telegram dependencies.
 
+## Authorized legacy recovery (0023)
+
+Additive `owner_recovery_epoch`, immutable `owner_recovery_receipt` and dedicated
+operator audit preserve older receipts and all business tables. A separately
+approved frozen window enables revision tracking; it is inactive during ordinary
+operation so existing D1 mutation row-count/idempotency guards are preserved.
+One receipt INSERT atomically creates its audit and updates only the existing
+Admin's role. SQL rejects demo, stale state, conflicting authority and expiry.
+See [security/commands/order](../../docs/legacy-owner-recovery.md). No historical
+migration is rewritten; no role is changed by applying the migration itself.
+
+## Owner upgrade (0022)
+
+`0022_owner_role.sql` preserves populated users and their full dependency graph,
+indexes, views, foreign keys, old initialization receipts and audits while adding
+Owner CHECKs, last-active-Owner triggers, guarded demo maintenance state,
+`first_owner_bootstrap`, and optional-stock draft steps. Foreign key enforcement
+stays on throughout. The migration itself never promotes an unverified identity.
+Both active D1s receive the same history. See the
+[current bootstrap/migration/rollout runbook](../../docs/owner-reporting.md).
+Native SQLite and actual disposable-local Wrangler tests verify both populated
+paths and non-replay of recorded migrations. Prior applied SQL is unchanged.
+Drizzle snapshot/journal metadata now covers the current full schema; handwritten
+triggers/views must remain part of future migration reviews.
+
 ## Demo User management ownership migration
 
 `0019_demo_user_ownership.sql` adds a separate ownership/isolated identity table

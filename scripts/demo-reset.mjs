@@ -19,6 +19,7 @@ import {
 } from "./demo-transfer.mjs";
 
 export const resetOrder = [
+  "telegram_interactions",
   "telegram_demo_visit_drafts",
   "telegram_visit_drafts",
   "telegram_demo_sessions",
@@ -39,7 +40,9 @@ export const resetOrder = [
 export function resetSql(before, now = Date.now()) {
   const operation = `demo-reset:${now}`,
     fixture = fixtureState(now),
-    statements = [];
+    statements = [
+      "UPDATE database_metadata SET maintenance=1 WHERE singleton=1 AND realm='demo';",
+    ];
   // Business audits have restrictive actor/target FKs. Archive canonical values
   // first, retain archives indefinitely, then clear active business history.
   for (const table of auditTables)
@@ -64,6 +67,9 @@ export function resetSql(before, now = Date.now()) {
         })
       );
     }
+  statements.push(
+    "UPDATE database_metadata SET maintenance=0 WHERE singleton=1 AND realm='demo';"
+  );
   return { sql: statements.join("\n"), fixture, operation };
 }
 export async function resetDemo({
@@ -79,13 +85,15 @@ export async function resetDemo({
     local: target === "local",
   });
   run ??= await databaseExecutor(target, "DEMO_DB");
-  const [marker, identities, bootstrap] = await run(
-    "SELECT realm FROM database_metadata WHERE singleton=1;SELECT count(*) AS n FROM telegram_identities;SELECT count(*) AS n FROM first_admin_bootstrap;"
+  const [marker, identities, bootstrap, ownerBootstrap, recovery] = await run(
+    "SELECT realm FROM database_metadata WHERE singleton=1;SELECT count(*) AS n FROM telegram_identities;SELECT count(*) AS n FROM first_admin_bootstrap;SELECT count(*) AS n FROM first_owner_bootstrap;SELECT count(*) AS n FROM owner_recovery_receipt;"
   );
   if (
     marker.results[0]?.realm !== "demo" ||
     identities.results[0]?.n ||
-    bootstrap.results[0]?.n
+    bootstrap.results[0]?.n ||
+    ownerBootstrap.results[0]?.n ||
+    recovery.results[0]?.n
   )
     throw new Error(
       "Refusing reset: dedicated demo DB without real identities/bootstrap is required"

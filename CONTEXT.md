@@ -8,6 +8,10 @@ A shared vocabulary for Sales Visit contributors and coding agents. This file de
 A field staff member responsible for visiting assigned outlets and recording visit outcomes.
 _Avoid_: Using **sales** ambiguously for both the staff member and sales volume.
 
+**Owner**:
+An administrative account with authority over protected administrative accounts.
+_Avoid_: Assuming there can be only one Owner or equating the role with a bootstrap Telegram ID.
+
 **Admin**:
 An internal operator who maintains operational master data and reviews reports.
 _Avoid_: Assuming Admin is the only Web Dashboard user.
@@ -26,11 +30,20 @@ _Avoid_: Outlet user, when only the Outlet business record exists.
 
 **Product**:
 A Telkomsel-distributed item tracked in reports, such as a starter SIM card or physical voucher. Product definitions are managed as master data.
-_Avoid_: Conflating a product catalog record with a quantity currently held by an Outlet.
+An inactive Product remains a historical catalog record but is unavailable for new Stock Reports.
+_Avoid_: Conflating a product catalog record with a quantity currently held by an Outlet, or treating deactivation as deletion.
 
 **Visit**:
 A field activity in which a Sales Force member visits an Outlet at a particular time. A Visit exists independently of whether stock was reported.
 _Avoid_: Using Visit as a synonym for Stock Report.
+
+**Visit schedule / recurring outlet assignment**:
+A planned Sales Force–Outlet relationship on an ISO weekday (Monday 1 through Sunday 7), recurring each week.
+_Avoid_: Treating a schedule as evidence of an actual Visit, or creating a second meaning of outlet assignment.
+
+**Weekly workload distribution**:
+Counts of recurring schedule targets per Sales Force and weekday, including zero targets.
+_Avoid_: Equating target counts with completed Visits, productivity, lateness, or an agreed overload threshold.
 
 **Visit report**:
 The recorded outcome of a Visit, including the visited Outlet, Sales Force member, visit time, notes, and any applicable follow-up.

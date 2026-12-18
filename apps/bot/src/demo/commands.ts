@@ -2,6 +2,7 @@ import type { BotDemoResult, BotIdentityService } from "@sales-visit/contracts";
 import type { Bot } from "grammy";
 
 import { actor } from "../actor.ts";
+import { reportHandledFailure } from "../diagnostics.ts";
 import {
   args,
   decodeToken,
@@ -10,8 +11,10 @@ import {
   replyBlocks,
 } from "../planning/shared.ts";
 import { refreshCommandMenu } from "../registration/menu.ts";
+import { registerCommand } from "../registry.ts";
 
 const roles = [
+  ["owner", "Owner"],
   ["admin", "Admin"],
   ["supervisor", "Supervisor"],
   ["sales_force", "Sales Force"],
@@ -30,10 +33,10 @@ function status(result: BotDemoResult) {
   if (!result.data)
     return "Mode demo tidak aktif. Bot memakai akun Telegram Anda. Ketik /demo untuk melihat akun demo.";
   const { account, expiresAt } = result.data;
-  return `Akun: ${label(account.name)}\nPeran: ${roleName(account.role)}\nID: ${displayId(account.id)}\nSisa sesi: ${Math.max(0, Math.ceil((expiresAt - Date.now()) / 60000))} menit.\n${result.data.writable ? "Laporan Sales Force hanya tersimpan di lingkungan demo Development. Kelola akun dan Sales Force lewat Dashboard Web atau lihat perintah bot dengan /help." : "Data operasional hanya bisa dilihat. Sales Force bisa mencoba simulasi laporan kunjungan."}\n\nGanti akun: /demo_login account_id\nKeluar: /demo_logout`;
+  return `Akun: ${label(account.name)}\nPeran: ${roleName(account.role)}\nID: ${displayId(account.id)}\nSisa sesi: ${Math.max(0, Math.ceil((expiresAt - Date.now()) / 60000))} menit.\n${result.data.writable ? "Perubahan hanya tersimpan di database demo terpisah. Gunakan /help untuk perintah sesuai peran." : "Data operasional hanya bisa dilihat. Sales Force bisa mencoba simulasi laporan kunjungan dan stok."}\n\nGanti akun: /demo_login account_id\nKeluar: /demo_logout`;
 }
 export function demoCommands(bot: Bot, api: BotIdentityService) {
-  bot.command("demo", async (ctx) => {
+  registerCommand(bot, "demo", async (ctx) => {
     try {
       const result = await api.demoAccounts(actor(ctx));
       if (!result.ok) {
@@ -60,11 +63,12 @@ export function demoCommands(bot: Bot, api: BotIdentityService) {
         if (block !== `${title}:`) blocks.push(block);
       }
       await replyBlocks(ctx, blocks);
-    } catch {
+    } catch (error) {
+      reportHandledFailure(ctx, error, "service_binding");
       await ctx.reply("Daftar akun demo tidak bisa dimuat. Coba /demo lagi.");
     }
   });
-  bot.command("demo_login", async (ctx) => {
+  registerCommand(bot, "demo_login", async (ctx) => {
     let accountId: string;
     try {
       const input = args(ctx.match);
@@ -79,7 +83,8 @@ export function demoCommands(bot: Bot, api: BotIdentityService) {
     let result: BotDemoResult;
     try {
       result = await api.demoLogin(actor(ctx), accountId);
-    } catch {
+    } catch (error) {
+      reportHandledFailure(ctx, error, "service_binding");
       await ctx.reply(
         "Mode demo belum bisa dimuat. Ketik /demo_status sebelum mencoba lagi."
       );
@@ -91,13 +96,13 @@ export function demoCommands(bot: Bot, api: BotIdentityService) {
     }
     await refreshCommandMenu(ctx, api);
     await ctx.reply(
-      `Mode demo aktif.\n\nAkun: ${label(result.data.account.name)}\nPeran: ${roleName(result.data.account.role)}\nSesi: 60 menit.\n${result.data.writable ? "Laporan Sales Force hanya tersimpan di lingkungan demo Development. Kelola akun dan Sales Force lewat Dashboard Web atau lihat perintah bot dengan /help." : `Data operasional hanya bisa dilihat. ${result.data.account.role === "sales_force" ? "Anda bisa mencoba simulasi laporan kunjungan." : "Simulasi laporan kunjungan hanya untuk Sales Force."}`}\n\nGunakan /help untuk perintah yang tersedia.\n/demo_status untuk memeriksa sesi.\n/demo_logout untuk keluar.`
+      `Mode demo aktif.\n\nAkun: ${label(result.data.account.name)}\nPeran: ${roleName(result.data.account.role)}\nSesi: 60 menit.\n${result.data.writable ? "Perubahan hanya tersimpan di database demo terpisah. Gunakan /help untuk perintah sesuai peran." : `Data operasional hanya bisa dilihat. ${result.data.account.role === "sales_force" ? "Anda bisa mencoba simulasi laporan kunjungan dan stok." : "Simulasi laporan hanya untuk Sales Force."}`}\n\nGunakan /help untuk perintah yang tersedia.\n/demo_status untuk memeriksa sesi.\n/demo_logout untuk keluar.`
     );
   });
-  bot.command("demo_status", async (ctx) => {
+  registerCommand(bot, "demo_status", async (ctx) => {
     await ctx.reply(status(await api.demoStatus(actor(ctx))));
   });
-  bot.command("demo_logout", async (ctx) => {
+  registerCommand(bot, "demo_logout", async (ctx) => {
     const result = await api.demoLogout(actor(ctx));
     await refreshCommandMenu(ctx, api);
     await ctx.reply(status(result));

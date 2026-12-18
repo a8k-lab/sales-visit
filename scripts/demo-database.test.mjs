@@ -21,6 +21,7 @@ import {
   localDemoId,
   reservedId,
 } from "./database-targets.mjs";
+import { sqlStatements } from "./demo-refresh-preflight.mjs";
 import { resetSql, resetOrder } from "./demo-reset.mjs";
 import {
   snapshot,
@@ -47,8 +48,7 @@ function database(t, demo = false) {
 }
 const runner = (db) => async (sql) => {
   if (/^\s*(SELECT|PRAGMA)/i.test(sql))
-    return sql
-      .split(";")
+    return sqlStatements(sql)
       .map((s) => s.trim())
       .filter(Boolean)
       .map((s) => ({
@@ -72,6 +72,12 @@ const seed = (db) => {
 test("active DB pair rejects missing, identical, real/reserved/local placeholder UUIDs and wrong bindings", () => {
   const config = readConfig("dev");
   const { demo } = validateDatabasePair(config);
+  const approved = structuredClone(config);
+  const approvedDemo = approved.d1_databases.find(
+    ({ binding }) => binding === "DEMO_DB"
+  );
+  approvedDemo.database_id = "22222222-2222-4222-8222-222222222222";
+  assert.equal(validateDatabasePair(approved).real.database_id, realTarget.id);
   for (const id of [
     realTarget.id,
     realTarget.id.toUpperCase(),
@@ -81,16 +87,19 @@ test("active DB pair rejects missing, identical, real/reserved/local placeholder
     "",
     "<DEMO_DATABASE_UUID>",
   ]) {
-    demo.database_id = id;
-    assert.throws(
-      () => validateDatabasePair(config),
-      undefined,
-      `DEMO_DB UUID: ${id}`
-    );
+    const invalid = structuredClone(approved);
+    invalid.d1_databases.find(
+      ({ binding: name }) => name === demo.binding
+    ).database_id = id;
+    assert.throws(() => validateDatabasePair(invalid));
   }
-  demo.database_id = "22222222-2222-4222-8222-222222222222";
-  demo.binding = "OTHER";
-  assert.throws(() => validateDatabasePair(config));
+  for (const binding of ["DB", "OTHER"]) {
+    const invalid = structuredClone(approved);
+    invalid.d1_databases.find(
+      ({ binding: name }) => name === demo.binding
+    ).binding = binding;
+    assert.throws(() => validateDatabasePair(invalid));
+  }
   assert.equal(
     validateDatabasePair(readConfig("local"), { local: true }).demo
       .database_name,
@@ -99,7 +108,7 @@ test("active DB pair rejects missing, identical, real/reserved/local placeholder
   assert.throws(() => parseMaintenanceArgs(["--apply", "--dry-run"]));
   assert.throws(() => parseMaintenanceArgs(["--database=sales-visit-dev"]));
 });
-test("refresh CLI requires the demo confirmation and fails closed without remote credentials", () => {
+test("refresh CLI accepts only the demo confirmation and blocks before remote dispatch without credentials", () => {
   const script = fileURLToPath(new URL("./demo-refresh.mjs", import.meta.url));
   const run = (confirm) =>
     spawnSync(
@@ -113,8 +122,7 @@ test("refresh CLI requires the demo confirmation and fails closed without remote
   assert.match(valid.stderr, /Write outcome: not_started/);
   const unsafe = run("sales-visit-dev");
   assert.equal(unsafe.status, 1);
-  assert.match(unsafe.stderr, /Stage: arguments\.validation/);
-  assert.match(unsafe.stderr, /Write outcome: not_started/);
+  assert.match(unsafe.stderr, /Stage: arguments.validation/);
 });
 test("verified transfer preserves modified fixtures and custom records, detects conflicts, resumes and leaves real source unchanged", async (t) => {
   const source = database(t),

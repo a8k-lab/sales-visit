@@ -6,8 +6,8 @@ import {
   UsersIcon,
   UserGearIcon,
   TreeStructureIcon,
-  NotebookIcon,
 } from "@phosphor-icons/react";
+import { isAdministrator } from "@sales-visit/contracts";
 
 import type { Account } from "@/features/auth/session";
 
@@ -19,21 +19,9 @@ export const navigation = [
     group: "Ruang kerja",
   },
   {
-    title: "Jadwal kunjungan",
-    to: "/schedules",
-    icon: ClipboardTextIcon,
-    group: "Pemantauan",
-  },
-  {
     title: "Buat laporan kunjungan",
     to: "/visits/new",
     icon: ClipboardTextIcon,
-    group: "Ruang kerja",
-  },
-  {
-    title: "Buat laporan stok",
-    to: "/stock-reports/new",
-    icon: NotebookIcon,
     group: "Ruang kerja",
   },
   {
@@ -43,29 +31,21 @@ export const navigation = [
     group: "Pemantauan",
   },
   {
+    title: "Jadwal kunjungan",
+    to: "/schedules",
+    icon: ClipboardTextIcon,
+    group: "Pemantauan",
+  },
+  {
     title: "Daftar kunjungan",
     to: "/visits",
     icon: ClipboardTextIcon,
     group: "Pemantauan",
   },
   {
-    title: "Daftar laporan stok",
-    to: "/directory",
-    kind: "stock-reports",
-    icon: NotebookIcon,
-    group: "Pemantauan",
-  },
-  {
     title: "Daftar Outlet",
     to: "/outlets",
     icon: StorefrontIcon,
-    group: "Data referensi",
-  },
-  {
-    title: "Daftar Sales Force",
-    to: "/directory",
-    kind: "sales-force",
-    icon: UsersIcon,
     group: "Data referensi",
   },
   {
@@ -99,12 +79,7 @@ export function navigationActive(
   pathname: string,
   kind: string
 ) {
-  if ("kind" in item)
-    return (
-      (pathname === "/directory" && kind === item.kind) ||
-      (item.kind === "stock-reports" &&
-        /^\/stock-reports\/(?!new(?:\/|$))[^/]+\/?$/.test(pathname))
-    );
+  if ("kind" in item) return pathname === "/directory" && kind === item.kind;
   return (
     pathname === item.to ||
     (pathname.startsWith(`${item.to}/`) &&
@@ -123,11 +98,10 @@ export function navigationFor(role: Account["role"] | undefined) {
           "/stock-reports/new",
           "/visits",
           "/outlets",
-        ].includes(item.to) ||
-        ("kind" in item && item.kind !== "sales-force")
+        ].includes(item.to) || "kind" in item
       : !["/workspace", "/visits/new", "/stock-reports/new"].includes(
           item.to
         ) &&
-        (item.group !== "Administrasi" || role === "admin")
+        (item.group !== "Administrasi" || isAdministrator(role))
   );
 }

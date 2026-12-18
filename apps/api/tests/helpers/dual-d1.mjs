@@ -2,28 +2,29 @@ import { readFileSync, readdirSync } from "node:fs";
 
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
-export async function migrateDatabase(db) {
+import { sqlStatements } from "../../../../scripts/demo-refresh-preflight.mjs";
+
+export async function migrateDatabase(db, { through = "9999" } = {}) {
   const folder = new URL(
     "../../../../packages/db/migrations/",
     import.meta.url
   );
   for (const name of readdirSync(folder)
-    .filter((f) => f.endsWith(".sql"))
+    .filter((f) => f.endsWith(".sql") && f.slice(0, 4) <= through)
     .toSorted()) {
     const sql = readFileSync(new URL(name, folder), "utf8").replace(
       /^\s*--.*$/gm,
       ""
     );
     await db.batch(
-      sql
-        .split(";")
+      sqlStatements(sql)
         .map((s) => s.trim())
         .filter(Boolean)
         .map((s) => db.prepare(s))
     );
   }
 }
-export async function dualD1(t) {
+export async function dualD1(t, options = {}) {
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,
@@ -35,8 +36,8 @@ export async function dualD1(t) {
   t.after(() => mf.dispose());
   const real = await mf.getD1Database("DB"),
     demo = await mf.getD1Database("DEMO_DB");
-  await migrateDatabase(real);
-  await migrateDatabase(demo);
+  await migrateDatabase(real, options);
+  await migrateDatabase(demo, options);
   await demo
     .prepare("UPDATE database_metadata SET realm='demo' WHERE singleton=1")
     .run();

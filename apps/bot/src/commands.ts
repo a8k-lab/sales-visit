@@ -3,6 +3,12 @@ import { type Bot } from "grammy";
 
 import { businessCommands } from "./business/commands.ts";
 import { demoCommands } from "./demo/commands.ts";
+import { reportHandledFailure } from "./diagnostics.ts";
+import {
+  deprecations,
+  interactionMiddleware,
+  operationalFallback,
+} from "./operational.ts";
 import { outletCommands } from "./outlets/commands.ts";
 import { registerCommands } from "./registration/commands.ts";
 import { scheduleCommands } from "./schedules/commands.ts";
@@ -25,7 +31,9 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
         .answerCallbackQuery({
           text: "Gunakan tombol di chat pribadi Anda dengan bot.",
         })
-        .catch(() => {});
+        .catch((error) =>
+          reportHandledFailure(ctx, error, "telegram_response")
+        );
       return;
     }
     if (!ctx.message && !ctx.callbackQuery?.message) return;
@@ -41,33 +49,36 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
       }
       return;
     }
+    if (ctx.chat.id !== ctx.from.id) {
+      await ctx.reply("Akses ditolak. Gunakan chat pribadi Anda dengan bot.");
+      return;
+    }
     await next();
   });
+  deprecations(bot, api);
   demoCommands(bot, api);
   registerCommands(bot, api);
+  interactionMiddleware(bot, api);
   visitCommands(bot, api);
   bot.on("callback_query", async (ctx) => {
     await ctx
       .answerCallbackQuery({
         text: "Tombol ini tidak tersedia. Ketik /help untuk melihat perintah yang bisa dipakai.",
       })
-      .catch(() => {});
+      .catch((error) => reportHandledFailure(ctx, error, "telegram_response"));
   });
-  // Planning deliveries are acknowledged even if a reply fails: Telegram must
-  // not redeliver a non-idempotent create after an ambiguous API/delivery error.
-  bot.use(async (_ctx, next) => {
+  // Retired mutations are intercepted above; these modules now dispatch reads.
+  // Preserve acknowledged/logged planning delivery failures rather than looping
+  // an undeliverable response. Reporting retains its recoverable write boundary.
+  bot.use(async (ctx, next) => {
     try {
       await next();
-    } catch {
-      console.error("Planning command delivery failed");
+    } catch (error) {
+      reportHandledFailure(ctx, error, "middleware");
     }
   });
   outletCommands(bot, api);
   scheduleCommands(bot, api);
   businessCommands(bot, api);
-  bot.on("message:text", (ctx) =>
-    ctx.reply(
-      "Ketik /help untuk melihat perintah. Sales Force aktif bisa membuat laporan lewat /buatlaporankunjungan atau /salesvisit. Jawab dengan teks biasa. Ketik /batal untuk berhenti."
-    )
-  );
+  bot.on("message:text", (ctx) => operationalFallback(ctx, api));
 }

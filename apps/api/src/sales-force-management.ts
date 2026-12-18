@@ -1,3 +1,4 @@
+import { isAdministrator } from "@sales-visit/contracts";
 import {
   webOperationDeadline,
   webOperationIdSchema,
@@ -14,6 +15,7 @@ import {
 } from "./admin-sandbox.ts";
 import { businessDatabase } from "./database-context.ts";
 import { demoWriteEnabled } from "./demo-auth.ts";
+import { salesForceConsole, salesForceOutlets } from "./sales-force-console.ts";
 import { hashToken, authenticateWeb, type WebEnv } from "./web-auth.ts";
 
 // Keep in sync with schema FKs; FK constraints remain the final authority.
@@ -54,7 +56,7 @@ export function salesForceManagementRoutes() {
     const account = await authenticateWeb(c);
     if (!account) return c.json({ error: "Unauthorized" }, 401);
     if (
-      account.role !== "admin" ||
+      !isAdministrator(account.role) ||
       (account.demo && c.req.method === "POST" && !demoWriteEnabled(c.env))
     )
       return c.json({ error: "Forbidden" }, 403);
@@ -115,7 +117,10 @@ export function salesForceManagementRoutes() {
       return c.json({ error: "Access denied" }, 403);
     return c.json(row);
   });
+  app.get("/outlet-assignments", salesForceOutlets);
   app.get("/", async (c) => {
+    if (c.req.query("view") === "management")
+      return salesForceConsole(c, referenceProjection, masterReferences);
     const demo = !!c.get("account").demo;
     const webAdminGuard = managementGuard(c.env, demo);
     const after = c.req.query("after") ?? "";

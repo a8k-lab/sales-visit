@@ -8,8 +8,13 @@ import { validateActiveDeployment as validateDevSandbox } from "./ci/targets.mjs
 
 const read = (path) =>
   parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
+const approved = () => {
+  const config = read("apps/api/wrangler.dev.jsonc");
+  config.d1_databases[1].database_id = "22222222-2222-4222-8222-222222222222";
+  return config;
+};
 const fixtures = () => [
-  read("apps/api/wrangler.dev.jsonc"),
+  approved(),
   read("apps/bot/wrangler.dev.jsonc"),
   read("apps/web/wrangler.dev.jsonc"),
   read("apps/api/wrangler.jsonc"),
@@ -26,7 +31,7 @@ test("active deployment pins BOTH D1s and the existing service targets, and reje
   assert.doesNotThrow(() => validateDevSandbox(...readOnly));
   for (const mutate of [
     ([a]) => {
-      a.vars.ID_TELEGRAM_ADMIN_PERTAMA = "other";
+      a.vars.ID_TELEGRAM_OWNER_PERTAMA = "other";
     },
     ([a]) => {
       a.vars.TELEGRAM_CLIENT_ID = "1";

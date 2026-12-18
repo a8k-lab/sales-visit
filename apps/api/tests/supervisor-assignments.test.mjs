@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
+import { sqlStatements } from "../../../scripts/demo-refresh-preflight.mjs";
 import { createApp } from "../src/index.ts";
 import { hashToken } from "../src/web-auth.ts";
 
@@ -72,8 +73,7 @@ async function setup(t) {
       ""
     );
     await db.batch(
-      sql
-        .split(";")
+      sqlStatements(sql)
         .map((s) => s.trim())
         .filter(Boolean)
         .map((s) => db.prepare(s))
@@ -82,7 +82,13 @@ async function setup(t) {
   const files = readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
     .toSorted();
-  for (const file of files.filter((f) => !f.startsWith("0008_")))
+  for (const file of files.filter(
+    (f) =>
+      !f.startsWith("0008_") &&
+      !f.startsWith("0022_") &&
+      !f.startsWith("0023_") &&
+      !f.startsWith("0024_")
+  ))
     await migrate(file);
   await db
     .prepare(
@@ -189,7 +195,10 @@ async function setup(t) {
       )
     );
   const before = await snapshots();
-  for (const file of files.filter((f) => f.startsWith("0008_")))
+  for (const file of files.filter(
+    (f) =>
+      f.startsWith("0008_") || f.startsWith("0022_") || f.startsWith("0023_")
+  ))
     await migrate(file);
   assert.deepEqual(
     await snapshots(),
@@ -200,6 +209,10 @@ async function setup(t) {
     (await db.prepare("PRAGMA foreign_key_check").all()).results,
     []
   );
+  // 0024 depends on the 0023 epoch and intentionally adds product columns;
+  // keep the original historical preservation assertion before this upgrade.
+  for (const file of files.filter((f) => f.startsWith("0024_")))
+    await migrate(file);
   const app = createApp();
   const request = (path, id = "admin", init = {}, database = db) =>
     app.request(
@@ -470,8 +483,17 @@ test("empty operational data and independent Stock Report timestamp boundaries",
   assert.equal((await get("/stock-reports?view=page", "sup-b")).total, 4);
   await assign("a", null);
   assert.equal((await get("/stock-reports?view=page", "sup-b")).total, 0);
+  assert.equal((await get("/stock-reports?view=page&channel=web")).total, 0);
+  assert.equal(
+    (await get("/stock-reports?view=page&channel=telegram")).total,
+    4
+  );
+  assert.equal(
+    (await get("/stock-reports?view=page&channel=telegram", "sup-b")).total,
+    0
+  );
   for (const path of [
-    "/stock-reports?channel=web",
+    "/stock-reports?channel=unknown",
     "/outlets?view=page&unknown=1",
     "/visits?unexpected=1",
     "/visits/id?include=all",
@@ -1164,7 +1186,7 @@ test("D1 serialization, transaction-time authorization, rollback and Bot paginat
     }
   );
   await t.test(
-    "nested reporter scope precedes the 100-report detail bound",
+    "nested reporter scope applies to complete detail and explicit first-page pagination",
     async () => {
       await assign("a", "sup-a");
       const statements = [];
@@ -1182,7 +1204,12 @@ test("D1 serialization, transaction-time authorization, rollback and Bot paginat
         );
       await db.batch(statements);
       const detail = await get("/visits/visit-a", "sup-a");
-      assert.equal(detail.stockReports.length, 100);
+      assert.equal(detail.stockReports.length, 106);
+      assert.equal(
+        (await get("/visits/visit-a?stockPage=first", "sup-a")).stockReports
+          .length,
+        100
+      );
       assert.ok(
         detail.stockReports.every((r) => r.reporterSalesForceId === "a")
       );

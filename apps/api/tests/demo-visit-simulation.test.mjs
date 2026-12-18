@@ -9,6 +9,7 @@ import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import { visitReport } from "../../../packages/contracts/tests/visit-fixture.mjs";
+import { sqlStatements } from "../../../scripts/demo-refresh-preflight.mjs";
 import { createApp } from "../src/index.ts";
 import { createVisit } from "../src/operations.ts";
 import { hashToken } from "../src/web-auth.ts";
@@ -106,9 +107,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
   await migrateDatabase(realDB);
   async function execute(sql) {
     await db.batch(
-      sql
-        .replace(/^\s*--.*$/gm, "")
-        .split(";")
+      sqlStatements(sql.replace(/^\s*--.*$/gm, ""))
         .map((s) => s.trim())
         .filter(Boolean)
         .map((s) => db.prepare(s))
@@ -163,18 +162,19 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
   );
   const bot = await mf.getWorker("bot");
   const text = () =>
-    deliveries.filter((d) => d.method === "sendMessage").at(-1)?.body.text ??
-    "";
+    deliveries
+      .filter((d) => ["sendMessage", "editMessageText"].includes(d.method))
+      .at(-1)?.body.text ?? "";
   const menu = () =>
     deliveries.filter((d) => d.method === "setMyCommands").at(-1)?.body
       .commands;
-  const button = (choice) => {
+  const button = (label) => {
     const data = deliveries
-      .filter((d) => d.method === "sendMessage")
+      .filter((d) => ["sendMessage", "editMessageText"].includes(d.method))
       .at(-1)
       ?.body.reply_markup?.inline_keyboard.flat()
-      .find((b) => b.callback_data.endsWith(`:${choice}`))?.callback_data;
-    assert.ok(data, choice);
+      .find((b) => b.text === label)?.callback_data;
+    assert.ok(data, label);
     assert.ok(data.length <= 64);
     return data;
   };
@@ -195,8 +195,17 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
     return text();
   }
   async function command(value, id = 900) {
+    const switching =
+      id === 900 && value.startsWith("/demo_login") && frozenReal;
+    const before = switching
+      ? await realDB
+          .prepare(
+            "SELECT session_key FROM telegram_realm_routes WHERE telegram_user_id='900'"
+          )
+          .first()
+      : null;
     const n = ++seq;
-    return deliver({
+    const result = await deliver({
       update_id: n,
       message: {
         message_id: n,
@@ -217,6 +226,22 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
           : {}),
       },
     });
+    if (switching) {
+      const after = await realDB
+        .prepare(
+          "SELECT session_key FROM telegram_realm_routes WHERE telegram_user_id='900'"
+        )
+        .first();
+      if (after?.session_key !== before?.session_key) {
+        frozenReal = { ...frozenReal, revision: frozenReal.revision + 1 };
+        assert.deepEqual(
+          await realDraft(),
+          frozenReal,
+          "realm switch only invalidates the real keyboard revision, preserving all answers"
+        );
+      }
+    }
+    return result;
   }
   function callback(data, id = 900) {
     const n = ++seq;
@@ -256,7 +281,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
   const protectedTables = (
     await db
       .prepare(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT IN ('telegram_demo_sessions','telegram_demo_visit_drafts') ORDER BY name"
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT IN ('telegram_demo_sessions','telegram_demo_visit_drafts','telegram_interactions') ORDER BY name"
       )
       .all()
   ).results.map((r) => r.name);
@@ -270,8 +295,10 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       )
     );
   const visitCommands = [
-    "buatlaporankunjungan",
-    "salesvisit",
+    "kunjungan",
+    "laporanstok",
+    "draft",
+    "kembali",
     "konfirmasi",
     "batal",
   ];
@@ -324,15 +351,25 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
           )
           .run();
       }
-      assert.match(await command("/start"), /\/buatlaporankunjungan\b/);
+      assert.match(
+        menu().find((c) => c.command === "kunjungan").description,
+        /Simulasi/
+      );
+      await command("/help");
+      for (const name of visitCommands)
+        assert.match(text(), new RegExp("/" + name));
+      await command("/start");
+      assert.match(text(), /Demo simulasi \/ hanya-baca/);
       await command("/buatlaporankunjungan");
+      assert.match(text(), /Demo simulasi — tidak menyimpan kunjungan/);
       const key = (await demoDraft()).submission_key;
       await command("/salesvisit");
       assert.equal((await demoDraft()).submission_key, key);
-      await command("000REAL");
+      assert.match(await command("000REAL"), /tidak ditemukan/);
       assert.equal((await demoDraft()).step, "outlet");
       await command(demoOutlet.business_id);
-      assert.match(button("2"), /^dv:/);
+      assert.match(text(), new RegExp(demoOutlet.name));
+      assert.match(button("Minggu 2"), /^dv:/);
       assert.deepEqual(await realDraft(), frozenReal);
       assert.deepEqual(await snapshot(), baseline);
     }
@@ -341,25 +378,49 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
   await t.test(
     "all shared questions, validation, inline choices and repeated confirmations produce only a simulation receipt",
     async () => {
-      const week = button("2");
+      const week = button("Minggu 2");
       await deliver(callback(week));
       const afterWeek = await demoDraft();
       await deliver(callback(week));
+      assert.match(text(), /tombol lama/);
       assert.equal((await demoDraft()).revision, afterWeek.revision);
-      await command("-1");
-      assert.equal((await demoDraft()).revision, afterWeek.revision);
+      for (const invalid of ["-1", "1,5", "Rp abc", "9007199254740992"]) {
+        await command(invalid);
+        assert.match(text(), /tidak valid/);
+        assert.equal((await demoDraft()).revision, afterWeek.revision);
+      }
       await command("Rp 0");
-      for (const _ of visitQuestions.slice(2, 11)) await command("0");
-      await deliver(callback(button("y")));
-      await deliver(callback(button("n")));
-      await deliver(callback(button("y")));
+      for (const [field] of visitQuestions.slice(2, 11)) {
+        assert.ok(field);
+        await command("0");
+      }
+      await deliver(callback(button("Ya")));
+      await deliver(callback(button("Tidak")));
+      await deliver(callback(button("Ya")));
       await command("Rp 1.234.000");
+      assert.equal((await demoDraft()).step, "stockChoice");
+      await command("Lewati");
       assert.equal((await demoDraft()).step, "review");
-      confirmation = callback(button("c"));
+      assert.match(text(), /KONFIRMASI SIMULASI/);
+      confirmation = callback(button("Konfirmasi Simulasi"));
       await Promise.all([deliver(confirmation), deliver(confirmation)]);
-      // The receipt must identify this as a simulation, not an operational save.
-      assert.match(text(), /simulasi/i);
-      assert.match(text(), /\b(?:tidak|bukan)\b[^.\n]*\boperasional\b/i);
+      assert.match(
+        text(),
+        /simulasi[\s\S]*tidak disimpan sebagai data operasional/i
+      );
+      for (const label of [
+        "Saldo DigiPOS: Rp 0",
+        "Perdana SA",
+        "VF Data",
+        "VF Voice",
+        "CVM: Ya",
+        "Voice: Tidak",
+        "Digital: Ya",
+        "Total Belanja: Rp 1.234.000",
+        "Minggu ke-2",
+      ])
+        assert.ok(text().includes(label), label);
+      assert.doesNotMatch(text(), /Kunjungan berhasil disimpan|ID: visit-/);
       assert.equal((await demoDraft()).step, "submitted");
       const revision = (await demoDraft()).revision;
       await deliver(confirmation);
@@ -381,14 +442,15 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
         await command("/demo_login " + selected);
         assert.ok(noCommands());
         assert.equal(await demoDraft(), null);
-        await command("/buatlaporankunjungan");
-        assert.equal(await demoDraft(), null);
+        for (const name of visitCommands)
+          assert.match(await command("/" + name), /Akses ditolak/);
       }
       await command("/demo_login demo-sf-02");
       assert.ok(hasCommands());
       await command("/salesvisit");
       const current = (await demoDraft()).submission_key;
       await deliver(confirmation);
+      assert.match(text(), /tombol lama/);
       assert.equal((await demoDraft()).submission_key, current);
       assert.equal((await demoDraft()).step, "outlet");
       // Re-login to the SAME persona is a new session as well.
@@ -397,9 +459,13 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       await command("/salesvisit");
       assert.notEqual((await demoDraft()).submission_key, current);
       await command("/batal");
+      assert.equal(JSON.parse((await demoDraft()).payload).cancelPrompt, true);
+      await deliver(callback(button("Ya, Hapus Draf")));
       assert.equal((await demoDraft()).step, "cancelled");
       await command("/salesvisit");
-      await deliver(callback(button("x")));
+      await deliver(callback(button("Batalkan")));
+      assert.equal(JSON.parse((await demoDraft()).payload).cancelPrompt, true);
+      await deliver(callback(button("Ya, Hapus Draf")));
       assert.equal((await demoDraft()).step, "cancelled");
       await command("/demo_login demo-sf-01", 901);
       await command("/salesvisit", 901);
@@ -411,7 +477,12 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       await command("/demo_logout");
       assert.equal(await demoDraft(), null);
       assert.ok(hasCommands());
+      assert.equal(
+        menu().find((c) => c.command === "kunjungan").description,
+        "Buat atau lanjutkan kunjungan"
+      );
       await deliver(confirmation);
+      assert.match(text(), /Sesi .*berakhir/);
       assert.deepEqual(await realDraft(), frozenReal);
       assert.deepEqual(await snapshot(), baseline);
     }
@@ -429,9 +500,9 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
         )
         .bind(expired - 3600000, expired)
         .run();
-      assert.match(await command("/konfirmasi"), /\/demo_login account_id\b/);
+      assert.match(await command("/konfirmasi"), /Sesi .*berakhir/);
       assert.equal(await demoDraft(), null);
-      await command("0");
+      assert.match(await command("0"), /Sesi .*berakhir/);
       assert.equal(
         (
           await rpc({
@@ -470,12 +541,15 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
         await command(
           kind === "boolean" ? "Tidak" : kind === "week" ? "1" : "0"
         );
+      assert.equal((await realDraft()).step, "stockChoice");
+      await command("Lewati");
       assert.equal((await realDraft()).step, "review");
-      const confirm = button("c");
-      assert.match(confirm, /^vw:/);
-      await deliver(callback(confirm));
+      assert.match(button("Konfirmasi dan Simpan"), /^vw:/);
+      await deliver(callback(button("Konfirmasi dan Simpan")));
+      assert.match(text(), /Kunjungan berhasil disimpan/);
       const real = await realDraft();
       assert.ok(real.visit_id);
+      frozenReal = real; // A new explicit Real submission establishes the next paused-draft baseline.
       const token = "a".repeat(64);
       await realDB
         .prepare(
@@ -512,6 +586,7 @@ test("Sales Force demo wizard simulates complete reports with session isolation 
       await command("/demo_login custom-demo");
       assert.ok(hasCommands());
       await command("/salesvisit");
+      assert.match(text(), /Demo simulasi — tidak menyimpan/);
       await command(demoOutlet.business_id);
       assert.equal((await demoDraft()).sales_force_id, "custom-sf");
       await command("/batal");

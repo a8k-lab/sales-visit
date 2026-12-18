@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
+import { sqlStatements } from "../../../scripts/demo-refresh-preflight.mjs";
 import { readUpdate } from "../../bot/src/webhook.ts";
 
 const sender = { id: 900, is_bot: false, first_name: "Sender" };
@@ -215,9 +216,7 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
   await migrateDatabase(realDB);
   const apply = (sql) =>
     db.batch(
-      sql
-        .replace(/^\s*--.*$/gm, "")
-        .split(";")
+      sqlStatements(sql.replace(/^\s*--.*$/gm, ""))
         .map((s) => s.trim())
         .filter(Boolean)
         .map((s) => db.prepare(s))
@@ -270,7 +269,10 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
     await realDB.prepare("SELECT * FROM telegram_identities").all()
   ).results;
   await command("/demo");
-  assert.ok(lastText().includes("demo-admin-01"));
+  assert.match(
+    lastText(),
+    /Admin:\n[\s\S]*demo-admin-01 — Budi Santoso[\s\S]*Supervisor:[\s\S]*Sales Force:/
+  );
   assert.ok(deliveries.every((d) => !d.payload.reply_markup));
   assert.equal(await session(), null);
   const before = deliveries.length;
@@ -281,27 +283,52 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
   assert.equal(deliveries.length, before);
   assert.equal((await command("/demo_login demo-admin-01")).status, 200);
   assert.equal((await session()).user_id, "demo-admin-01");
+  assert.match(lastText(), /Budi Santoso[\s\S]*Admin/);
+  assert.match(lastText(), /\/demo_status\b/);
+  assert.match(lastText(), /\/demo_logout\b/);
+  const start = deliveries.length;
   await command("/help");
+  assert.equal(
+    deliveries.slice(start).filter((d) => d.method === "sendMessage").length,
+    1
+  );
+  assert.ok(lastText().length < 4096);
+  assert.match(lastText(), /\/ringkasan\b/);
   assert.doesNotMatch(
     lastText(),
     /\/users|\/approve|\/tambahoutlet|\/salesvisit|\/register/
   );
   await command("/demo_login missing");
+  assert.match(lastText(), /\/demo\b/);
   assert.equal((await session()).user_id, "demo-admin-01");
   await command("/demo_login demo-sf-01");
-  assert.equal((await session()).user_id, "demo-sf-01");
+  assert.match(lastText(), /Rizky Pratama[\s\S]*Sales Force/);
   await command("/help");
   assert.match(lastText(), /\/jadwal\b/);
-  assert.doesNotMatch(lastText(), /\/jadwalsales\b/);
+  assert.doesNotMatch(lastText(), /\/jadwalsales/);
+  for (const name of [
+    "kunjungan",
+    "laporanstok",
+    "draft",
+    "kembali",
+    "konfirmasi",
+    "batal",
+  ])
+    assert.match(lastText(), new RegExp("/" + name));
   const demoMenu = deliveries
     .filter((entry) => entry.method === "setMyCommands")
     .at(-1);
   assert.ok(demoMenu);
   assert.ok(
-    demoMenu.payload.commands.some(
-      (entry) => entry.command === "buatlaporankunjungan"
-    )
+    demoMenu.payload.commands.some((entry) => entry.command === "kunjungan")
   );
+  await command("/buatlaporankunjungan");
+  assert.match(lastText(), /Demo simulasi — tidak menyimpan/);
+  await command("/batal");
+  await command("/start");
+  assert.match(lastText(), /Demo simulasi \/ hanya-baca/);
+  await command("/demo_status");
+  assert.match(lastText(), /Sisa sesi: 60 menit/);
   for (const query of [
     callback(),
     callback("unknown:button"),
@@ -331,18 +358,20 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
   await command("/demo_logout");
   assert.equal(await session(), null);
   await command("/help");
-  assert.match(lastText(), /\/approve\b/);
+  assert.match(lastText(), /\/approve ID role \[KODE_SF\] —/);
   await command("/demo_login demo-sf-01");
   const expired = Date.now() - 1;
   await db
     .prepare("UPDATE telegram_demo_sessions SET created_at=?, expires_at=?")
     .bind(expired - 3600000, expired)
     .run();
+  await command("/demo_status");
+  assert.match(lastText(), /tidak lagi tersedia/);
   await command("/help");
-  assert.doesNotMatch(lastText(), /\/approve\b/);
+  assert.doesNotMatch(lastText(), /^\/approve /m);
   await command("/demo_logout");
   await command("/help");
-  assert.match(lastText(), /\/approve\b/);
+  assert.match(lastText(), /\/approve ID role \[KODE_SF\] —/);
   assert.deepEqual(
     (await realDB.prepare("SELECT * FROM telegram_identities").all()).results,
     identities

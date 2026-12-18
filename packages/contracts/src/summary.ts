@@ -14,8 +14,9 @@ import type { NamedVisit, Reference } from "./dashboard.ts";
 import { formatRupiah } from "./visit-report.ts";
 
 export interface OperationalSummary {
-  role: "admin" | "supervisor" | "sales_force";
+  role: "owner" | "admin" | "supervisor" | "sales_force";
   name: string;
+  /** Realm write capability, not role authorization. Read-only Demo may simulate. */
   readOnly: boolean;
   salesForceId: string | null;
   period: {
@@ -27,6 +28,7 @@ export interface OperationalSummary {
   assignedOutlets: number;
   salesForce: number;
   users: {
+    owner?: number;
     admin: number;
     supervisor: number;
     sales_force: number;
@@ -50,6 +52,7 @@ export interface OperationalSummary {
   recentVisits: NamedVisit[];
   recentStock: {
     id: string;
+    visitId?: string;
     outletId: string;
     reportedAt: string;
     outlet: Reference | null;
@@ -88,7 +91,7 @@ export function summaryText(s: OperationalSummary): string {
     `Nama: ${name}${s.salesForceId ? `\nKode Sales Force: ${[...s.salesForceId].slice(0, 256).join("")}` : ""}\nPeriode: ${period}`,
     ...(s.users
       ? [
-          `👥 Pengguna\nAdmin: ${count(s.users.admin)}\nSupervisor: ${count(s.users.supervisor)}\nSales Force: ${count(s.users.sales_force)}\nMenunggu persetujuan: ${count(s.users.pending)}`,
+          `👥 Pengguna\nOwner: ${count(s.users.owner ?? 0)}\nAdmin: ${count(s.users.admin)}\nSupervisor: ${count(s.users.supervisor)}\nSales Force: ${count(s.users.sales_force)}\nMenunggu persetujuan: ${count(s.users.pending)}`,
         ]
       : [`👥 Cakupan\nSales Force: ${count(s.salesForce)}`]),
     `Outlet terjadwal: ${count(s.assignedOutlets)}`,
@@ -98,7 +101,7 @@ export function summaryText(s: OperationalSummary): string {
     `📦 Laporan stok\nHari ini: ${count(s.stock.today)} laporan\nBulan ini: ${count(s.stock.month)} laporan`,
     ...(s.role === "sales_force"
       ? [
-          `/jadwal — Jadwal kunjungan${s.readOnly ? "" : "\n/salesvisit — Buat laporan kunjungan"}`,
+          `/jadwal — Jadwal kunjungan${s.readOnly ? "\n/kunjungan — Simulasi (tidak disimpan)\n/laporanstok — Simulasi stok mandiri (tidak disimpan)" : "\n/kunjungan — Buat laporan kunjungan\n/laporanstok — Buat laporan stok mandiri tanpa kunjungan"}`,
         ]
       : []),
   ].join("\n\n");

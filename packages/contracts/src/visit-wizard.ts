@@ -2,29 +2,102 @@ import { z } from "zod";
 
 import type { BotActor } from "./identity.ts";
 import { planningIdSchema } from "./planning.ts";
+import { productSchema } from "./product.ts";
+import { stockReportItemSchema } from "./stock-report.ts";
 import { createVisitSchema } from "./write.ts";
 
 export const visitWizardInputSchema = z
   .strictObject({
     messageId: z.number().int().positive().safe(),
-    action: z.enum(["start", "cancel", "confirm", "answer", "peek"]),
-    field: z.enum(["outlet", "time", "notes", "followUp"]).optional(),
+    action: z.enum([
+      "start",
+      "cancel",
+      "confirm",
+      "answer",
+      "selectOutlet",
+      "peek",
+      "back",
+      "edit",
+      "pickProduct",
+      "pickSelected",
+      "selectedPage",
+      "removeProduct",
+      "cancelPrompt",
+      "resetOutlet",
+    ]),
+    callback: z.boolean().optional(),
+    workflow: z.enum(["visit", "stock"]).optional(),
+    field: z
+      .enum([
+        "outlet",
+        "time",
+        "notes",
+        "followUp",
+        "stockChoice",
+        "stockItems",
+      ])
+      .optional(),
     value: z.string().max(2000).optional(),
+    outletId: planningIdSchema.optional(),
     // Optional for backwards-compatible text entry; inline buttons must pin both.
     draftKey: z.uuid().optional(),
     revision: z.number().int().nonnegative().safe().optional(),
     // A demo keyboard can never fall through to a real draft after logout.
-    demo: z.literal(true).optional(),
+    demo: z.boolean().optional(),
+    expectedContext: z.string().max(256).optional(),
   })
   .refine(
     (input) =>
-      (input.draftKey === undefined) === (input.revision === undefined),
+      (input.draftKey === undefined) === (input.revision === undefined) &&
+      (!input.callback || input.draftKey !== undefined),
     "Draft key and revision must be supplied together"
   );
 export type VisitWizardInput = z.infer<typeof visitWizardInputSchema>;
 export const visitDraftPayloadSchema = createVisitSchema
-  .omit({ stockReport: true })
   .extend({
+    stockMode: z.enum(["include", "skip"]).optional(),
+    stockItems: z.array(stockReportItemSchema.strict()).max(100).optional(),
+    stockCatalog: z
+      .array(productSchema.pick({ id: true, name: true }))
+      .max(100)
+      .optional(),
+    workflow: z.enum(["visit", "stock"]).optional(),
+    simulationOnly: z.boolean().optional(),
+    stockReportId: z.string().optional(),
+    selectedProductId: planningIdSchema.optional(),
+    stockSelectedOffset: z.number().int().min(0).max(90).optional(),
+    stockNames: z
+      .record(z.string(), z.string().max(512))
+      .refine((v) => Object.keys(v).length <= 100)
+      .optional(),
+    editQueue: z
+      .array(
+        z.enum([
+          "reportingWeek",
+          "digiposBalance",
+          "perdanaSaStock",
+          "perdanaSaSelling",
+          "perdanaSaSellout",
+          "vfDataStock",
+          "vfDataSelling",
+          "vfDataSellout",
+          "vfVoiceStock",
+          "vfVoiceSelling",
+          "vfVoiceSellout",
+          "isCvmActive",
+          "isVoiceActive",
+          "isDigitalActive",
+          "totalPurchase",
+        ])
+      )
+      .max(15)
+      .optional(),
+    editReturn: z.boolean().optional(),
+    editMenu: z.boolean().optional(),
+    resetPrompt: z.boolean().optional(),
+    cancelPrompt: z.boolean().optional(),
+    stockCatalogQuery: z.string().max(200).optional(),
+    stockCatalogNext: planningIdSchema.nullable().optional(),
     outletId: planningIdSchema,
     outletName: z.string(),
     outletBusinessId: z.string().optional(),
@@ -38,6 +111,8 @@ export type VisitDraftStep =
   | "time"
   | "notes"
   | "followUp"
+  | "stockChoice"
+  | "stockItems"
   | "review"
   | "submitting"
   | "submitted"
@@ -60,7 +135,9 @@ export type VisitWizardResult =
         draft: VisitDraftView | null;
         notice?:
           | "stale"
+          | "existing_draft"
           | "invalid_input"
+          | "product_inactive"
           | "outlet_missing"
           | "link_changed"
           | "busy";

@@ -1,12 +1,8 @@
-import {
-  Link,
-  useLoaderData,
-  useNavigate,
-  useSearch,
-} from "@tanstack/react-router";
+import { isAdministrator } from "@sales-visit/contracts";
+import { useLoaderData, useNavigate, useSearch } from "@tanstack/react-router";
 
+import { DebouncedSearchInput } from "@/components/debounced-search-input";
 import { ReadPagination } from "@/components/read-pagination";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -21,7 +17,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -30,20 +25,24 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useAccount } from "@/features/auth/session";
-import { StockReportCard } from "@/features/stock-reports/components/stock-report-card";
+import { useAccount, accountCacheKey } from "@/features/auth/session";
+
+import { ProductManagementPage } from "./product-management-page";
 
 export function DirectoryPage() {
   const account = useAccount();
   const data = useLoaderData({ from: "/dashboard/directory" });
   const search = useSearch({ from: "/dashboard/directory" });
   const navigate = useNavigate({ from: "/directory" });
-  const page = data.references ?? data.records;
-  const title = {
-    "sales-force": "Sales Force",
-    products: "Produk",
-    "stock-reports": "Laporan stok",
-  }[search.kind];
+  // The router redirects this legacy value before loading/rendering. There is
+  // deliberately no standalone stock-list fallback in the reference directory.
+  if (search.kind !== "products") return null;
+  if (data.scope !== accountCacheKey())
+    return <p role="status">Memuat referensi…</p>;
+  if (search.kind === "products" && isAdministrator(account?.role))
+    return <ProductManagementPage key={accountCacheKey()} />;
+  const page = data.references ?? { items: [], total: 0 };
+  const title = "Produk";
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -51,84 +50,46 @@ export function DirectoryPage() {
           {title}
         </h1>
         <p className="text-muted-foreground text-sm">
-          {search.kind === "stock-reports"
-            ? "Laporan stok yang bisa Anda lihat."
-            : "Data referensi yang bisa Anda lihat."}
+          Data referensi yang bisa Anda lihat.
         </p>
       </div>
-      {account?.role === "sales_force" && search.kind === "stock-reports" && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            nativeButton={false}
-            render={<Link to="/stock-reports/new" />}
-          >
-            Buat laporan stok
-          </Button>
-        </div>
-      )}
       <Card>
         <CardHeader>
           <CardTitle>{title}</CardTitle>
-          <CardDescription>
-            {search.kind === "stock-reports"
-              ? "Laporan terbaru tampil lebih dulu, termasuk laporan tanpa kunjungan. Jumlahnya bukan stok terkini."
-              : "Nama dan ID yang tercatat."}
-          </CardDescription>
+          <CardDescription>Nama dan ID yang tercatat.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
-          {data.references && (
-            <Field>
-              <FieldLabel htmlFor="directory-search">
-                Cari nama atau ID
-              </FieldLabel>
-              <Input
-                id="directory-search"
-                value={search.q}
-                maxLength={200}
-                onChange={(e) =>
-                  void navigate({
-                    search: { ...search, q: e.target.value, offset: 0 },
-                    replace: true,
-                    resetScroll: false,
-                  })
-                }
-              />
-            </Field>
-          )}
+          <Field>
+            <FieldLabel htmlFor="directory-search">
+              Cari nama atau ID
+            </FieldLabel>
+            <DebouncedSearchInput
+              key={search.kind}
+              id="directory-search"
+              value={search.q}
+              maxLength={200}
+              onValueChange={(q) =>
+                void navigate({
+                  search: { ...search, q, offset: 0 },
+                  replace: true,
+                  resetScroll: false,
+                })
+              }
+            />
+          </Field>
           {!page.items.length && (
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>Tidak ada hasil yang cocok</EmptyTitle>
                 <EmptyDescription>
-                  {search.kind === "stock-reports"
-                    ? "Belum ada laporan dari Dashboard Web atau Telegram Bot."
-                    : search.q
-                      ? "Coba kata kunci lain."
-                      : search.kind === "sales-force" &&
-                          account?.role === "admin"
-                        ? "Tambahkan Sales Force di menu Kelola Sales Force."
-                        : "Belum ada data referensi."}
+                  {search.q
+                    ? "Coba kata kunci lain."
+                    : "Produk aktif yang tersedia akan tampil di sini."}
                 </EmptyDescription>
               </EmptyHeader>
-              {search.kind === "sales-force" &&
-                account?.role === "admin" &&
-                !search.q && (
-                  <Button
-                    nativeButton={false}
-                    variant="outline"
-                    render={
-                      <Link
-                        to="/master/sales-force"
-                        search={{ q: "", after: "" }}
-                      />
-                    }
-                  >
-                    Kelola Sales Force
-                  </Button>
-                )}
             </Empty>
           )}
-          {data.references && data.references.items.length > 0 && (
+          {!!page.items.length && (
             <Table>
               <TableHeader>
                 <TableRow>
@@ -137,7 +98,7 @@ export function DirectoryPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.references.items.map((record) => (
+                {page.items.map((record) => (
                   <TableRow key={record.id}>
                     <TableCell className="whitespace-normal">
                       {record.name}
@@ -150,19 +111,6 @@ export function DirectoryPage() {
               </TableBody>
             </Table>
           )}
-          {data.records?.items.map((report) => (
-            <div key={report.id} className="flex flex-col gap-2">
-              <Link
-                to="/outlets/$outletId"
-                params={{ outletId: report.outletId }}
-                search={{}}
-                className="text-sm break-all underline underline-offset-4"
-              >
-                Outlet · {report.outletId}
-              </Link>
-              <StockReportCard report={report} />
-            </div>
-          ))}
           <ReadPagination
             offset={search.offset}
             count={page.items.length}

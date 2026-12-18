@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
+import { sqlStatements } from "../../../scripts/demo-refresh-preflight.mjs";
 import { createApp } from "../src/index.ts";
 import { outletReferences } from "../src/outlet-management.ts";
 import { OutletOperations } from "../src/outlets.ts";
@@ -28,9 +29,9 @@ async function setup(t) {
   const dir = new URL("../../../packages/db/migrations/", import.meta.url);
   const migrate = (file) =>
     db.batch(
-      readFileSync(new URL(file, dir), "utf8")
-        .replace(/^\s*--.*$/gm, "")
-        .split(";")
+      sqlStatements(
+        readFileSync(new URL(file, dir), "utf8").replace(/^\s*--.*$/gm, "")
+      )
         .map((s) => s.trim())
         .filter(Boolean)
         .map((s) => db.prepare(s))
@@ -38,7 +39,10 @@ async function setup(t) {
   const files = readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
     .toSorted();
-  for (const file of files.filter((f) => !f.startsWith("0010_")))
+  for (const file of files.filter(
+    (f) =>
+      !f.startsWith("0010_") && !f.startsWith("0022_") && !f.startsWith("0023_")
+  ))
     await migrate(file);
   await run("INSERT INTO sales_force(id,name) VALUES ('sf','Sales Force')");
   await run("INSERT INTO outlets(id,name) VALUES ('legacy','Legacy')");
@@ -46,7 +50,10 @@ async function setup(t) {
     "INSERT INTO visits(id,outlet_id,sales_force_id,visited_at,submission_channel) VALUES ('historical','legacy','sf',1,'telegram')"
   );
   const before = (await db.prepare("SELECT * FROM visits").all()).results;
-  for (const file of files.filter((f) => f.startsWith("0010_")))
+  for (const file of files.filter(
+    (f) =>
+      f.startsWith("0010_") || f.startsWith("0022_") || f.startsWith("0023_")
+  ))
     await migrate(file);
   assert.deepEqual(
     (await db.prepare("SELECT * FROM visits").all()).results,
@@ -717,13 +724,59 @@ test("Web Outlet management in migrated disposable D1", async (t) => {
         );
         assert.equal(
           (await request("/outlets/legacy", {}, db, who)).status,
-          200
+          who === "supervisor" ? 404 : 200
         );
         const data = await (
           await request("/visits?view=page&outletId=legacy", {}, db, who)
         ).json();
         assert.equal(data.total, who === "sales" ? 1 : 0);
       }
+      assert.deepEqual(
+        await (
+          await request("/outlets?view=page", {}, db, "supervisor")
+        ).json(),
+        { items: [], total: 0 }
+      );
+      // The historical Visit grants visibility only after a current assignment.
+      await db
+        .prepare(
+          "INSERT INTO sales_force_supervisors(sales_force_id,supervisor_user_id) VALUES ('sf','supervisor')"
+        )
+        .run();
+      assert.equal(
+        (await request("/outlets/legacy", {}, db, "supervisor")).status,
+        200
+      );
+      const supervised = await (
+        await request("/outlets?view=page", {}, db, "supervisor")
+      ).json();
+      assert.equal(supervised.total, 2);
+      assert.deepEqual(supervised.items.map((row) => row.id).sort(), [
+        "legacy",
+        "visit",
+      ]);
+      assert.equal(
+        (
+          await (
+            await request(
+              "/visits?view=page&outletId=legacy",
+              {},
+              db,
+              "supervisor"
+            )
+          ).json()
+        ).total,
+        1
+      );
+      await db
+        .prepare(
+          "DELETE FROM sales_force_supervisors WHERE sales_force_id='sf'"
+        )
+        .run();
+      assert.equal(
+        (await request("/outlets/legacy", {}, db, "supervisor")).status,
+        404
+      );
       const oldCatalog = await (await request("/outlets")).json();
       assert.deepEqual(Object.keys(oldCatalog[0]).toSorted(), ["id", "name"]);
       assert.deepEqual(

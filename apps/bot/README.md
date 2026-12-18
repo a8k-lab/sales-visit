@@ -4,14 +4,24 @@ A grammY Worker for registration, account administration, Outlets, schedules and
 guided Visit reporting. It calls the API through the `IDENTITY` Service Binding;
 only API accesses D1. No Telegraf setup is needed.
 
+## Runtime webhook diagnostics
+
+For an existing in-service bot returning webhook 500s, use the
+[secure investigation and rollout runbook](../../docs/telegram-runtime-investigation.md),
+not the fresh-bot Quick Start below. Health is liveness only. Preserve the existing
+webhook and pending updates; never dump raw Wrangler tail envelopes or enable
+payload/debug logging. The runbook provides an allowlisted live-tail filter.
+
 ## Demo Mode
 
 `/demo` lists live eligible Web demo accounts grouped by role, without buttons.
 `/demo_login account_id` selects or switches accounts. `/demo_status`
 shows the selected account and remaining time; `/demo_logout` restores normal
 Telegram authentication. Sessions last one hour and survive Worker restarts.
-Only explicitly marked synthetic records are readable; all operational writes
-and user administration are blocked. No Telegram identity is created or changed.
+Reads and authorized writable operations use only the dedicated DEMO_DB. When
+writes are disabled, business mutations are denied and the SF Visit wizard is a
+simulation. Owner/Admin sandbox management follows shared permissions; real
+Telegram identity changes and recipient notifications remain isolated.
 The API must explicitly enable this in local/staging; Production always rejects it.
 See [setup, security and local tests](../../docs/telegram-demo-mode.md).
 
@@ -54,9 +64,9 @@ pnpm db:seed:local
 
 These commands use API-local D1 in `apps/api/.wrangler/state`, not a remote DB.
 Seed records are synthetic; they do not create approved Telegram accounts.
-**Admin setup is optional for basic testing.** If you want this Telegram account
-to be the first Admin, complete [First-time Admin Setup](#first-time-admin-setup)
-**before** using `/register`. Otherwise, continue below.
+**Owner setup is optional for basic testing.** For first initialization or the
+original Admin upgrade, follow [verified Owner setup](#first-time-owner-setup).
+Do not manually insert a privileged user or bootstrap receipt.
 
 ### Daily development
 
@@ -105,9 +115,9 @@ to be the first Admin, complete [First-time Admin Setup](#first-time-admin-setup
 In a **private chat** with your test bot, send `/start`, `/help` and `/me`.
 No Admin is needed for those commands. To exercise registration against local D1,
 send `/register`, then `/me`; the account stays pending until approved. Do not
-register an account you intend to provision as the first Admin.
+manually approve the configured bootstrap identity as an ordinary Admin.
 
-For protected flows after [Admin setup](#first-time-admin-setup), use a consenting
+For protected flows after [Owner setup](#first-time-owner-setup), use a consenting
 second test account: `/register`, then Admin `/pending` and
 `/approve SECOND_TELEGRAM_ID sales sf-01` after verifying the account and synthetic
 SF link. The second account can use `/me` and `/salesvisit`, selecting seeded
@@ -123,67 +133,69 @@ pnpm telegram:local webhook:delete
 This removes only an owned test webhook and **discards pending test updates**.
 Then stop the tunnel and Workers with Ctrl-C. Never alter production webhooks.
 
-## First-time Admin Setup
+<a id="first-time-admin-setup"></a>
 
-**Optional for basic testing; required for approvals and protected commands.**
+## First-time Owner setup
 
-### Local accounts
+**Optional for basic testing; required for initial protected administration.**
+Apply shared migrations through 0025 to both local bindings. The configured human
+ID is `ID_TELEGRAM_OWNER_PERTAMA=871331604` in the API vars, not the Bot ID or
+BotFather OIDC Client ID. Use a verified private Telegram interaction (or verified
+OIDC login); configuration alone is never identity proof. Do not synthesize SQL
+users, Telegram associations or bootstrap receipts.
 
-Before starting the Workers or registering a webhook, obtain your own verified
-Telegram **User ID**. If you already know it from a trusted authenticated Telegram
-interaction, skip the lookup. Otherwise, send a fresh unique plain-text marker
-(e.g. `local-admin-` plus random text) from your intended Admin account to the
-new test bot's private chat, then run:
+If a fresh local environment needs a trusted human-ID lookup before webhook
+registration, send your own unique marker and run:
 
 ```sh
 pnpm telegram:local user-id YOUR-EXACT-MARKER
 ```
 
-Replace `YOUR-EXACT-MARKER` with the exact text you sent. Use 8–128 letters,
-digits, `_` or `-`; do not forward the message. This performs one read of pending
-messages, not a polling loop, and requires an unset webhook.
-It reports only a unique matching private human sender. No application account
-or Admin is needed. Keep the ID/output private; do not trust arbitrary third-party
-lookup bots, usernames or display names as identity evidence.
+The helper requires an unset webhook and one unique private human sender; use
+8–128 letters/digits/`_`/`-`, no forwards. It neither creates an account nor grants
+Owner, and does not replace verified application authentication. Keep its output
+private; arbitrary third-party lookup bots/names are not evidence.
 
-The returned **human User ID**, as positive decimal text, goes in
-`<telegram-bot-user-id>` in the
-[controlled bootstrap procedure](../../packages/db/IDENTITY.md#controlled-first-admin-provisioning).
-It is **not** the Bot ID or BotFather OIDC Client ID (`TELEGRAM_CLIENT_ID` for Web
-login). Use a fresh application UUID for `<internal-user-id>`.
+On a truly eligible first verified interaction the API atomically creates Owner,
+identity, audit and receipt. An existing original Admin upgrades only when the
+configured ID, immutable old receipt, verified association and same active Admin
+all match. IDs/business links/history are preserved. Initialization then closes
+permanently, including after later demotion; changing the configured ID is not
+recovery. Missing/unsafe evidence requires explicit audited operator review, not
+registration/approval or direct role SQL.
 
-Follow that complete procedure, keeping its SQL in a private file outside Git.
-Bootstrap before this account uses `/register`; never use it to promote an
-existing account. Apply the SQL to the **API** sandbox, not the database package's
-separate sandbox:
-
-```sh
-pnpm --filter @sales-visit/api exec wrangler d1 execute DB --local --file /absolute/private/bootstrap.sql
-pnpm --filter @sales-visit/api exec wrangler d1 execute DB --local --command 'PRAGMA foreign_key_check;'
-```
-
-Verify the intended active Admin, Telegram binding, null SF link, one active Admin
-and no foreign-key errors, as required by the procedure. Later accounts use
-`/register` and Admin approval; there is no development permission bypass.
+Follow the [current bootstrap/recovery/runbook](../../docs/owner-reporting.md)
+and verify `/me` reports **Owner** before protected actions. Owner retains Admin
+capabilities, can manage protected Admin/Owner accounts and cannot remove the last
+active Owner in that realm. Later users register pending and receive normal
+Owner/Admin approval; there is no development authorization bypass.
 
 ## Visit entry and Telegram command menu
 
-Sales Force users can send `/buatlaporankunjungan` (description: **Membuat laporan
-kunjungan outlet**) to start/resume the existing durable Visit wizard. `/salesvisit`
-is retained as an alias. Week and Ya/Tidak choices and final confirmation have
-inline buttons; `/batal`, text answers and `/konfirmasi` remain compatible.
+Sales Force uses `/kunjungan` to start/resume an editable durable Visit draft;
+`/buatlaporankunjungan` and `/salesvisit` remain aliases. `/draft`, `/kembali`,
+review-section editing, active named-product selection, quantity editing, full
+catalog search/paging and explicit reset/cancellation preserve other answers.
+`/laporanstok` is independent stock entry: it never fabricates a Visit. Optional
+Visit-plus-stock remains atomic, and retries recover the same persisted outcome.
+See the [current command/role reference](../../docs/telegram-bot-reference.md).
 
 With both demo flags enabled in an approved development environment, demo Sales
-Force accounts persist real Visits through the shared operation and return actual
-report IDs. With writes disabled, the wizard remains an isolated simulation.
-Apply migrations through 0018 before API/Bot rollout, then re-login existing demo
-sessions. See [writable reporting status and limitations](../../docs/demo-writable-reporting.md).
+Force accounts persist operational reports **only in the dedicated Demo DB** and
+return actual report IDs. With writes disabled, the wizard is a labelled simulation.
+Simulation drafts cannot be promoted by later enabling writes; an existing committed
+report remains recoverable after disabling writes. Apply shared migrations through
+**0025 to both DBs before API → Bot**. Existing accounts/fixtures need no reseed/reset.
+See the [delivery and rollout](../../docs/telegram-operational-refactor-delivery.md).
 
 After deployment, send `/help` or `/start` in the private chat to synchronize its
 role-aware Telegram command menu. Demo login/switch/logout also synchronizes it.
 Demo SF menus use normal reporting labels when writable, simulation labels otherwise;
-Admin/Supervisor demo menus omit SF entry. Telegram Admin identity mutations remain denied. Web Demo Admin User/SF management
-now supports owned sandbox records; see [capabilities and identity-safe equivalents](../../docs/demo-admin-and-visit-export.md). No BotFather/global
+Owner/Admin/Supervisor demo menus omit SF entry. Telegram identity mutations in
+Demo Mode remain denied. Web Demo Owner/Admin User/SF management
+supports owned sandbox records. Administrative Bot commands now redirect to Web,
+and do not write even with legacy confirmation suffixes or import captions. See
+[capabilities and identity-safe equivalents](../../docs/demo-admin-and-visit-export.md). No BotFather/global
 command update or webhook rotation is required. See the
 [command reference](../../docs/telegram-bot-reference.md#telegram-command-menu-synchronization).
 

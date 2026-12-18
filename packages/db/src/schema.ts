@@ -16,10 +16,15 @@ export const databaseMetadata = sqliteTable(
   {
     singleton: integer("singleton").primaryKey().notNull(),
     realm: text("realm", { enum: ["real", "demo"] }).notNull(),
+    maintenance: integer("maintenance").notNull().default(0),
   },
   (table) => [
     check("database_metadata_singleton", sql`${table.singleton}=1`),
     check("database_metadata_realm", sql`${table.realm} IN ('real','demo')`),
+    check(
+      "database_metadata_maintenance",
+      sql`${table.maintenance} IN (0,1) AND (${table.realm}='demo' OR ${table.maintenance}=0)`
+    ),
   ]
 );
 export const maintenanceArchive = sqliteTable(
@@ -98,7 +103,9 @@ export const users = sqliteTable(
     })
       .notNull()
       .default("pending"),
-    role: text("role", { enum: ["admin", "supervisor", "sales_force"] }),
+    role: text("role", {
+      enum: ["owner", "admin", "supervisor", "sales_force"],
+    }),
     salesForceId: text("sales_force_id").references(() => salesForce.id, {
       onDelete: "restrict",
       onUpdate: "restrict",
@@ -116,7 +123,7 @@ export const users = sqliteTable(
     ),
     check(
       "users_role_valid",
-      sql`${table.role} is null or ${table.role} in ('admin', 'supervisor', 'sales_force')`
+      sql`${table.role} is null or ${table.role} in ('owner','admin', 'supervisor', 'sales_force')`
     ),
     check(
       "users_approved_role_required",
@@ -147,6 +154,101 @@ export const firstAdminBootstrap = sqliteTable(
       "first_admin_telegram_id",
       sql`length(${table.telegramUserId}) > 0 AND ${table.telegramUserId} NOT GLOB '*[^0-9]*' AND substr(${table.telegramUserId}, 1, 1) BETWEEN '1' AND '9'`
     ),
+  ]
+);
+
+export const firstOwnerBootstrap = sqliteTable(
+  "first_owner_bootstrap",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    userId: text("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "restrict" }),
+    telegramUserId: text("telegram_user_id").notNull(),
+    kind: text("kind", { enum: ["fresh", "upgrade"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check("first_owner_singleton", sql`${table.singleton}=1`),
+    check("first_owner_kind", sql`${table.kind} IN ('fresh','upgrade')`),
+  ]
+);
+
+// Operator recovery is new authority, never a fabricated first-Admin event.
+export const ownerRecoveryEpoch = sqliteTable(
+  "owner_recovery_epoch",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    revision: integer("revision").notNull().default(0),
+    authorizationJson: text("authorization_json"),
+    windowUntil: integer("window_until").notNull().default(0),
+  },
+  (t) => [
+    check("recovery_epoch_singleton", sql`${t.singleton}=1`),
+    check(
+      "recovery_window_authorization",
+      sql`${t.authorizationJson} IS NULL OR json_valid(${t.authorizationJson})`
+    ),
+    check("recovery_window_until", sql`${t.windowUntil}>=0`),
+    check(
+      "recovery_epoch_revision",
+      sql`${t.revision} BETWEEN 0 AND 9007199254740991`
+    ),
+  ]
+);
+export const ownerRecoveryReceipt = sqliteTable(
+  "owner_recovery_receipt",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    recoveryId: text("recovery_id").notNull().unique(),
+    userId: text("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "restrict" }),
+    telegramUserId: text("telegram_user_id").notNull(),
+    planSha256: text("plan_sha256").notNull(),
+    snapshotSha256: text("snapshot_sha256").notNull(),
+    expectedRevision: integer("expected_revision").notNull(),
+    authorizationJson: text("authorization_json").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    createdAt: integer("created_at")
+      .notNull()
+      .default(sql`(unixepoch('subsec')*1000)`),
+  },
+  (t) => [
+    check("recovery_singleton", sql`${t.singleton}=1`),
+    check("recovery_plan_hash", sql`length(${t.planSha256})=64`),
+    check("recovery_snapshot_hash", sql`length(${t.snapshotSha256})=64`),
+    check("recovery_authorization", sql`json_valid(${t.authorizationJson})`),
+  ]
+);
+export const ownerRecoveryAudit = sqliteTable(
+  "owner_recovery_audit",
+  {
+    id: text("id")
+      .primaryKey()
+      .notNull()
+      .references(() => ownerRecoveryReceipt.recoveryId, {
+        onDelete: "restrict",
+      }),
+    targetUserId: text("target_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    authorizationJson: text("authorization_json").notNull(),
+    beforeState: text("before_state").notNull(),
+    afterState: text("after_state").notNull(),
+    createdAt: integer("created_at")
+      .notNull()
+      .default(sql`(unixepoch('subsec')*1000)`),
+  },
+  (t) => [
+    check(
+      "recovery_audit_authorization",
+      sql`json_valid(${t.authorizationJson})`
+    ),
+    check("recovery_before", sql`json_valid(${t.beforeState})`),
+    check("recovery_after", sql`json_valid(${t.afterState})`),
   ]
 );
 
@@ -221,7 +323,7 @@ export const telegramDemoVisitDrafts = sqliteTable(
   (t) => [
     check(
       "demo_visit_step",
-      sql`${t.step} IN ('outlet','time','notes','followUp','review','submitting','submitted','cancelled','expired')`
+      sql`${t.step} IN ('outlet','time','notes','followUp','stockChoice','stockItems','review','submitting','submitted','cancelled','expired')`
     ),
     check("demo_visit_payload", sql`json_valid(${t.payload})`),
     check(
@@ -258,7 +360,7 @@ export const demoWriteAudit = sqliteTable(
     index("demo_write_audit_target").on(t.targetId),
     check(
       "demo_write_role",
-      sql`${t.effectiveRole} IN ('admin','supervisor','sales_force')`
+      sql`${t.effectiveRole} IN ('owner','admin','supervisor','sales_force')`
     ),
     check(
       "demo_write_environment",
@@ -659,11 +761,94 @@ export const products = sqliteTable(
     id: id(),
     name: text("name").notNull(),
     createdAt: createdAt(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+    revision: integer("revision").notNull().default(0),
   },
   (table) => [
     check("products_id_nonblank", sql`length(trim(${table.id})) > 0`),
     check("products_name_nonblank", sql`length(trim(${table.name})) > 0`),
+    check("products_active_valid", sql`${table.active} IN (0,1)`),
+    check("products_revision_valid", sql`${table.revision} >= 0`),
   ]
+);
+
+// Immutable snapshots deliberately have no cascading business foreign keys.
+export const operationalMutationReceipts = sqliteTable(
+  "operational_mutation_receipts",
+  {
+    id: text("id").primaryKey(),
+    actorUserId: text("actor_user_id").notNull(),
+    actorRole: text("actor_role").notNull(),
+    realm: text("realm").notNull(),
+    kind: text("kind").notNull(),
+    payload: text("payload").notNull(),
+    createdAt: createdAt(),
+  }
+);
+// Short-lived actor/effective-session scoped Telegram navigation, never credentials.
+export const telegramInteractions = sqliteTable(
+  "telegram_interactions",
+  {
+    id: text("id").primaryKey(),
+    actorTelegramId: text("actor_telegram_id").notNull(),
+    contextKey: text("context_key").notNull(),
+    kind: text("kind").notNull(),
+    state: text("state").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    consumedAt: integer("consumed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("telegram_interactions_actor_idx").on(
+      t.actorTelegramId,
+      t.contextKey
+    ),
+    index("telegram_interactions_expiry_idx").on(t.expiresAt),
+    check("telegram_interactions_json", sql`json_valid(${t.state})`),
+  ]
+);
+
+export const operationalWriteContext = sqliteTable(
+  "operational_write_context",
+  {
+    id: integer("id").primaryKey(),
+    actorUserId: text("actor_user_id").notNull(),
+    actorRole: text("actor_role").notNull(),
+    batchId: text("batch_id").notNull(),
+  }
+);
+export const visitScheduleAudit = sqliteTable(
+  "visit_schedule_audit",
+  {
+    id: text("id").primaryKey(),
+    actorUserId: text("actor_user_id").notNull(),
+    actorRole: text("actor_role").notNull(),
+    scheduleId: text("schedule_id").notNull(),
+    salesForceId: text("sales_force_id").notNull(),
+    outletId: text("outlet_id").notNull(),
+    action: text("action").notNull(),
+    beforeState: text("before_state"),
+    afterState: text("after_state"),
+    batchId: text("batch_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("visit_schedule_audit_batch_idx").on(t.batchId)]
+);
+export const productMasterAudit = sqliteTable(
+  "product_master_audit",
+  {
+    id: text("id").primaryKey(),
+    actorUserId: text("actor_user_id").notNull(),
+    actorRole: text("actor_role").notNull(),
+    productId: text("product_id").notNull(),
+    action: text("action").notNull(),
+    beforeState: text("before_state"),
+    afterState: text("after_state"),
+    batchId: text("batch_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("product_master_audit_batch_idx").on(t.batchId)]
 );
 
 export const visits = sqliteTable(
@@ -783,6 +968,8 @@ export const telegramVisitDrafts = sqliteTable(
         "time",
         "notes",
         "followUp",
+        "stockChoice",
+        "stockItems",
         "review",
         "submitting",
         "submitted",
@@ -803,7 +990,7 @@ export const telegramVisitDrafts = sqliteTable(
     unique("telegram_visit_drafts_key_unique").on(table.key),
     check(
       "telegram_visit_drafts_step_valid",
-      sql`${table.step} in ('outlet','time','notes','followUp','review','submitting','submitted','cancelled','expired')`
+      sql`${table.step} in ('outlet','time','notes','followUp','stockChoice','stockItems','review','submitting','submitted','cancelled','expired')`
     ),
     check(
       "telegram_visit_drafts_payload_json",

@@ -1,4 +1,7 @@
-import type { WebUserAccount as Account } from "@sales-visit/contracts";
+import {
+  assignableRoles,
+  type WebUserAccount as Account,
+} from "@sales-visit/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -46,7 +49,7 @@ const labels: Record<Action, string> = {
   enable: "Aktifkan kembali",
 };
 const consequences: Record<Action, string> = {
-  role: "Akses berubah begitu peran disimpan. Penugasan tetap tercatat, tetapi hanya Supervisor aktif yang bisa memantau. Admin mendapat akses pengelolaan penuh dan perannya tidak bisa diturunkan.",
+  role: "Akses berubah begitu peran disimpan. Penugasan tetap tercatat, tetapi hanya Supervisor aktif yang bisa memantau. Owner dapat mengelola akun administratif. Admin tidak dapat menurunkan peran Admin aktif atau mengelola Owner.",
   disable:
     "Akun langsung kehilangan akses ke Dashboard Web dan Telegram Bot. Peran, tautan Sales Force, dan penugasan Supervisor tetap tersimpan.",
   enable:
@@ -56,7 +59,6 @@ const consequences: Record<Action, string> = {
   reject:
     "Penolakan tidak bisa dibatalkan. Akun tidak bisa diaktifkan atau mendaftar ulang lewat cara ini.",
 };
-const roles = ["admin", "supervisor", "sales_force"] as const;
 
 export function AccountAction({
   row,
@@ -68,7 +70,9 @@ export function AccountAction({
   onMessage: (message: string) => void;
 }) {
   const router = useRouter();
-  const demo = !!useAccount()?.demo;
+  const actor = useAccount();
+  const roles = assignableRoles(actor?.role);
+  const demo = !!actor?.demo;
   const fieldId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -167,7 +171,7 @@ export function AccountAction({
     } catch (failure) {
       if (!operationId) {
         setError(
-          "Perubahan belum dikirim. Periksa koneksi dan hasil permintaan sebelumnya."
+          "Perubahan belum dikirim. Periksa koneksi dan hasil operasi sebelumnya."
         );
       } else if (
         failure instanceof SessionExpiredError ||
@@ -181,11 +185,16 @@ export function AccountAction({
           message =
             failure instanceof SessionExpiredError
               ? failure.message
-              : `Perubahan ditolak (${failure.status}). Periksa data akun sebelum membuat perubahan lain.`;
+              : failure.details &&
+                  typeof failure.details === "object" &&
+                  "error" in failure.details &&
+                  failure.details.error === "last_owner"
+                ? "Owner aktif terakhir tidak dapat dinonaktifkan atau diturunkan perannya."
+                : `Perubahan ditolak (${failure.status}). Periksa data akun sebelum membuat perubahan lain.`;
           setError(message);
         } catch {
           setError(
-            "Respons sudah diterima, tetapi status permintaan belum bisa diperbarui. Periksa hasilnya."
+            "Respons diterima, tetapi penanda operasi belum dapat dibersihkan. Periksa hasil operasi."
           );
         }
       } else {
@@ -207,7 +216,7 @@ export function AccountAction({
       } catch {
         onMessage(
           message +
-            " Daftar belum bisa diperbarui. Muat ulang data sebelum melanjutkan."
+            " Daftar belum dapat diperbarui. Muat ulang data sebelum melanjutkan."
         );
       }
     }
@@ -260,7 +269,7 @@ export function AccountAction({
                   )
                   .replace(
                     "hak pengelolaan penuh",
-                    "akses untuk mengelola pengguna dan Sales Force demo"
+                    "hak pengelolaan Pengguna dan Sales Force sandbox"
                   )
               : consequences[action]}
           </DialogDescription>
@@ -272,8 +281,8 @@ export function AccountAction({
         </p>
         {row.salesForceId && (
           <p className="text-muted-foreground text-sm">
-            Tautan Sales Force {row.salesForceId} tetap tersimpan dan tidak bisa
-            diganti.
+            Asosiasi Sales Force {row.salesForceId} dipertahankan dan tidak
+            dapat diganti.
           </p>
         )}
         {needsRole && (
@@ -316,7 +325,7 @@ export function AccountAction({
             {role === "sales_force" && (
               <Field>
                 <FieldLabel htmlFor={fieldId + "-sf"} required>
-                  Data Sales Force
+                  Master Sales Force
                 </FieldLabel>
                 <Select
                   items={sfOptions.map((sf) => ({
@@ -361,14 +370,14 @@ export function AccountAction({
                   !loading &&
                   !sfOptions.length && (
                     <p>
-                      Belum ada Sales Force yang tersedia. Tambahkan Sales Force
-                      terlebih dahulu.{" "}
+                      Belum ada Sales Force yang tersedia. Tambahkan master
+                      Sales Force terlebih dahulu.{" "}
                       <Link
                         to="/master/sales-force"
                         search={{ q: "", after: "" }}
                         className="underline"
                       >
-                        Kelola Sales Force
+                        Buka Kelola Sales Force
                       </Link>
                     </p>
                   )
@@ -402,7 +411,7 @@ export function AccountAction({
               setOpen(false);
             }}
           >
-            {pendingOperation ? "Tutup (hasil belum pasti)" : "Batal"}
+            {pendingOperation ? "Tutup — hasil belum pasti" : "Batal"}
           </Button>
           {!pendingOperation && (
             <Button
