@@ -13,7 +13,13 @@ for a strictly verified, idempotent upgrade. Visit creation accepts the existing
 optional stock contract and persists the combined operation atomically. Owner
 inherits administrative handlers with transaction-time protected-account checks.
 Linked stock pagination (`visitId`) and unlinked history (`unlinked=true`) enforce
-current realm/role/parent scope. See the [current runbook](../../docs/owner-reporting.md)
+current realm/role/parent scope. New stock creation now requires the same authorized
+parent Visit, Outlet, SF and channel; serialized D1 guards permit at most one report
+per Visit. Historical independent/multiple reports remain unchanged and readable.
+Telegram confirms optional stock with its Visit; independent starts and old callbacks
+cannot write. See [ADR-0009](../../docs/adr/0009-command-only-telegram-and-visit-owned-stock.md)
+and the [text-command reference](../../docs/telegram-bot-reference.md). No new migration
+is added on the existing 0025 baseline. See the [current runbook](../../docs/owner-reporting.md)
 for configuration, recovery and owner-controlled rollout; no remote actions here.
 
 ## Legacy Admin authentication and Owner recovery
@@ -60,8 +66,9 @@ local commands. See [the current database runbook](../../docs/demo-database.md).
 
 `/health` is liveness only. Business reads require a valid Web session; public
 HTTP Visit and Stock Report writes require an active Sales Force session and
-UUID `Idempotency-Key`, with transaction-time authority checks. Linked reports
-may also be submitted with a Visit. Eligible demo SF writes additionally require
+UUID `Idempotency-Key`, with transaction-time authority checks. `POST /stock-reports`
+requires `visitId`, matching parent attribution and no existing report; omitting stock
+from `POST /visits` remains valid. Combined Visit/report/items commit atomically. Eligible demo SF writes additionally require
 both demo flags, an approved dual-D1 environment, dedicated demo binding and
 current role/assignment authority. Visit submissions also require a current schedule assigning the Outlet to
 that SF on any weekday, including Telegram confirmations. See

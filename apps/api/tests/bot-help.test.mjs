@@ -37,9 +37,8 @@ installCommands(
   },
   {}
 );
-const general = ["start", "help", "me"],
+const general = ["start", "help", "me", "website"],
   common = [
-    "website",
     "ringkasan",
     "target",
     "belumvisit",
@@ -54,7 +53,8 @@ const general = ["start", "help", "me"],
   sf = [
     "jadwal",
     "kunjungan",
-    "laporanstok",
+    "edit",
+    "review",
     "draft",
     "konfirmasi",
     "batal",
@@ -88,7 +88,7 @@ function check(profile, demo, names) {
   const text = helpSections(profile, demo).join("\n\n"),
     menu = commandMenu(profile, demo ?? { ok: false, code: "disabled" });
   assert.ok(text.length > 0 && text.length < 4096);
-  assert.doesNotMatch(text, /\b(?:APP_ENV|DEMO_AUTH_ENABLED)\b/);
+  assert.doesNotMatch(text, /\b(?:APP_ENV|DEMO_AUTH_ENABLED)\b|\/laporanstok/);
   const listed = [...text.matchAll(/^\/(\w+)\b/gm)].map((m) => m[1]);
   assert.deepEqual(listed.toSorted(), names.toSorted());
   assert.deepEqual(menu.map((c) => c.command).toSorted(), names.toSorted());
@@ -184,7 +184,15 @@ test("private-chat command menu sync advertises canonicals only, rejects other c
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0][1], { scope: { type: "chat", chat_id: 900 } });
   assert.ok(calls[0][0].some((c) => c.command === "kunjungan"));
-  assert.ok(calls[0][0].some((c) => c.command === "laporanstok"));
+  assert.ok(!calls[0][0].some((c) => c.command === "laporanstok"));
+  for (const name of [
+    "tambahstok",
+    "editstok",
+    "cariproduk",
+    "selesai",
+    "produklanjut",
+  ])
+    assert.ok(!calls[0][0].some((c) => c.command === name));
   assert.ok(
     !calls[0][0].some((c) =>
       ["salesvisit", "buatlaporankunjungan"].includes(c.command)

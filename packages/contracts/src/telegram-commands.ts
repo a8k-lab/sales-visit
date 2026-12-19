@@ -6,29 +6,62 @@ import {
 type Role = NonNullable<Account["role"]>;
 type Category =
   | "Umum"
-  | "Operasional"
-  | "Pelaporan"
-  | "Persetujuan"
-  | "Demo Mode"
-  | "Administrasi Web";
+  | "Pelaporan Kunjungan"
+  | "Jadwal dan Monitoring"
+  | "Pencarian"
+  | "Riwayat Laporan"
+  | "Administrasi"
+  | "Demo Mode";
 export interface CommandDefinition {
   command: string;
   aliases?: readonly string[];
   description: string;
   simulationDescription?: string;
   usage?: string;
+  examples?: readonly string[];
+  restrictions?: string;
   category: Category;
   roles?: readonly Role[];
   write?: boolean;
   contextual?: boolean;
+  deprecated?: boolean;
   demo?: "only" | "never";
   web?: string;
 }
-const monitors = ["owner", "admin", "supervisor"] as const,
-  admins = ["owner", "admin"] as const;
+const monitors = ["owner", "admin", "supervisor"] as const;
+const admins = ["owner", "admin"] as const;
+const operators = [...monitors, "sales_force"] as const;
+const reporting = (
+  command: string,
+  description: string,
+  usage = ""
+): CommandDefinition => ({
+  command,
+  description,
+  usage,
+  category: "Pelaporan Kunjungan",
+  roles: ["sales_force"],
+});
+const stock = (
+  command: string,
+  description: string,
+  usage = "",
+  aliases?: string[]
+): CommandDefinition => ({
+  ...reporting(command, description, usage),
+  contextual: true,
+  aliases,
+  restrictions:
+    "Hanya pada bagian stok dalam draf kunjungan yang aktif dan dapat diedit. Maksimal 100 produk unik. Jumlah berupa bilangan bulat mulai dari 0.",
+});
 export const commandRegistry: readonly CommandDefinition[] = [
-  { command: "start", description: "Menu utama", category: "Umum" },
-  { command: "help", description: "Panduan sesuai akses", category: "Umum" },
+  { command: "start", description: "Dashboard sesuai akun", category: "Umum" },
+  {
+    command: "help",
+    description: "Panduan sesuai akses",
+    usage: "[command|stok]",
+    category: "Umum",
+  },
   { command: "me", description: "Profil dan status akun", category: "Umum" },
   {
     command: "register",
@@ -36,173 +69,198 @@ export const commandRegistry: readonly CommandDefinition[] = [
     category: "Umum",
     demo: "never",
   },
+  { command: "website", description: "Alamat aplikasi Web", category: "Umum" },
   {
     command: "ringkasan",
     aliases: ["summary"],
     description: "Ringkasan aktivitas",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
-  },
-  {
-    command: "salesforce",
-    aliases: ["detailsalesforce"],
-    description: "Cari Sales Force sesuai akses",
-    usage: "[kode atau nama]",
-    category: "Operasional",
-    roles: monitors,
+    category: "Jadwal dan Monitoring",
+    roles: operators,
   },
   {
     command: "jadwal",
     description: "Jadwal kunjungan saya",
-    usage: "[hari|semua]",
-    category: "Operasional",
+    usage: "[hariini|besok|kemarin|hari|semua|YYYY-MM-DD]",
+    examples: ["/jadwal besok", "/jadwal senin"],
+    category: "Jadwal dan Monitoring",
     roles: ["sales_force"],
   },
   {
     command: "jadwalsales",
     description: "Jadwal Sales Force sesuai akses",
-    usage: "[kode] [hari]",
-    category: "Operasional",
+    usage: "KODE_SF [hari|YYYY-MM-DD]",
+    examples: ["/jadwalsales SF001 senin"],
+    category: "Jadwal dan Monitoring",
     roles: monitors,
   },
   {
     command: "tim",
     description: "Tim Sales Force saya",
-    category: "Operasional",
+    category: "Jadwal dan Monitoring",
     roles: ["supervisor"],
   },
   {
     command: "target",
-    description: "Target outlet terjadwal",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
+    description: "Target Outlet terjadwal",
+    usage: "[date=YYYY-MM-DD]",
+    category: "Jadwal dan Monitoring",
+    roles: operators,
   },
   {
     command: "belumvisit",
-    description: "Outlet terjadwal belum dikunjungi",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
+    description: "Target yang belum dikunjungi",
+    usage: "[date=YYYY-MM-DD]",
+    category: "Jadwal dan Monitoring",
+    roles: operators,
   },
   {
     command: "outlet",
-    description: "Cari outlet sesuai akses",
-    usage: "[ID bisnis atau nama]",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
+    description: "Cari atau lihat Outlet sesuai akses",
+    usage: "ID_BISNIS|NAMA|q=NAMA [page=2]",
+    examples: ["/outlet ASDA", "/outlet 4300014332"],
+    category: "Pencarian",
+    roles: operators,
   },
   {
     command: "produk",
     description: "Cari produk aktif",
-    usage: "[nama atau q=NAMA]",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
+    usage: "NAMA|q=NAMA [page=2]",
+    examples: ["/produk Internet"],
+    category: "Pencarian",
+    roles: operators,
+  },
+  {
+    command: "salesforce",
+    aliases: ["detailsalesforce"],
+    description: "Cari Sales Force sesuai akses",
+    usage: "KODE|NAMA",
+    examples: ["/salesforce SF001"],
+    category: "Pencarian",
+    roles: monitors,
+  },
+  {
+    command: "supervisor",
+    description: "Cari Supervisor",
+    usage: "[ID]",
+    category: "Pencarian",
+    roles: admins,
   },
   {
     command: "riwayat",
     aliases: ["riwayatvisit"],
     description: "Riwayat kunjungan",
     usage: "[hariini|mingguini|bulanini|filter=NILAI]",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
-  },
-  {
-    command: "riwayatstok",
-    aliases: ["stockreport"],
-    description: "Riwayat laporan stok",
-    usage: "[hariini|filter=NILAI]",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
+    examples: [
+      "/riwayat bulanini",
+      "/riwayat dateFrom=2026-12-01 dateTo=2026-12-31",
+    ],
+    category: "Riwayat Laporan",
+    roles: operators,
   },
   {
     command: "detailkunjungan",
     aliases: ["detailvisit"],
-    description: "Detail kunjungan sesuai akses",
+    description: "Detail kunjungan",
     usage: "ID_KUNJUNGAN",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
+    category: "Riwayat Laporan",
+    roles: operators,
+  },
+  {
+    command: "riwayatstok",
+    aliases: ["stockreport"],
+    description: "Riwayat stok, termasuk laporan lama",
+    usage: "[hariini|bulanini|filter=NILAI]",
+    category: "Riwayat Laporan",
+    roles: operators,
   },
   {
     command: "detailstok",
     description: "Detail laporan stok",
     usage: "ID_LAPORAN",
-    category: "Operasional",
-    roles: [...monitors, "sales_force"],
+    category: "Riwayat Laporan",
+    roles: operators,
   },
   {
-    command: "kunjungan",
+    ...reporting("kunjungan", "Buat atau lanjutkan kunjungan", "[ID_OUTLET]"),
     aliases: ["buatlaporankunjungan", "salesvisit"],
-    description: "Buat atau lanjutkan kunjungan",
-    simulationDescription: "Simulasi laporan kunjungan outlet",
-    usage: "[ID_OUTLET]",
-    category: "Pelaporan",
-    roles: ["sales_force"],
+    simulationDescription: "Simulasi kunjungan tanpa menyimpan laporan",
+    examples: ["/kunjungan", "/kunjungan 4300014332"],
+    restrictions:
+      "Outlet harus ditugaskan kepada Sales Force. Stok opsional disimpan bersama kunjungan, bukan sebagai laporan terpisah.",
+  },
+  reporting("draft", "Lihat dan lanjutkan draf"),
+  reporting("kembali", "Kembali ke pertanyaan sebelumnya"),
+  {
+    ...reporting("edit", "Edit isian draf", "[BAGIAN] [NILAI]"),
+    examples: [
+      "/edit perdana",
+      "/edit periode 3",
+      "/edit belanja 750000",
+      "/edit stok",
+    ],
+    restrictions:
+      "Draf harus dapat diedit. Mengganti Outlet memerlukan konfirmasi sebelum menghapus isian terkait.",
+  },
+  reporting("review", "Periksa isian sebelum dikirim"),
+  {
+    ...reporting("konfirmasi", "Simpan atau periksa hasil pengiriman"),
+    simulationDescription: "Konfirmasi hasil simulasi",
+  },
+  {
+    ...reporting(
+      "batal",
+      "Batalkan draf setelah konfirmasi",
+      "[KONFIRMASI TOKEN]"
+    ),
+    restrictions:
+      "Gunakan token dari permintaan pembatalan terbaru. Laporan yang sudah tersimpan tidak dihapus.",
+  },
+  stock(
+    "cariproduk",
+    "Cari produk untuk stok kunjungan",
+    "NAMA [after=KURSOR draf=TOKEN]"
+  ),
+  stock("tambahstok", "Tambahkan produk dan jumlah", "ID_PRODUK JUMLAH"),
+  stock("editstok", "Ubah jumlah produk terpilih", "ID_PRODUK JUMLAH"),
+  stock("hapusstok", "Hapus produk dari draf", "ID_PRODUK"),
+  stock("lihatstok", "Lihat stok dalam draf"),
+  stock("selesai", "Selesaikan bagian stok", "", ["produklanjut"]),
+  stock("lewati", "Lewati stok setelah konfirmasi", "[KONFIRMASI TOKEN]"),
+  {
+    command: "lanjut",
+    description: "Lanjutkan halaman hasil pencarian",
+    usage: "TOKEN",
+    category: "Pencarian",
+    roles: operators,
+    contextual: true,
   },
   {
     command: "laporanstok",
-    description: "Laporan stok mandiri tanpa Visit",
-    simulationDescription: "Simulasi laporan stok mandiri",
-    usage: "[ID_OUTLET]",
-    category: "Pelaporan",
-    roles: ["sales_force"],
-  },
-  {
-    command: "draft",
-    description: "Lihat dan lanjutkan draf",
-    category: "Pelaporan",
-    roles: ["sales_force"],
-  },
-  {
-    command: "konfirmasi",
-    description: "Simpan atau periksa pengiriman",
-    simulationDescription: "Konfirmasi hasil simulasi",
-    category: "Pelaporan",
-    roles: ["sales_force"],
-  },
-  {
-    command: "batal",
-    description: "Batalkan draf",
-    category: "Pelaporan",
-    roles: ["sales_force"],
-  },
-  {
-    command: "kembali",
-    description: "Kembali ke pertanyaan sebelumnya",
-    category: "Pelaporan",
-    roles: ["sales_force"],
-  },
-  {
-    command: "cariproduk",
-    description: "Cari produk pada draf stok",
-    category: "Pelaporan",
-    roles: ["sales_force"],
-    contextual: true,
-  },
-  {
-    command: "produklanjut",
-    description: "Halaman produk berikutnya",
-    category: "Pelaporan",
-    roles: ["sales_force"],
-    contextual: true,
+    description: "Alur stok terpisah telah dihentikan",
+    category: "Pelaporan Kunjungan",
+    deprecated: true,
   },
   {
     command: "pending",
-    description: "Registrasi menunggu persetujuan",
-    category: "Persetujuan",
+    description: "Pendaftaran menunggu persetujuan",
+    category: "Administrasi",
     roles: admins,
   },
   {
     command: "approve",
     description: "Setujui akun setelah verifikasi",
-    usage: "ID role [KODE_SF]",
-    category: "Persetujuan",
+    usage: "ID ROLE [KODE_SF]",
+    category: "Administrasi",
     roles: admins,
     write: true,
+    restrictions:
+      "Pilih peran secara eksplisit. Sales Force memerlukan kode yang terverifikasi. Kewenangan Owner dan Admin tetap berbeda.",
   },
   {
     command: "reject",
-    description: "Tolak registrasi",
+    description: "Tolak pendaftaran",
     usage: "ID",
-    category: "Persetujuan",
+    category: "Administrasi",
     roles: admins,
     write: true,
   },
@@ -210,32 +268,20 @@ export const commandRegistry: readonly CommandDefinition[] = [
     command: "user",
     description: "Detail pengguna",
     usage: "ID",
-    category: "Persetujuan",
+    category: "Administrasi",
     roles: admins,
-  },
-  {
-    command: "supervisor",
-    description: "Cari Supervisor",
-    usage: "[ID]",
-    category: "Operasional",
-    roles: admins,
-  },
-  {
-    command: "website",
-    description: "Buka aplikasi Web",
-    category: "Umum",
-    roles: [...monitors, "sales_force"],
   },
   ...["demo", "demo_login", "demo_status", "demo_logout"].map((command) => ({
     command,
     description: (
       {
-        demo: "Pilih akun Demo",
-        demo_login: "Masuk atau ganti akun Demo",
-        demo_status: "Status sesi Demo",
-        demo_logout: "Keluar dari Demo",
+        demo: "Daftar akun demo",
+        demo_login: "Masuk atau ganti akun demo",
+        demo_status: "Status sesi demo",
+        demo_logout: "Keluar dari demo",
       } as Record<string, string>
     )[command]!,
+    usage: command === "demo_login" ? "ID_AKUN" : "",
     category: "Demo Mode" as const,
     demo: "only" as const,
   })),
@@ -259,9 +305,10 @@ export const commandRegistry: readonly CommandDefinition[] = [
   }).map(([command, web]) => ({
     command,
     description: "Kelola melalui aplikasi Web",
-    category: "Administrasi Web" as const,
+    category: "Administrasi" as const,
     roles: admins,
     web,
+    deprecated: true,
   })),
 ];
 export function validateRegistry(definitions = commandRegistry) {
@@ -284,15 +331,15 @@ validateRegistry();
 export const definition = (name: string) =>
   commandRegistry.find((d) => d.command === name || d.aliases?.includes(name));
 export function effective(account: Account | null, demo: BotDemoResult) {
-  const available = demo.ok || demo.code !== "disabled",
-    selected = available && (!demo.ok || demo.data !== null),
-    role = selected
-      ? demo.ok
-        ? demo.data?.account.role
-        : null
-      : account?.status === "active" && account.realm !== "demo"
-        ? account.role
-        : null;
+  const available = demo.ok || demo.code !== "disabled";
+  const selected = available && (!demo.ok || demo.data !== null);
+  const role = selected
+    ? demo.ok
+      ? demo.data?.account.role
+      : null
+    : account?.status === "active" && account.realm !== "demo"
+      ? account.role
+      : null;
   return {
     role:
       role === "sales_force" &&
@@ -306,12 +353,17 @@ export function effective(account: Account | null, demo: BotDemoResult) {
     readOnly: selected && !(demo.ok && demo.data?.writable),
   };
 }
-export function visibleCommands(account: Account | null, demo: BotDemoResult) {
+export function visibleCommands(
+  account: Account | null,
+  demo: BotDemoResult,
+  contextual = false
+) {
   const e = effective(account, demo);
   return commandRegistry.filter(
     (d) =>
       !d.web &&
-      !d.contextual &&
+      !d.deprecated &&
+      (contextual || !d.contextual) &&
       (!d.roles || (!!e.role && d.roles.includes(e.role))) &&
       (!d.write || !e.readOnly) &&
       (d.demo !== "only" || e.available) &&

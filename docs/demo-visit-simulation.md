@@ -1,231 +1,43 @@
-# Sales Force demo Visit simulation (read-only fallback)
+# Sales Force Demo Visit simulation
 
-> Simulation behavior is preserved. Current [database/session routing](demo-database.md)
-> stores demo credentials and drafts in DEMO_DB, with fail-closed real-DB routing
-> tombstones. Historical shared-DB storage details below are superseded.
+Current command grammar: [Telegram reference](telegram-bot-reference.md). Current routing/gates: [Telegram Demo Mode](telegram-demo-mode.md) and [dedicated database runbook](demo-database.md). This replaces the earlier keyboard-based simulation instructions; the original milestone remains in Git history.
 
-This document describes the `DEMO_WRITE_ENABLED` missing/false fallback and its
-original implementation. With authorized `DEMO_WRITE_ENABLED=true`, demo SF reports
-persist real Visits instead. See [current reporting architecture and limitations](demo-writable-reporting.md).
+## What simulation means
 
-Implemented on clean `main` at `78e5892`. No deployment, remote migration, demo
-refresh, commit or push was performed.
+An eligible Demo SF with authentication enabled but operational writes disabled can complete the same text-only Visit draft, validation, editing, optional stock and review flow. Confirmation saves only its private simulated workflow receipt. It creates no operational Visit, Stock Report, items, report IDs, audit entries or completion evidence.
 
-## Root cause
+Private D1 draft/session persistence is intentional: a Worker restart does not lose answers. “Simulation” does not mean all conversation state is process-local. Simulated reports do not appear in operational Web history or increase target completion.
 
-1. `helpSections()` hid all four Visit commands behind `!readOnly`. `/start`
-   derived command availability from that same list, as did the Telegram menu.
-2. `botService.visitWizard()` used the global demo `write()` rejection boundary,
-   so removing the help condition alone could not enable the workflow.
-3. The real wizard resolves Telegram-linked accounts, stores drafts against real
-   Users and confirms via the guarded operational `createVisit()` operation.
-   Demo personas intentionally have no Telegram identity and must not use that
-   real storage/submission path.
-4. Menus previously refreshed only on `/start` and `/help`, not demo login,
-   account switching or logout.
+With both approved gates enabled, an eligible Demo SF instead uses the shared atomic business operation in Demo DB and receives actual persisted IDs. A simulation started earlier remains a simulation after enabling writes. A report that already committed while writable remains persisted and recoverable after disabling writes.
 
-The solution preserves global operational read-only restrictions and reuses the
-existing wizard with an isolated persistence/confirmation adapter.
+## Commands and validation
 
-## Command availability and UX
+Use `/demo`, `/demo_login ID_AKUN`, `/start` and `/help`. An SF can start/resume `/kunjungan [ID_OUTLET]`, answer the shared reporting questions and use `/draft`, `/kembali`, `/edit` and `/review`. The legacy Visit aliases remain. Owner/Admin/Supervisor do not receive SF authority, even with an SF link.
 
-| Effective account                       | Four Visit commands                  |
-| --------------------------------------- | ------------------------------------ |
-| Active real Sales Force                 | Existing persisted reporting         |
-| Eligible Sales Force demo persona       | Complete session-scoped simulation   |
-| Demo Admin / Supervisor                 | Hidden and execution forbidden       |
-| Expired / ineligible simulation session | Re-login or explicit logout required |
+The Outlet must be an actual same-realm record currently assigned to that SF on any weekday. Product IDs/names come from the active Demo catalog. Financial fields, reporting week 1–4, explicit flags, zero quantities, Rupiah parsing and Jakarta boundaries reuse the shared validation; no values are fabricated to complete review.
 
-Commands: `/buatlaporankunjungan`, `/salesvisit`, `/konfirmasi`, `/batal`.
-Demo help/menu descriptions explicitly say simulation. `/start` explains that
-nothing operational is changed. Successful demo login, switching, same-persona
-re-login and logout refresh the private-chat-scoped command menu automatically;
-`/help` and `/start` remain retry/synchronization actions. Menu API failure never
-grants permission or changes a report draft. No BotFather update is necessary.
+After Total Belanja, stock is optional within the Visit. `/cariproduk`, `/tambahstok`, `/editstok`, `/hapusstok`, `/lihatstok`, `/selesai` and `/lewati` operate in that stock context. Bulk changes are all-or-nothing; a maximum of 100 unique active products applies. `/produklanjut` aliases `/selesai`, not pagination. `/laporanstok` is retired and creates nothing.
 
-The start notice is:
+Skipping existing stock, resetting Outlet or cancelling requires the current explicit draft/revision confirmation. `/edit lanjut` preserves the draft when dismissing a prompt. A historical callback cannot act as confirmation: the Bot only acknowledges it with retirement guidance.
 
-> 🧪 Demo Mode
->
-> Anda dapat mencoba seluruh proses pembuatan laporan kunjungan. Laporan yang dikonfirmasi hanya merupakan simulasi dan tidak akan mengubah data operasional.
+The simulation receipt states that no operational report was saved, shows the actual selected Outlet/time/answered values and stock inclusion, and offers normal next commands. It does not invent a successful Visit/Stock Report ID. Duplicate confirmation returns the same simulated result without an operational write.
 
-The shared wizard handles demo outlet lookup/name retrieval, week selection,
-all numeric/Rupiah fields, explicit Ya/Tidak flags, review, confirmation and
-cancellation. Existing shared Zod contracts, question ordering, progress, inline
-keyboards, calendar rules and formatting remain the source of truth. Only marked
-`demo_only=1` outlets currently scheduled for that demo SF can be selected, across
-all weekdays. Custom unlinked demo SF accounts require an explicitly demo-owned
-SF master and matching demo schedules; no Telegram identity is created. See
-[shared Visit outlet authorization](visit-outlet-authorization.md).
+## Safety boundaries
 
-The final receipt contains the complete submitted report, date, outlet ID/name and
-reporting period, prefixed by:
+- One API-owned state machine serves both modes. `DemoVisitStore` handles session-isolated draft access and either simulation or authorized shared persistence; simulation branches do not call operational creation.
+- A random generation rotates on login/switch, including the same persona. Replacement clears only the old session's Demo draft. Invalid selection does not destroy it.
+- Each read/transition pins verified sender, selected eligible account, role, unique SF link, generation and expiry in SQL. Two senders selecting one persona do not share drafts.
+- Ordinary answers retain the draft/revision/question/context observed initially. A later peek must not retarget the answer to another persona or Real draft. Current permissions/assignments are checked again at persistence.
+- Expired/ineligible/disabled Demo remains fail-closed until explicit re-login/logout. It never silently restores Real writes. Real drafts remain separate; permission/session changes invalidate stale interaction revisions without discarding Real answers.
+- General continuations are actor/context-bound, one-use and expiring. Product continuations carry their own query/cursor/draft pin. No implicit search prompt consumes a financial answer.
+- The Bot generates no keyboards or message edits. All legacy callbacks, including Demo controls, are acknowledged without RPC, actor changes or state mutations.
+- Uncertain transport/storage results do not trigger automatic business resubmission or a new key. Keep the frozen draft and explicitly `/konfirmasi` to recover/check the same logical result. Committed reports cannot be erased by cancellation.
+- Historical independent stock stays readable. An unfinished independent draft cannot create a new report or fake Visit; a matching committed old report can recover its truthful receipt even when writes are now disabled.
 
-> ✅ Simulasi laporan kunjungan berhasil.
->
-> Laporan ini merupakan simulasi dalam Demo Mode dan tidak disimpan sebagai data operasional.
+Production/unknown environments and missing/invalid feature flags fail closed. Source configuration/target checks are not live binding attestation. No API permission is granted by a visible command or frontend flag.
 
-There is **no operational Visit ID**. Simulated reports intentionally do not appear
-as operational Web visits. Real Telegram submissions still persist normally and
-remain visible in authorized Web history/detail pages. Web demo POSTs and unrelated
-demo operational mutations remain forbidden.
+## Verification and rollout
 
-## Isolation and integrity
+The existing migrations through 0025 support the new commands/payloads; no new migration, backfill, fixture reset or reseed is required. Do not replay the original simulation migration instructions against an active database. A separately authorized controlled release verifies both existing D1 baselines and compatible API then Bot.
 
-- One existing `VisitWizard` state machine serves both modes. `DemoVisitStore`
-  supplies only session-scoped draft CRUD, authorized demo outlet lookup and a
-  simulated confirmation receipt. It never imports/calls operational write code.
-- A random `session_key` rotates on every successful login/switch, including the
-  same persona. Credential replacement and previous simulation-draft deletion
-  occur in one D1 batch. Invalid selections leave the current session/draft intact.
-- Simulation state is stored separately in `telegram_demo_visit_drafts`, keyed by
-  the verified Telegram sender and bound to its current session generation. It is
-  not keyed by the shared persona and never overwrites `telegram_visit_drafts`.
-- Every simulation read/write pins the live credential generation, selected
-  eligible unlinked account, SF association and unexpired session in SQL. Two
-  Telegram senders selecting the same persona do not share drafts.
-- Draft expiry is the associated session expiry, not the real wizard's 24-hour
-  TTL. Logout cascades deletion; successful login/switch deletes the previous draft;
-  the next expired wizard attempt removes its expired payload. Stored expired
-  credentials remain a wizard-routing tombstone until explicit logout/re-login,
-  so late text cannot fall through to a paused real report. Normal demo read/auth
-  expiry behavior outside this wizard is unchanged.
-- Demo keyboards use `dv:` plus the existing draft key/revision mechanism; real
-  keyboards retain `vw:`. Demo callbacks retain their scope after logout, expiry or
-  feature disable and cannot act on a real draft. Stale buttons cannot affect a
-  different generation or sender. Duplicate confirmation returns the same simulated
-  receipt without generating a new report or repeatedly changing state.
-- Real-draft reads/mutations and the operational Telegram Visit INSERT independently
-  reject existing demo credentials in their atomic guards, protecting against a
-  demo login racing a previously-started real operation. Real drafts survive and
-  can be resumed/recovered after explicit logout.
-- No simulation path constructs a real `TrustedIdentity`, calls `createVisit`,
-  fabricates a Visit ID, or inserts/updates visits, stock reports/items, schedules,
-  outlet/SF fixtures, audit/provenance receipts or Telegram identities.
-- Production/local-staging feature gating, session authentication, real ownership
-  checks, global demo operational write rejection and refresh safeguards remain.
-
-## Required additive migration
-
-`packages/db/migrations/0017_demo_visit_simulation.sql` adds:
-
-1. `telegram_demo_sessions.session_key`, default empty for existing credentials.
-2. `telegram_demo_visit_drafts`, containing ephemeral validated draft state only,
-   with an owning credential FK/delete cascade and state/integer/JSON constraints.
-
-Durable isolated state and a non-reusable session generation are necessary to
-survive Worker restarts and prevent old callbacks crossing login/account switches.
-No operational tables are rebuilt, fixtures reset, or provenance records changed.
-The hand-authored additive SQL follows the existing 0015/0016 migration pattern.
-Existing demo credentials retain read access but need one explicit re-login to
-obtain a generation for simulation. No new bindings or secrets are needed.
-
-## Local verification
-
-From the repository root, Node 24.x / pnpm 10.30.1:
-
-```sh
-pnpm install --frozen-lockfile
-pnpm db:migrate:local
-pnpm db:seed:demo:local # only if local demo fixtures are not initialized
-pnpm dev:api
-pnpm dev:bot           # separate terminal; local test-bot secrets required
-```
-
-Keep `APP_ENV=local` and `DEMO_AUTH_ENABLED=true` in the existing ignored local API
-configuration. Follow the existing Bot README for safe test-bot webhook setup;
-never reuse Production credentials. In the private test chat:
-
-```text
-/demo_login demo-sf-01
-/help
-/buatlaporankunjungan
-```
-
-Select an existing marked demo outlet and complete the wizard. Try `/batal`, both
-entry aliases, account switches, duplicate confirmation and stale buttons. No demo
-refresh is needed for this implementation.
-
-## Test results
-
-Node 24.16.0 / pnpm 10.30.1:
-
-| Check                       | Result                                          |
-| --------------------------- | ----------------------------------------------- |
-| `pnpm typecheck`            | Passed                                          |
-| `pnpm lint`                 | Passed                                          |
-| `pnpm format:check`         | Passed                                          |
-| `pnpm -r --if-present test` | Contracts 24, DB 20, Web 11, API/Bot 227 passed |
-| `pnpm test:deployment`      | 206 passed under WSL/Linux                      |
-| `pnpm build:web:dev`        | Passed; existing >500-kB chunk warning          |
-
-Native Windows deployment tests retain the same 12 POSIX permission/symlink/
-process-group failures observed before this task. The unchanged full suite passed
-under Linux with matching native binaries. Deployment safety code and intentional
-refresh/provenance exit semantics were not changed.
-
-New regressions use real disposable D1, actual webhook/RPC boundaries, inline
-buttons and intercepted Telegram responses. They compare snapshots of **every
-non-simulation/session table**, including real drafts and fixture/provenance state,
-through the complete simulation, invalid answers, repeated confirmation, switches,
-logout and expiry. They also verify menu refresh/role denial, two senders sharing a
-persona, custom eligible accounts, atomic real-operation rejection during Demo
-Mode, and subsequent real persistence/readback through Web. Database tests verify
-additive migration behavior, constraints and cascade cleanup. Existing refresh,
-provenance, authorization, stock and real Visit suites continue passing.
-
-Remaining manual check: live Development Telegram client rendering/menu propagation
-and operator deployment smoke testing. No remote account or database was touched.
-
-## Development rollout (operator only; not executed)
-
-Review the target/account and pending migrations first, then explicitly run:
-
-```sh
-pnpm --filter @sales-visit/api exec wrangler d1 migrations list DB --remote --config wrangler.dev.jsonc
-pnpm db:migrate:dev
-pnpm deploy:api:dev
-pnpm deploy:bot:dev
-```
-
-Apply 0017 **before** the new API/Bot. No Web deployment, remote seed/refresh,
-webhook rotation or secret change is required by this fix. After deployment:
-`/demo_login demo-sf-01` renews old credentials and refreshes the menu. `/help` or
-`/start` retries menu synchronization if Telegram was temporarily unavailable.
-
-## Files
-
-New:
-
-```text
-apps/api/src/visits/demo-store.ts
-apps/api/tests/demo-visit-simulation.test.mjs
-apps/bot/src/visits/messages.ts
-packages/db/migrations/0017_demo_visit_simulation.sql
-docs/demo-visit-simulation.md
-```
-
-Modified:
-
-```text
-apps/api/src/bot-service.ts
-apps/api/src/operations.ts
-apps/api/src/telegram-demo.ts
-apps/api/src/visits/wizard.ts
-apps/api/tests/bot-callback-webhook.test.mjs
-apps/api/tests/bot-help.test.mjs
-apps/api/tests/demo-data-sync.test.mjs
-apps/bot/src/demo/commands.ts
-apps/bot/src/registration/commands.ts
-apps/bot/src/registration/help.ts
-apps/bot/src/registration/menu.ts
-apps/bot/src/visits/commands.ts
-apps/bot/README.md
-packages/contracts/src/visit-wizard.ts
-packages/db/src/schema.ts
-packages/db/tests/telegram-demo.test.mjs
-packages/db/README.md
-docs/sales-workspace.md
-docs/telegram-bot-reference.md
-docs/telegram-demo-mode.md
-```
+Native D1/Webhook tests cover simulation with optional stock, zero operational writes, switching/generation/expiry, sticky simulation capability, writable receipt recovery after disabling writes, old independent-draft retirement and legacy callbacks. Shared tests protect Web persistence, audit/idempotency and realm isolation. See the [delivery report](telegram-operational-refactor-delivery.md) for exact final receipts and the unperformed live Telegram/device acceptance matrix.

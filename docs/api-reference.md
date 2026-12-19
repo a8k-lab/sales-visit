@@ -2,6 +2,10 @@
 
 Current Sales additions: [shared operational summary, single-submit Web forms,
 Stock Report writes and demo refresh](sales-workspace.md).
+Current creation policy: [ADR-0009](adr/0009-command-only-telegram-and-visit-owned-stock.md).
+Stock is optional in Visit entry; all new Stock Reports require the correct parent
+Visit and new creation permits at most one report per Visit. Historical reads are
+unchanged. Telegram now uses [text commands](telegram-bot-reference.md), not callbacks.
 
 Detailed contracts and implementation notes moved from the API README. For local
 setup, see the [API README](../apps/api/README.md). For current authentication and
@@ -44,8 +48,9 @@ Only `/health` is public among the business GETs below. All others require a
 valid Web Bearer session. `POST /visits` permits active real SF sessions and
 eligible writable demo SF sessions in explicitly authorized development environments;
 Admin and Supervisor sessions cannot submit. Visit creation additionally requires
-an existing schedule assignment to that Outlet, on any weekday. Standalone Stock
-Report HTTP writes use the existing live SF session boundary.
+an existing schedule assignment to that Outlet, on any weekday. Separately submitted
+Stock Report HTTP writes use the live SF session boundary and require their own
+valid same-Outlet/SF/channel Visit with no existing report.
 Admin can monitor all operational data; Supervisor sees only currently assigned
 Sales Force members' records (Stock Reports scoped independently by reporter).
 Sales Force cannot list Sales Force and can read only their own Visits/Stock Reports
@@ -142,7 +147,8 @@ No `/api` or version prefix. Both POST endpoints require an `Idempotency-Key`
 header containing a UUID generated once per logical submission. These requests
 use shared operations. `POST /visits` resolves live SF Bearer sessions and
 atomically rechecks them on insertion; `POST /stock-reports` now accepts the same
-SF session authority (including gated writable demo SF), with an optional own-Visit reference.
+SF session authority (including gated writable demo SF), with a required own-Visit
+reference and a serialized one-report-per-Visit check.
 
 ### `POST /visits`
 
@@ -191,9 +197,11 @@ and all items commit together using a Drizzle D1 atomic batch.
 }
 ```
 
-`visitId` is optional. Response: **201** with `StockReport`. A linked Visit must
-exist at the same Outlet; multiple reports may link to it. The reporter need
-not be the Visit's Sales Force member. Report and items commit together.
+`visitId` is required. Response: **201** with `StockReport`. The authorized Visit
+must exist in the selected realm and match Outlet, authenticated SF and submission
+channel. A Visit with any existing report cannot receive another: return 409.
+Report/items/audit commit together; incomplete graphs roll back. Historical null
+links and historical multiple reports remain readable and are never backfilled.
 
 Shared `createVisitSchema` and `createStockReportSchema` reject unknown fields,
 including client-supplied record IDs, Sales Force attribution, channel, and
@@ -206,15 +214,15 @@ existing database constraints remain the final integrity boundary.
 
 Errors use `{ "error": "Concise message" }`:
 
-| Status | Meaning                                                   |
-| ------ | --------------------------------------------------------- |
-| 200    | Matching retry; same submission response, no new records  |
-| 201    | Created                                                   |
-| 400    | Invalid JSON/schema/key or Visit/Outlet mismatch          |
-| 401    | Missing trusted identity or unknown Sales Force identity  |
-| 404    | Unknown Outlet, Product, or linked Visit                  |
-| 409    | Same scoped retry key with a different valid payload      |
-| 500    | Unexpected write/storage failure; details are not exposed |
+| Status | Meaning                                                       |
+| ------ | ------------------------------------------------------------- |
+| 200    | Matching retry; same submission response, no new records      |
+| 201    | Created                                                       |
+| 400    | Invalid JSON/schema/key or Visit/Outlet mismatch              |
+| 401    | Missing trusted identity or unknown Sales Force identity      |
+| 404    | Unknown Outlet, Product, or linked Visit                      |
+| 409    | Conflicting scoped retry payload or an already-reported Visit |
+| 500    | Unexpected write/storage failure; details are not exposed     |
 
 ### Identity boundary
 
@@ -231,7 +239,8 @@ separate app with a fixed test identity; the resolver is not an HTTP endpoint,
 binding, header convention, environment flag, or dev-mode bypass.
 
 The deployed Visit route derives the SF/channel from a live Web session, never
-client JSON. Demo accounts without Telegram identities are read-only. There is
+client JSON. Eligible Demo SF writes additionally require the existing exact
+write gates and dedicated Demo DB; otherwise operational POSTs are denied. There is
 no fake login or test identity in the deployed entrypoint. Business reads retain
 live role/assignment scope.
 
@@ -240,7 +249,9 @@ live role/assignment scope.
 `src/worker.ts` exports the default Hono application and the named `BotIdentity`
 WorkerEntrypoint. Only the Bot's `IDENTITY` Service Binding is configured to call
 that entrypoint; it has no fetch handler or public HTTP routes. Methods are
-`register`, `me`, `pending`, `approve`, and `reject`. The API validates envelopes,
+`register`, `me`, `pending`, `approve`, `reject`, `visitWizard`, `telegram` and
+existing typed business/planning/Demo methods. `telegram` renders text screens and
+claims scoped command continuations; callback mutations are retired. The API validates envelopes,
 resolves actors and enforces permissions independently of Bot handlers. Decision
 authorization and state/claim guards are checked inside the atomic D1 batch,
 not just at handler entry. Ordinary HTTP headers cannot supply this capability.
@@ -253,7 +264,8 @@ for command grammar, SF verification/claim policy and integration tests, and the
 The same named `BotIdentity` entrypoint now exposes `listOutlets`, `getOutlet`,
 `createOutlet`, `updateOutlet`, `deleteOutlet`, `ownSchedule`, `listSchedules`,
 and Admin-only `createSchedule`. These operations add no public HTTP routes;
-the Bot's existing Outlet/Schedule commands call this private surface.
+public Bot administration is retired to Web, while these private compatibility
+methods retain their independent backend guards.
 See [the foundation guide](./design/outlet-schedule-foundation.md) for
 contracts, role permissions, ISO/Indonesian weekdays, safe error codes,
 50-row keyset pagination, additive migration prerequisites and optional local
@@ -289,7 +301,9 @@ No remote migration or deployment is run by this change.
 Record IDs remain opaque strings, not sequential counters. The server derives
 an ID from SHA-256 of a versioned tuple: operation, trusted Sales Force ID,
 trusted channel, and lowercase UUID retry key. A nested report uses the derived
-Visit ID plus `-stock`; independent reports use a separate operation namespace.
+Visit ID plus `-stock`; separately submitted linked reports retain the existing
+stock-operation namespace. Legacy independent receipt recovery retains its old ID,
+without authorizing new independent creation.
 Clients must retain their key after timeouts and use a fresh key for a genuinely
 new observation. Keys are scoped per identity/channel/operation, not globally.
 
@@ -348,25 +362,25 @@ Cloudflare credentials, or changes to your dev database are required.
 Active, registered Sales Force with a current existing SF association can select
 an Outlet by case-insensitive business ID, complete the new reporting fields,
 review, cancel and confirm. Month/year derive from the captured visit instant
-in Asia/Jakarta. No assignment is required. API derives the
+in Asia/Jakarta. A current recurring assignment on any weekday is required. API derives the
 SF/channel; the Bot cannot supply either. `createVisit()` is reused with a frozen
-UUID/payload and an atomic current-account/draft guard in the insert. Web Visit writes reuse the same operation and shared validation. Migration `0004_misty_red_skull.sql` must precede API, then
-Bot deployment. No remote migration/deployment is performed here.
+UUID/payload and an atomic current-account/draft guard in the insert. Web Visit writes reuse the same operation and shared validation. Optional stock
+commits with the Visit; all new stock creation enforces the parent/cardinality
+policy. The current baseline is migrations through 0025 in both D1s; this change
+adds no migration and needs a separately approved compatible API → Bot release. No remote migration/deployment is performed here.
 
 See the [Visit wizard guide](./design/telegram-visit-wizard.md) for RPC
 semantics, 24-hour lazy expiry, state transitions, cancellation/confirmation races,
 recoverable receipts, failure guarantees, offline tests and manual acceptance.
 `createVisitSchema.outletId` now preserves exact opaque stored values instead of
-trimming; independent Stock Report/Product normalization is unchanged.
+trimming; existing Stock Report/Product reference normalization is unchanged.
 
-## Remaining scope
+## Current compatibility and operator scope
 
-Web authentication, assignment-scoped reads, operational overview aggregates and
-bounded server-filtered Web lists are implemented. Web Visit submission, an SF workspace and optional linked Stock Reports are now
-available; standalone HTTP Stock Reports also accept authenticated real-SF sessions. Telegram Visit submission checks registered identity,
-current role/status and SF association at the private boundary and atomically at
-insertion. Monitoring assignment is not a submission eligibility rule. Telegram
-Stock Report UX and additional operational logging/rate-limit policy remain future
-work. Use disposable synthetic fixtures locally, never seed production to satisfy
-dashboard acceptance. Deployment and real Telegram/browser smoke verification are
-separate operator-controlled steps in the live dashboard runbook.
+Web authentication, scoped reads, SF reporting, combined optional stock and the
+text-only Telegram operational flow are implemented. The retained Stock Report
+HTTP endpoint requires the same authorized parent context and rejects independent
+or second reports. Historical fixtures deliberately include independent/multiple
+reports to protect read compatibility; they are not new application-write examples.
+No new migration, seed/reset, binding or Web UI change is required on baseline 0025. Use disposable synthetic test databases only. Deployment, remote migrations
+and live Telegram/browser acceptance require separate operator authorization.

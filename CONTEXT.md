@@ -50,7 +50,7 @@ The recorded outcome of a Visit, including the visited Outlet, Sales Force membe
 _Avoid_: Treating a report entered via Telegram differently from the same report entered via Web.
 
 **Stock Report**:
-A timestamped account of quantities reported for an Outlet. It may be linked to a Visit, but that link is **optional**. Initially submitted by Sales Force; a future Outlet representative may also submit one.
+A timestamped account of product quantities reported for an Outlet as an optional part of a Visit. New reports belong to a Visit under [ADR-0009](docs/adr/0009-command-only-telegram-and-visit-owned-stock.md). Historical independent reports remain valid observations, not evidence of a Visit. Initially submitted by Sales Force; Outlet self-reporting remains deferred.
 _Avoid_: Live inventory, current stock, or Visit, unless those meanings are explicitly intended.
 
 **Stock Report Item**:

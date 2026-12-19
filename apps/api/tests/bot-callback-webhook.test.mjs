@@ -308,7 +308,8 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
   assert.doesNotMatch(lastText(), /\/jadwalsales/);
   for (const name of [
     "kunjungan",
-    "laporanstok",
+    "edit",
+    "review",
     "draft",
     "kembali",
     "konfirmasi",
@@ -323,10 +324,10 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
     demoMenu.payload.commands.some((entry) => entry.command === "kunjungan")
   );
   await command("/buatlaporankunjungan");
-  assert.match(lastText(), /Demo simulasi — tidak menyimpan/);
+  assert.match(lastText(), /simulasi[\s\S]*tidak menyimpan/i);
   await command("/batal");
   await command("/start");
-  assert.match(lastText(), /Demo simulasi \/ hanya-baca/);
+  assert.match(lastText(), /simulasi[\s\S]*tidak menyimpan/i);
   await command("/demo_status");
   assert.match(lastText(), /Sisa sesi: 60 menit/);
   for (const query of [
@@ -358,7 +359,7 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
   await command("/demo_logout");
   assert.equal(await session(), null);
   await command("/help");
-  assert.match(lastText(), /\/approve ID role \[KODE_SF\] —/);
+  assert.match(lastText(), /\/approve\b/);
   await command("/demo_login demo-sf-01");
   const expired = Date.now() - 1;
   await db
@@ -371,7 +372,7 @@ test("authenticated text login reaches dedicated demo D1; help follows demo role
   assert.doesNotMatch(lastText(), /^\/approve /m);
   await command("/demo_logout");
   await command("/help");
-  assert.match(lastText(), /\/approve ID role \[KODE_SF\] —/);
+  assert.match(lastText(), /\/approve\b/);
   assert.deepEqual(
     (await realDB.prepare("SELECT * FROM telegram_identities").all()).results,
     identities

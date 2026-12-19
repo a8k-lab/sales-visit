@@ -10,8 +10,9 @@ import type { Bot, Context } from "grammy";
 import { actor } from "../actor.ts";
 import { reportHandledFailure } from "../diagnostics.ts";
 import { runOperation } from "../operational.ts";
-import { replyBlocks, label } from "../planning/shared.ts";
+import { label, decodeToken } from "../planning/shared.ts";
 import { registerCommand } from "../registry.ts";
+import { renderScreen } from "../screen.ts";
 import { identityFailureText } from "./failure.ts";
 import { helpSections } from "./help.ts";
 import { syncCommandMenu, refreshCommandMenu } from "./menu.ts";
@@ -51,7 +52,9 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
           }
     );
     if (!p.ok) return ctx.reply(identityFailureText(p.code));
-    await replyBlocks(ctx, helpSections(p.ok ? p.data : null, d));
+    await renderScreen(ctx, {
+      text: helpSections(p.ok ? p.data : null, d, ctx.match).join("\n\n"),
+    });
   });
   registerCommand(bot, "me", async (ctx) => {
     const r = await api.me(actor(ctx));
@@ -70,7 +73,12 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
     })
   );
   registerCommand(bot, "user", async (ctx) => {
-    const id = ctx.match.trim();
+    let id: string;
+    try {
+      id = decodeToken(ctx.match.trim());
+    } catch {
+      return ctx.reply("Format: /user ID. Salin ID dari /pending.");
+    }
     if (!id)
       return ctx.reply("Penggunaan: /user ID_TELEGRAM atau ID akun Demo.");
     const r = await api.business(actor(ctx), {
@@ -109,11 +117,27 @@ export function registerCommands(bot: Bot, api: BotIdentityService) {
                   : rejectionSchema.shape.telegramUserId,
             });
       const input = {
-        telegramUserId: tokens[0],
+        telegramUserId: (() => {
+          try {
+            return decodeToken(tokens[0] ?? "");
+          } catch {
+            return undefined;
+          }
+        })(),
         ...(command === "approve"
           ? {
               role: tokens[1],
-              ...(tokens[2] ? { salesForceId: tokens[2] } : {}),
+              ...(tokens[2]
+                ? {
+                    salesForceId: (() => {
+                      try {
+                        return decodeToken(tokens[2]);
+                      } catch {
+                        return undefined;
+                      }
+                    })(),
+                  }
+                : {}),
             }
           : {}),
       };

@@ -151,7 +151,10 @@ test("Telegram planning console, retired mutation boundaries and retained privat
               req.url.endsWith("/sendMessage") ||
                 req.url.endsWith("/editMessageText")
             );
-            assert.equal(body.parse_mode, undefined);
+            assert.ok(
+              body.parse_mode === undefined || body.parse_mode === "HTML"
+            );
+            assert.equal(body.reply_markup, undefined);
             assert.ok(body.text.length <= 4096);
             for (const b of body.reply_markup?.inline_keyboard.flat() ?? [])
               if (b.callback_data)
@@ -277,7 +280,15 @@ test("Telegram planning console, retired mutation boundaries and retained privat
         }),
       });
     assert.equal(response.status, options.status ?? 200, text);
-    return sent.map((m) => m.text).join("\n");
+    return sent
+      .map((m) =>
+        m.text
+          .replaceAll(/<\/?(?:b|code)>/g, "")
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&amp;", "&")
+      )
+      .join("\n");
   }
   async function press(data, id = 3) {
     sent.length = 0;
@@ -304,14 +315,6 @@ test("Telegram planning console, retired mutation boundaries and retained privat
     assert.equal(response.status, 200);
     return sent.map((m) => m.text).join("\n");
   }
-  const button = (title) => {
-    const b = sent
-      .at(-1)
-      .reply_markup.inline_keyboard.flat()
-      .find((entry) => entry.text === title);
-    assert.ok(b, title);
-    return b.callback_data;
-  };
   let outlet;
   await t.test(
     "inactive, unregistered, own/monitor roles, private chats and forwarded identity remain isolated",
@@ -349,9 +352,11 @@ test("Telegram planning console, retired mutation boundaries and retained privat
           await command(1, "/" + d.command + " 001 Extra KONFIRMASI"),
           /melalui aplikasi Web/
         );
-        assert.equal(
-          sent.at(-1).reply_markup.inline_keyboard[0][0].url,
-          "https://web.example.test" + d.web
+        assert.ok(
+          sent
+            .map((m) => m.text)
+            .join("\n")
+            .includes("https://web.example.test" + d.web)
         );
         assert.match(
           await command(3, "/" + d.command + " KONFIRMASI"),
@@ -481,7 +486,7 @@ test("Telegram planning console, retired mutation boundaries and retained privat
   await t.test(
     "no-argument discovery and weekday selection replace technical usage templates while preserving scoped reads",
     async () => {
-      assert.match(await command(2, "/jadwalsales"), /SALES FORCE/);
+      assert.match(await command(2, "/jadwalsales"), /\/jadwalsales/);
       assert.ok(!sent.at(-1).text.includes("RAHASIA SF LAIN"));
       assert.match(
         await command(2, "/jadwalsales " + enc(sf) + " SeNiN"),
@@ -496,11 +501,11 @@ test("Telegram planning console, retired mutation boundaries and retained privat
         await command(3, "/jadwal someday"),
         /Parameter tidak valid/
       );
-      assert.match(await command(3, "/produk"), /pencarian melalui tombol/);
+      assert.match(await command(3, "/produk"), /\/produk/);
     }
   );
   await t.test(
-    "native inline pagination retains source scope and checks current team membership",
+    "native command pagination retains source scope and checks current team membership",
     async () => {
       for (let i = 0; i < 13; i++) {
         const id = "page-" + i;
@@ -514,10 +519,17 @@ test("Telegram planning console, retired mutation boundaries and retained privat
           weekday: 1,
         });
       }
-      assert.match(await command(3, "/jadwal senin"), /JADWAL/);
-      const next = button("Halaman Berikutnya");
-      assert.match(await press(next), /JADWAL/);
-      assert.match(await press(next), /Tombol lama/);
+      const page = await command(3, "/jadwal senin");
+      const token = /\/lanjut ([0-9a-f-]{36})/.exec(page)?.[1];
+      assert.ok(token);
+      const before = await count("visit_schedules");
+      assert.match(await press(`ti:${token}:0`), /\/draft/);
+      assert.equal(await count("visit_schedules"), before);
+      assert.match(await command(3, "/lanjut " + token), /Jadwal kunjungan/);
+      assert.match(
+        await command(3, "/lanjut " + token),
+        /kedaluwarsa|sudah dipakai/
+      );
       assert.doesNotMatch(
         await command(2, "/jadwalsales other"),
         /RAHASIA SF LAIN/
@@ -544,9 +556,8 @@ test("Telegram planning console, retired mutation boundaries and retained privat
       assert.equal(created.ok, true);
       await command(1, "/outlet " + enc(business));
       assert.match(sent.map((m) => m.text).join(""), /Nama 日本/);
-      assert.ok(
-        sent.every((m) => m.parse_mode === undefined && m.text.length <= 4096)
-      );
+      assert.ok(sent.every((m) => m.text.length <= 4096 && !m.reply_markup));
+      assert.match(sent.map((m) => m.text).join(""), /&lt;script&gt;/);
       assert.equal(
         (await rpc("getOutlet", 1, { businessId: business })).data.businessId,
         business

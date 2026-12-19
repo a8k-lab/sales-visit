@@ -322,7 +322,8 @@ test("Sales/monitor summary is scoped, distinct, month-aware, demo-isolated and 
   assert.equal(outlet.activity.cvm, false);
   assert.ok(outlet.scheduleWeekdays.includes(clock.weekday));
   const data = {
-      outletId: "a",
+      visitId: created.id,
+      outletId: created.outletId,
       reportedAt: new Date().toISOString(),
       items: [{ productId: "p", quantity: 0 }],
     },

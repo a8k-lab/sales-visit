@@ -55,18 +55,22 @@ export function installCommands(bot: Bot, api: BotIdentityService) {
     }
     await next();
   });
+  bot.on("callback_query", async (ctx) => {
+    await ctx
+      .answerCallbackQuery({
+        text: "Tombol ini sudah tidak berlaku. Gunakan /start atau /draft.",
+      })
+      .catch((error) => reportHandledFailure(ctx, error, "telegram_response"));
+    // Never dispatch legacy callback data to the API or a draft transition.
+    await ctx.reply(
+      "Tombol ini sudah tidak berlaku.\n\nGunakan /start untuk dashboard atau /help untuk command terbaru.\nJika laporan belum selesai, gunakan /draft."
+    );
+  });
   deprecations(bot, api);
   demoCommands(bot, api);
   registerCommands(bot, api);
   interactionMiddleware(bot, api);
   visitCommands(bot, api);
-  bot.on("callback_query", async (ctx) => {
-    await ctx
-      .answerCallbackQuery({
-        text: "Tombol ini tidak tersedia. Ketik /help untuk melihat perintah yang bisa dipakai.",
-      })
-      .catch((error) => reportHandledFailure(ctx, error, "telegram_response"));
-  });
   // Retired mutations are intercepted above; these modules now dispatch reads.
   // Preserve acknowledged/logged planning delivery failures rather than looping
   // an undeliverable response. Reporting retains its recoverable write boundary.

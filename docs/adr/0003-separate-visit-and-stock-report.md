@@ -3,6 +3,11 @@
 - **Status:** Accepted (conceptual design; fields pending validation)
 - **Date:** 2026-11-02
 
+> Creation-policy update: [ADR-0009](0009-command-only-telegram-and-visit-owned-stock.md)
+> supersedes the optional-parent and unrestricted new-cardinality policy below.
+> Separate concepts and all historical records remain valid; new reports require
+> a parent Visit and new creation permits at most one report per Visit.
+
 ## Context
 
 A field visit and a stock observation can happen together but are **not the same event**. If an outlet later reports stock independently, tying every stock report to a visit would misrepresent activity and force a migration.

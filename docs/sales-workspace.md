@@ -3,6 +3,10 @@
 > Current reporting/roles/navigation: [Owner and combined reporting](owner-reporting.md).
 > Stock is optional within Visit entry; historical unlinked stock stays reachable
 > inside Visits. Standalone stock routes/navigation described below are historical.
+> Current [Telegram text commands](telegram-bot-reference.md) and [ADR-0009](adr/0009-command-only-telegram-and-visit-owned-stock.md)
+> also retire independent API/Bot creation and allow at most one new report per Visit.
+> Keyboard, unscheduled-entry, read-only-only and independent-write descriptions
+> below record the original milestone, not current usage instructions.
 
 > Reporting definitions remain shared. Deployment/database instructions are
 > superseded by the [dedicated demo DB runbook](demo-database.md). Demo maintenance

@@ -353,7 +353,7 @@ test("real Worker webhook/RPC diagnoses getMe, delivery, menu, bootstrap and D1 
     .run();
   for (const command of ["me", "start", "help", "register"]) {
     assert.equal((await post("/" + command)).status, 200);
-    assert.match(replies.at(-1), /Sesi Demo Mode telah berakhir/);
+    assert.match(replies.at(-1), /\/demo_logout\b/);
   }
   assert.equal((await post("/demo_logout")).status, 200);
   assert.ok(commands.size > 35);

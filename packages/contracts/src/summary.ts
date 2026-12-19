@@ -101,7 +101,7 @@ export function summaryText(s: OperationalSummary): string {
     `📦 Laporan stok\nHari ini: ${count(s.stock.today)} laporan\nBulan ini: ${count(s.stock.month)} laporan`,
     ...(s.role === "sales_force"
       ? [
-          `/jadwal — Jadwal kunjungan${s.readOnly ? "\n/kunjungan — Simulasi (tidak disimpan)\n/laporanstok — Simulasi stok mandiri (tidak disimpan)" : "\n/kunjungan — Buat laporan kunjungan\n/laporanstok — Buat laporan stok mandiri tanpa kunjungan"}`,
+          `/jadwal - Jadwal kunjungan\n/kunjungan - ${s.readOnly ? "Simulasi (tidak disimpan)" : "Buat laporan kunjungan"}\n/draft - Lanjutkan isian\n/help stok - Stok opsional dalam kunjungan`,
         ]
       : []),
   ].join("\n\n");

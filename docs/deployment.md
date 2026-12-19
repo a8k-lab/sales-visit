@@ -1,5 +1,12 @@
 # First API + Telegram test deployment
 
+> Current Telegram release: [command-only delivery and acceptance](telegram-operational-refactor-delivery.md).
+> Stock is optional inside Visits; independent creation/callback mutations are retired.
+> This change adds no migration on the existing 0025 baseline in both D1s.
+> Release compatible API then Bot in a separately authorized controlled window;
+> the source compatibility guard must pass. No Web UI release, reseed/reset,
+> webhook/credential change or automatic rollback to an old permissive writer.
+
 > **Current Owner/reporting rollout:** follow [the current runbook](owner-reporting.md).
 > Migration 0022 must reach both active DBs before API/Bot/Web activation.
 > Use `ID_TELEGRAM_OWNER_PERTAMA=871331604`; do not replay historical Admin setup.

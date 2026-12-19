@@ -51,14 +51,16 @@ schedule/audit schema and requires no new migration. See the
 
 ## Telegram operational console
 
-The Bot now uses a typed Indonesian command registry, compatible legacy aliases,
-role/Demo-aware dashboards, durable search/navigation, persisted Visit completion,
-and an editable draft/product picker. `/laporanstok` submits an independent Stock
-Report without creating a Visit. Administrative chat writes redirect to existing
-Web management; registration and explicit protected approval remain available.
-Read-only Demo simulations cannot become operational reports after a capability
-change. Apply forward migration **0025 to both D1s before API → Bot**; existing
-accounts/fixtures need no reseed or reset. See the
+The Bot uses text-only commands, a typed Indonesian registry, compatible aliases,
+role/Demo-aware dashboards, explicit searches, durable scoped continuation tokens
+and editable Visit drafts. Stock is optional within a Visit; every new Stock Report
+requires its authorized parent Visit, with at most one new report per Visit.
+`/laporanstok` is retired. Historical independent reports remain readable, and old
+callbacks never dispatch. Administrative chat writes stay on Web; registration and
+protected approval remain. Read-only simulations cannot become operational reports
+when capabilities change. This change adds no migration on the existing **0025**
+baseline. Verify both D1s, then release compatible **API → Bot** only with separate
+operator authorization; no account/fixture reseed or reset is needed. See the
 [command reference](docs/telegram-bot-reference.md) and
 [verification and operator rollout](docs/telegram-operational-refactor-delivery.md).
 

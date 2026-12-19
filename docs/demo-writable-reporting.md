@@ -4,6 +4,9 @@
 > supersedes the limitations and shared-DB deployment instructions below. Existing
 > reporting validation, idempotency and audit semantics are reused in DEMO_DB;
 > normal role-authorized Demo Admin business operations are now supported.
+> Current Telegram commands and stock policy are in the [command reference](telegram-bot-reference.md).
+> Stock is optional within Visits; new independent creation is retired. The older
+> partial-milestone procedures below are historical, not current release instructions.
 
 ## Status: partial delivery, not full sandbox parity
 
@@ -181,7 +184,7 @@ pnpm dev:bot
 Use the same API local D1 binding for both interfaces. Never add `--remote` to local
 commands. See `docs/telegram-demo-mode.md` for test-bot transport setup.
 
-- [ ] Log into Web as `demo-sf-01`; create a Visit and independent/linked Stock Report.
+- [ ] Log into Web as `demo-sf-01`; create a Visit with optional linked stock. New independent stock is rejected.
 - [ ] Confirm real IDs in report detail/history and updated monthly/today metrics.
 - [ ] Use one Telegram sender: `/demo_login demo-sf-01`, `/help`, `/jadwal`.
 - [ ] Complete `/buatlaporankunjungan` with an assigned demo Outlet's business code from `/jadwal`;
@@ -191,7 +194,7 @@ commands. See `docs/telegram-demo-mode.md` for test-bot transport setup.
 - [ ] Switch to `demo-supervisor-02`; verify SF-01 report detail is denied.
 - [ ] Switch to Demo Admin; reports and owned User/SF management are available;
       other Admin mutation modules remain denied.
-- [ ] Retry old inline buttons after switching/logout: no write to the new persona.
+- [ ] Retry historical callbacks after switching/logout: retirement text only, no RPC or write to either persona.
 - [ ] `/demo_logout` restores original Telegram account/role/menu.
 - [ ] Disable writes and restart API: Web submission denied; new Telegram drafts
       simulate without operational writes. Completed real receipts remain real.
