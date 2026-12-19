@@ -27,7 +27,7 @@ export const telegramViewSchema = z.enum([
 export type TelegramView = z.infer<typeof telegramViewSchema>;
 export const telegramOperationSchema = z
   .object({
-    action: z.enum(["open", "callback", "text", "close"]),
+    action: z.enum(["open", "continue", "callback", "text", "close"]),
     command: z.string().max(32).optional(),
     view: telegramViewSchema.optional(),
     params: z
@@ -40,21 +40,15 @@ export const telegramOperationSchema = z
     messageId: z.number().int().positive().safe(),
   })
   .strict();
-export interface TelegramAction {
-  label: string;
-  view: TelegramView | "wizard" | "approveConfirm" | "rejectConfirm";
-  params: Record<string, string>;
-}
 export interface TelegramScreen {
   text: string;
-  buttons: { label: string; data?: string; url?: string }[][];
+  // Plain source text; the Bot owns escaping, formatting and splitting.
+  // No attached keyboards or callback actions are part of this contract.
 }
 export type TelegramScreenResult =
   | {
       ok: true;
       screen?: TelegramScreen;
-      wizard?: import("./visit-wizard.ts").VisitWizardResult;
       unhandled?: true;
-      notification?: { telegramUserId: string; text: string };
     }
   | { ok: false; error: string };

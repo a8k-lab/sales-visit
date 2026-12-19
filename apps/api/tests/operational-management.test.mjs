@@ -818,10 +818,11 @@ test("Bot new selections reject inactive IDs; deactivated review recovers only i
     actor = { telegramUserId: "104" };
   let messageId = 1,
     result;
-  const call = async (action, value) =>
+  const call = async (action, value, params = {}) =>
     (result = await wizard.handle(actor, {
       action,
       value,
+      ...params,
       messageId: messageId++,
     }));
   await call("start");
@@ -840,7 +841,9 @@ test("Bot new selections reject inactive IDs; deactivated review recovers only i
   const firstPage = result.data.draft.payload.stockCatalog.map((p) => p.id);
   assert.equal(firstPage.length, 25);
   assert.ok(result.data.draft.payload.stockCatalogNext);
-  await call("answer", "/produklanjut");
+  await call("stockSearch", "Produk", {
+    after: result.data.draft.payload.stockCatalogNext,
+  });
   assert.equal(result.data.draft.payload.stockCatalog.length, 25);
   assert.equal(
     result.data.draft.payload.stockCatalog.some((p) =>
@@ -859,7 +862,7 @@ test("Bot new selections reject inactive IDs; deactivated review recovers only i
   await call("answer", "/cariproduk Produk Awal");
   assert.equal(result.data.draft.payload.stockCatalog[0].id, "p");
   assert.equal(result.data.draft.payload.stockItems.length, 2);
-  await call("answer", "Selesai");
+  await call("answer", "/produklanjut");
   assert.equal(result.data.draft.step, "review");
   const before = result.data.draft.payload;
   await req(

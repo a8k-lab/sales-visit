@@ -133,7 +133,9 @@ test("demo uses grouped text IDs and explicit login; malformed commands, old cal
     },
   });
   assert.equal(calls.length, before);
-  assert.equal(deliveries.at(-1).method, "answerCallbackQuery");
+  assert.ok(deliveries.some((d) => d.method === "answerCallbackQuery"));
+  assert.match(last(), /\/draft/);
+  assert.ok(deliveries.every((d) => !d.payload.reply_markup));
   await message("/demo_login dynamic-2");
   assert.equal(calls.at(-1)[0], "login");
   assert.equal(calls.at(-1)[1].telegramUserId, "900");

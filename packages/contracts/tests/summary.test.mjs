@@ -20,7 +20,7 @@ test("summary progress, missing amounts, and read-only commands stay accurate", 
   const text = summaryText(summary);
   assert.ok(text.length <= 4096);
   assert.match(text, /\/kunjungan\b/);
-  assert.match(text, /\/laporanstok\b/);
+  assert.doesNotMatch(text, /\/laporanstok\b/);
   summary.month.totalPurchase = 0;
   const zero = summaryText(summary);
   assert.match(zero, /\bRp\s*0\b/i);
@@ -29,5 +29,5 @@ test("summary progress, missing amounts, and read-only commands stay accurate", 
   summary.readOnly = true;
   const simulation = summaryText(summary);
   assert.match(simulation, /\/kunjungan[^\n]*simulasi[^\n]*tidak disimpan/i);
-  assert.match(simulation, /\/laporanstok[^\n]*simulasi[^\n]*tidak disimpan/i);
+  assert.doesNotMatch(simulation, /\/laporanstok\b/);
 });

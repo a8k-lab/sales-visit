@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
-test("ambiguous operational RPC failure is acknowledged without retry, legacy CRUD dispatch or raw error leakage", async (t) => {
+test("ambiguous operational and Visit RPC failures are acknowledged without retry, legacy dispatch or raw error leakage", async (t) => {
   const bundle = await build({
     entryPoints: [
       fileURLToPath(new URL("../../bot/src/index.ts", import.meta.url)),
@@ -27,12 +27,18 @@ test("ambiguous operational RPC failure is acknowledged without retry, legacy CR
           compatibilityDate: "2026-11-02",
           // Test-only named binding fault injector, never deployed or configured by env.
           script: `import { WorkerEntrypoint } from 'cloudflare:workers';
-        let calls=0,legacyCreates=0;
+        let calls=0,legacyCreates=0,wizardPeeks=0,wizardWrites=0;
         export class BotIdentity extends WorkerEntrypoint {
           async telegram(){calls++;throw new Error('sensitive database failure');}
           async createOutlet(){legacyCreates++;throw new Error('unsafe legacy dispatch');}
+          async me(){return {ok:true,data:null};}
+          async demoStatus(){return {ok:false,code:'disabled'};}
+          async visitWizard(_actor,input){
+            if(input.action==='peek'){wizardPeeks++;return {ok:true,data:{context:'real:u',draft:{draftKey:'11111111-1111-4111-8111-111111111111',revision:7,step:'review',payload:{},expiresAt:Date.now()+60000}}};}
+            wizardWrites++;throw new Error('sensitive unknown Visit commit');
+          }
         }
-        export default {fetch(){return Response.json({calls,legacyCreates});}};`,
+        export default {fetch(){return Response.json({calls,legacyCreates,wizardPeeks,wizardWrites});}};`,
         },
         {
           name: "bot",
@@ -58,6 +64,8 @@ test("ambiguous operational RPC failure is acknowledged without retry, legacy CR
                 },
               });
             const body = await req.json();
+            if (req.url.endsWith("/setMyCommands"))
+              return Response.json({ ok: true, result: true });
             messages.push(body.text);
             return Response.json({
               ok: true,
@@ -106,5 +114,37 @@ test("ambiguous operational RPC failure is acknowledged without retry, legacy CR
   assert.deepEqual(await (await api.fetch("https://test/")).json(), {
     calls: 1,
     legacyCreates: 0,
+    wizardPeeks: 0,
+    wizardWrites: 0,
+  });
+  messages.length = 0;
+  const confirmation = await bot.fetch("https://bot/", {
+    method: "POST",
+    headers: { "X-Telegram-Bot-Api-Secret-Token": "synthetic" },
+    body: JSON.stringify({
+      update_id: 2,
+      message: {
+        message_id: 2,
+        date: 1,
+        chat: { id: 1, type: "private" },
+        from: { id: 1, first_name: "Synthetic", is_bot: false },
+        text: "/konfirmasi",
+        entities: [{ type: "bot_command", offset: 0, length: 11 }],
+      },
+    }),
+  });
+  assert.equal(confirmation.status, 200);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /belum pasti/);
+  assert.match(messages[0], /\/konfirmasi/);
+  assert.doesNotMatch(
+    messages[0],
+    /sensitive|unknown Visit commit|database failure/i
+  );
+  assert.deepEqual(await (await api.fetch("https://test/")).json(), {
+    calls: 1,
+    legacyCreates: 0,
+    wizardPeeks: 1,
+    wizardWrites: 1,
   });
 });

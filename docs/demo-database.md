@@ -170,7 +170,11 @@ serve Web and Telegram. Demo Admin has the existing administrative user lifecycl
 imports, Sales Force and Outlet management, assignments, schedule provisioning,
 monitoring and authorized export capabilities. Supervisors retain current-team
 scope; Sales Force retains exclusive association and assigned-outlet validation.
-No unsupported product-management or Telegram stock-creation workflow is invented.
+Telegram uses the shared [text-command workflow](telegram-bot-reference.md).
+Stock is optional within a Visit; new reports require the correct authorized
+parent and no existing report. Historical independent reports remain unchanged.
+No standalone Telegram stock-creation workflow is available. This policy adds no
+migration on the existing 0025 baseline.
 
 Sandbox account creation now requires a Demo Admin session. A real Admin must
 explicitly enter Demo Mode for testing accounts; no real request may create demo

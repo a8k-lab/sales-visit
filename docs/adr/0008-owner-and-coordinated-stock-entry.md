@@ -3,6 +3,10 @@
 - **Status:** Accepted for implementation; remote activation remains operator-controlled
 - **Date:** 2026-12-04
 
+> Reporting-policy update: [ADR-0009](0009-command-only-telegram-and-visit-owned-stock.md)
+> supersedes only optional-parent/unrestricted new-cardinality statements below.
+> Owner controls, historical reports, separate concepts and realm isolation remain.
+
 ## Context
 
 Administrative accounts need a higher, multi-person Owner authority without a

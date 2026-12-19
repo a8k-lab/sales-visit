@@ -1,7 +1,7 @@
 # Sales Visit Telegram Bot
 
-A grammY Worker for registration, account administration, Outlets, schedules and
-guided Visit reporting. It calls the API through the `IDENTITY` Service Binding;
+A grammY Worker for text-only registration, protected approval, scoped discovery,
+schedules, monitoring and Visit reporting with optional stock. It calls the API through the `IDENTITY` Service Binding;
 only API accesses D1. No Telegraf setup is needed.
 
 ## Runtime webhook diagnostics
@@ -120,8 +120,9 @@ manually approve the configured bootstrap identity as an ordinary Admin.
 For protected flows after [Owner setup](#first-time-owner-setup), use a consenting
 second test account: `/register`, then Admin `/pending` and
 `/approve SECOND_TELEGRAM_ID sales sf-01` after verifying the account and synthetic
-SF link. The second account can use `/me` and `/salesvisit`, selecting seeded
-Outlet `out-01`, then `/konfirmasi` or `/batal`. See the
+SF link. The second account can use `/me`, `/jadwal` and `/kunjungan`, selecting an
+actual assigned Outlet's business ID, then `/review` and `/konfirmasi`. `/batal`
+requires the draft-bound confirmation shown by the Bot. See the
 [Visit wizard guide](../../docs/design/telegram-visit-wizard.md) for the exact flow.
 
 When finished:
@@ -174,18 +175,23 @@ Owner/Admin approval; there is no development authorization bypass.
 
 Sales Force uses `/kunjungan` to start/resume an editable durable Visit draft;
 `/buatlaporankunjungan` and `/salesvisit` remain aliases. `/draft`, `/kembali`,
-review-section editing, active named-product selection, quantity editing, full
-catalog search/paging and explicit reset/cancellation preserve other answers.
-`/laporanstok` is independent stock entry: it never fabricates a Visit. Optional
-Visit-plus-stock remains atomic, and retries recover the same persisted outcome.
+`/edit` and `/review`, full active-catalog search, atomic bulk stock add/edit and
+explicit reset/cancellation preserve unrelated answers. Stock is optional inside
+the Visit and commits with it. Every new report requires the correct parent Visit;
+a second report is rejected. `/laporanstok` is retired, while historical independent
+reports remain readable. Old callbacks only receive retirement guidance and never
+reach the API. Searches use explicit parameters; `/lanjut TOKEN` continues a scoped
+result page without consuming the next draft answer. Responses have no keyboards
+or message edits. Repeated confirmations recover the same persisted outcome.
 See the [current command/role reference](../../docs/telegram-bot-reference.md).
 
 With both demo flags enabled in an approved development environment, demo Sales
 Force accounts persist operational reports **only in the dedicated Demo DB** and
 return actual report IDs. With writes disabled, the wizard is a labelled simulation.
 Simulation drafts cannot be promoted by later enabling writes; an existing committed
-report remains recoverable after disabling writes. Apply shared migrations through
-**0025 to both DBs before API → Bot**. Existing accounts/fixtures need no reseed/reset.
+report remains recoverable after disabling writes. No migration is added on the
+existing **0025** baseline. A separately authorized controlled release verifies both
+DB baselines and deploys compatible **API → Bot**. Do not reseed/reset existing data.
 See the [delivery and rollout](../../docs/telegram-operational-refactor-delivery.md).
 
 After deployment, send `/help` or `/start` in the private chat to synchronize its

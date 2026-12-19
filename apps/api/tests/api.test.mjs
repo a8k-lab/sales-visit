@@ -50,6 +50,7 @@ async function verifyWrites(t, env, json) {
     followUp: "Call back",
   };
   const report = {
+    visitId: "valid-parent-required",
     outletId: "out-01",
     reportedAt: "2026-11-04T02:05:00Z",
     items: [
@@ -67,6 +68,11 @@ async function verifyWrites(t, env, json) {
       },
       env
     );
+  const freshReportParent = async () => {
+    const response = await post("/visits", visit);
+    assert.equal(response.status, 201);
+    report.visitId = (await response.json()).id;
+  };
   const counts = async () => {
     const result = await env.DB.prepare(`SELECT
       (SELECT count(*) FROM visits) AS visits,
@@ -113,7 +119,7 @@ async function verifyWrites(t, env, json) {
   });
 
   await t.test(
-    "Visit without stock and independent and linked reports",
+    "Visit without stock, rejected independent writes and at most one linked report",
     async () => {
       const response = await post("/visits", visit);
       assert.equal(response.status, 201);
@@ -123,15 +129,25 @@ async function verifyWrites(t, env, json) {
       assert.equal(saved.visitedAt, "2026-11-04T02:00:00.000Z");
       assert.deepEqual(saved.stockReports, []);
       assert.deepEqual(await json(`/visits/${saved.id}`), saved);
-      for (const visitId of [undefined, saved.id, saved.id]) {
-        const created = await post("/stock-reports", { ...report, visitId });
-        assert.equal(created.status, 201);
-        const body = await created.json();
-        stockReportSchema.parse(body);
-        assert.equal(body.visitId, visitId);
-        assert.equal(body.items[1].quantity, 0);
-      }
-      assert.equal((await json(`/visits/${saved.id}`)).stockReports.length, 2);
+      assert.equal(
+        (await post("/stock-reports", { ...report, visitId: undefined }))
+          .status,
+        400
+      );
+      const created = await post("/stock-reports", {
+        ...report,
+        visitId: saved.id,
+      });
+      assert.equal(created.status, 201);
+      const body = await created.json();
+      stockReportSchema.parse(body);
+      assert.equal(body.visitId, saved.id);
+      assert.equal(body.items[1].quantity, 0);
+      assert.equal(
+        (await post("/stock-reports", { ...report, visitId: saved.id })).status,
+        409
+      );
+      assert.equal((await json(`/visits/${saved.id}`)).stockReports.length, 1);
     }
   );
 
@@ -149,6 +165,7 @@ async function verifyWrites(t, env, json) {
         .toReversed()
         .map((productId) => ({ productId, quantity: 0 }));
       for (const path of ["/stock-reports", "/visits"]) {
+        if (path === "/stock-reports") await freshReportParent();
         const payload =
           path === "/stock-reports"
             ? { ...report, items }
@@ -205,7 +222,7 @@ async function verifyWrites(t, env, json) {
     assert.deepEqual(await json(`/visits/${saved.id}`), saved);
     assert.equal(
       (await post("/stock-reports", { ...report, visitId: saved.id })).status,
-      201
+      409
     );
     const replay = await post(
       "/visits",
@@ -237,8 +254,8 @@ async function verifyWrites(t, env, json) {
     const after = await counts();
     assert.deepEqual(after, {
       visits: before.visits + 1,
-      reports: before.reports + 2,
-      items: before.items + 4,
+      reports: before.reports + 1,
+      items: before.items + 2,
     });
     const bareKey = crypto.randomUUID();
     assert.equal((await post("/visits", visit, bareKey)).status, 201);
@@ -246,6 +263,7 @@ async function verifyWrites(t, env, json) {
   });
 
   await t.test("report retry, concurrency, and identity scoping", async () => {
+    await freshReportParent();
     const key = crypto.randomUUID();
     const responses = await Promise.all(
       Array.from({ length: 4 }, () => post("/stock-reports", report, key))
@@ -276,11 +294,9 @@ async function verifyWrites(t, env, json) {
       submissionChannel: "telegram",
     }));
     const response = await post("/stock-reports", report, key, other);
-    assert.equal(response.status, 201);
-    const body = await response.json();
-    assert.notEqual(body.id, bodies[0].id);
-    assert.equal(body.reporterSalesForceId, "sf-02");
-    assert.equal(body.submissionChannel, "telegram");
+    assert.equal(response.status, 404);
+    assert.equal(bodies[0].reporterSalesForceId, "sf-01");
+    assert.equal(bodies[0].submissionChannel, "web");
     // Endpoint namespaces are independent even with the same key.
     assert.equal((await post("/visits", visit, key)).status, 201);
     const visitKey = crypto.randomUUID();
@@ -324,7 +340,7 @@ async function verifyWrites(t, env, json) {
         ],
         ["/stock-reports", { ...report, outletId: "missing" }, 404],
         ["/stock-reports", { ...report, visitId: "missing" }, 404],
-        ["/stock-reports", { ...report, visitId: "VST-0011" }, 400],
+        ["/stock-reports", { ...report, visitId: "VST-0011" }, 404],
         ["/stock-reports", { ...report, reporterSalesForceId: "sf-02" }, 400],
         ["/stock-reports", { ...report, reportedAt: "bad" }, 400],
         ["/stock-reports", { ...report, items: [] }, 400],
@@ -380,6 +396,7 @@ async function verifyWrites(t, env, json) {
   );
 
   await t.test("D1 rolls back all rows on late item failure", async () => {
+    await freshReportParent();
     // Inject a real database failure AFTER parent and first item insertion.
     await env.DB.prepare(`CREATE TRIGGER fail_item BEFORE INSERT ON stock_report_items
       WHEN NEW.product_id = 'prd-02' BEGIN SELECT RAISE(ABORT, 'test failure'); END`).run();

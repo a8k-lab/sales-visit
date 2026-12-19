@@ -3,12 +3,7 @@ import { createDb } from "@sales-visit/db";
 
 import { dedicatedDemoSql } from "../database-context.ts";
 import { demoEligibility } from "../demo-auth.ts";
-import {
-  createVisit,
-  createStockReport,
-  submissionId,
-  OperationError,
-} from "../operations.ts";
+import { createVisit, submissionId, OperationError } from "../operations.ts";
 import { visitOutletAssignment } from "../visit-outlet-scope.ts";
 import { recoverStockSet } from "./inactive-stock-recovery.ts";
 import type { WizardRow } from "./wizard.ts";
@@ -102,6 +97,8 @@ export class DemoVisitStore {
     messageId: number,
     workflow: "visit" | "stock" = "visit"
   ) {
+    if (workflow !== "visit")
+      throw new OperationError(400, "Independent stock workflow retired");
     const key = crypto.randomUUID();
     if (row.key) {
       await this.change(
@@ -241,54 +238,18 @@ export class DemoVisitStore {
     row: WizardRow,
     input: {
       outletId: string;
-      reportedAt: string;
-      items: { productId: string; quantity: number }[];
     }
   ) {
     if (row.step === "submitted") return this.read(actor);
-    let reportId = await this.committed(
+    const reportId = await this.committed(
       actor,
       row,
       "stock-report",
       input.outletId
     );
-    if (
-      !reportId &&
-      this.capabilities.writable &&
-      !JSON.parse(row.payload).simulationOnly
-    ) {
-      const result = await createStockReport(
-        createDb(this.db),
-        {
-          salesForceId: this.session.salesForceId,
-          submissionChannel: "telegram",
-          demo: {
-            userId: this.session.userId,
-            actorId: `telegram:${actor.telegramUserId}`,
-            sessionId: this.session.key,
-            environment: this.capabilities.environment,
-          },
-        },
-        row.key,
-        input,
-        {
-          telegramUserId: actor.telegramUserId,
-          userId: this.session.userId,
-          draftKey: row.key!,
-          demoSessionKey: this.session.key,
-        }
-      );
-      reportId = result.data.id;
-    } else if (
-      !reportId &&
-      (await this.db
-        .prepare(
-          "SELECT 1 FROM json_each(?) item LEFT JOIN products p ON p.id=item.value WHERE p.id IS NULL OR p.active<>1"
-        )
-        .bind(JSON.stringify(input.items.map((i) => i.productId)))
-        .first())
-    )
-      throw new OperationError(400, "Produk nonaktif.");
+    // Historical independent submissions are recoverable, never recreated or
+    // promoted from simulations. An unfinished draft stays available to cancel.
+    if (!reportId) return this.read(actor);
     await this.db
       .prepare(
         `UPDATE telegram_demo_visit_drafts SET step='submitted',payload=CASE WHEN ? IS NULL THEN json_remove(payload,'$.stockReportId') ELSE json_set(payload,'$.stockReportId',?) END,revision=revision+1 WHERE user_id=? AND session_key=? AND submission_key=? AND revision=? AND step='submitting' AND ${this.guard}`
@@ -356,12 +317,21 @@ export class DemoVisitStore {
       visitId = result.data.id;
     }
     if (row.step !== "submitted") {
+      const stockReceipt = visitId
+        ? await this.db
+            .prepare(
+              `SELECT id FROM stock_reports WHERE visit_id=? AND reporter_sales_force_id=? AND ${this.guard} ORDER BY id LIMIT 1`
+            )
+            .bind(visitId, this.session.salesForceId, ...this.values(actor))
+            .first<{ id: string }>()
+        : null;
       await this.db
-        .prepare(`UPDATE telegram_demo_visit_drafts SET step='submitted',visit_id=?,revision=revision+1
+        .prepare(`UPDATE telegram_demo_visit_drafts SET step='submitted',visit_id=?,payload=json_patch(payload,?),revision=revision+1
         WHERE user_id=? AND session_key=? AND submission_key=? AND revision=? AND step='submitting'
         AND ${visitOutletAssignment("?", "?", true)} AND ${this.guard}`)
         .bind(
           visitId,
+          JSON.stringify({ stockReportId: stockReceipt?.id ?? null }),
           actor.telegramUserId,
           this.session.key,
           row.key,

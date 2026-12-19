@@ -10,12 +10,18 @@ import {
 import { visitReport } from "./visit-fixture.mjs";
 
 const report = {
+  visitId: "visit-1",
   outletId: "outlet-1",
   reportedAt: "2026-11-04T09:00:00+07:00",
   items: [{ productId: "product-1", quantity: 0 }],
 };
 
 test("write contracts exclude server-owned fields and normalize timestamps", () => {
+  assert.equal(
+    createStockReportSchema.safeParse({ ...report, visitId: undefined })
+      .success,
+    false
+  );
   assert.equal(
     createStockReportSchema.parse(report).reportedAt,
     "2026-11-04T02:00:00.000Z"

@@ -5,7 +5,6 @@ import {
   parseVisitAnswer,
   visitReportSchema,
   createVisitSchema,
-  createStockReportSchema,
   parseQuantity,
   type BotActor,
   type VisitDraftPayload,
@@ -15,13 +14,7 @@ import {
 } from "@sales-visit/contracts";
 import { createDb } from "@sales-visit/db";
 
-import { dedicatedDemoSql } from "../database-context.ts";
-import {
-  createVisit,
-  createStockReport,
-  OperationError,
-  submissionId,
-} from "../operations.ts";
+import { createVisit, OperationError, submissionId } from "../operations.ts";
 import {
   planningBatch as scopedBatch,
   type PlanningStatement,
@@ -103,6 +96,8 @@ const success = (
     | "outlet_missing"
     | "link_changed"
     | "busy"
+    | "retired_stock"
+    | "duplicate_product"
 ): VisitWizardResult => ({ ok: true, data: { draft: view(row), notice } });
 
 export class VisitWizard {
@@ -162,7 +157,15 @@ export class VisitWizard {
 
   async handle(actor: BotActor, input: unknown): Promise<VisitWizardResult> {
     const parsed = visitWizardInputSchema.safeParse(input);
-    if (!parsed.success) return { ok: false, code: "invalid" };
+    if (
+      !parsed.success ||
+      parsed.data.callback ||
+      parsed.data.workflow === "stock" ||
+      ["pickProduct", "pickSelected", "selectedPage", "removeProduct"].includes(
+        parsed.data.action
+      )
+    )
+      return { ok: false, code: "invalid" };
     if (parsed.data.demo && !this.demo)
       return { ok: false, code: "demo_expired" };
     try {
@@ -174,17 +177,20 @@ export class VisitWizard {
 
   private async transition(
     actor: BotActor,
-    input: ReturnType<typeof visitWizardInputSchema.parse>
+    input: ReturnType<typeof visitWizardInputSchema.parse>,
+    internal = false
   ): Promise<VisitWizardResult> {
     let row = await this.read(actor);
     if (!row) return { ok: false, code: "forbidden" };
     const userId = row.userId;
     const { action, messageId } = input;
+    const stored = row.key ? readPayload(row.payload) : {};
     if (action === "peek")
       return success(
         row.key && active.has(row.step) && row.expiresAt <= Date.now()
           ? { ...row, step: "expired" }
-          : row
+          : row,
+        stored.workflow === "stock" ? "retired_stock" : undefined
       );
     // A button from an older prompt/report cannot answer or cancel a newer one.
     // Confirmation recovery may reuse its review revision only against the same
@@ -199,6 +205,18 @@ export class VisitWizard {
           )))
     )
       return success(row, "stale");
+    if (
+      stored.workflow === "stock" &&
+      !["cancel", "cancelPrompt"].includes(action)
+    ) {
+      if (
+        ["submitting", "submitted"].includes(row.step) &&
+        action === "confirm"
+      )
+        return this.submitStock(actor, row, stored);
+      if (!["cancelled", "submitted"].includes(row.step))
+        return success(row, "retired_stock");
+    }
     const now = Date.now();
     const expired = row.key && active.has(row.step) && row.expiresAt <= now;
 
@@ -271,16 +289,17 @@ export class VisitWizard {
     // Confirmations are recoverable even with the original message ID after a
     // crash between Visit commit and receipt finalization. Never thaw payloads.
     if (action === "confirm" && ["submitting", "submitted"].includes(row.step))
-      return this.submit(actor, row);
-    if (messageId <= row.lastMessage && !input.callback)
-      return success(row, "stale");
+      return messageId >= row.lastMessage || input.draftKey === row.key
+        ? this.submit(actor, row)
+        : success(row, "stale");
+    if (messageId <= row.lastMessage && !internal) return success(row, "stale");
     if (
-      input.callback &&
       action === "cancel" &&
-      (active.has(row.step) || row.step === "submitting") &&
-      !readPayload(row.payload).cancelPrompt
+      (!stored.cancelPrompt ||
+        input.draftKey !== row.key ||
+        input.revision !== row.revision)
     )
-      return this.transition(actor, { ...input, action: "cancelPrompt" });
+      return success(row, "invalid_input");
     if (
       row.step === "submitting" &&
       (action === "cancelPrompt" ||
@@ -379,41 +398,33 @@ export class VisitWizard {
       return success(row, "link_changed");
     } else if (
       [
-        "back",
-        "edit",
-        "pickProduct",
-        "pickSelected",
-        "selectedPage",
-        "removeProduct",
-        "cancelPrompt",
-        "resetOutlet",
+        "review",
+        "setField",
+        "stockSearch",
+        "stockAdd",
+        "stockEdit",
+        "stockRemove",
+        "stockList",
+        "stockFinish",
+        "stockSkip",
       ].includes(action)
+    ) {
+      return this.command(actor, row, input);
+    } else if (
+      ["back", "edit", "cancelPrompt", "resetOutlet"].includes(action)
     ) {
       return this.edit(actor, row, input);
     } else if (action === "confirm" && row.step === "review") {
       const reviewing = readPayload(row.payload);
-      if (reviewing.cancelPrompt || reviewing.resetPrompt || reviewing.editMenu)
-        return success(row, "invalid_input");
       if (
-        !(
-          reviewing.workflow === "stock"
-            ? createStockReportSchema.safeParse({
-                outletId: reviewing.outletId,
-                reportedAt: reviewing.visitedAt,
-                items: reviewing.stockItems,
-              })
-            : visitReportSchema.safeParse(reviewing)
-        ).success
-      ) {
-        await this.change(
-          actor,
-          row,
-          messageId,
-          reviewing.workflow === "stock"
-            ? "step = 'stockItems'"
-            : "step = 'notes'",
-          []
-        );
+        reviewing.cancelPrompt ||
+        reviewing.resetPrompt ||
+        reviewing.editMenu ||
+        reviewing.skipPrompt
+      )
+        return success(row, "invalid_input");
+      if (!visitReportSchema.safeParse(reviewing).success) {
+        await this.change(actor, row, messageId, "step = 'notes'", []);
         const latest = await this.read(actor);
         return latest
           ? success(latest, "invalid_input")
@@ -441,7 +452,12 @@ export class VisitWizard {
       if (action === "selectOutlet" && row.step !== "outlet")
         return success(row, "invalid_input");
       const payload = readPayload(row.payload);
-      if (payload.cancelPrompt || payload.resetPrompt || payload.editMenu)
+      if (
+        payload.cancelPrompt ||
+        payload.resetPrompt ||
+        payload.editMenu ||
+        payload.skipPrompt
+      )
         return success(row, "invalid_input");
       const value = input.value ?? "";
       const expected = row.step === "time" ? "time" : row.step;
@@ -454,7 +470,6 @@ export class VisitWizard {
       if (row.step === "stockChoice") {
         if (/^(y|ya)$/i.test(value)) {
           const products = await this.productPage("");
-          if (!products.items.length) return success(row, "invalid_input");
           payload.stockMode = "include";
           payload.stockItems ??= [];
           payload.stockCatalog = products.items;
@@ -465,85 +480,30 @@ export class VisitWizard {
           /^(n|lewati|tidak)$/i.test(value) &&
           payload.workflow !== "stock"
         ) {
+          if (payload.stockItems?.length)
+            return this.command(actor, row, { ...input, action: "stockSkip" });
           payload.stockMode = "skip";
           delete payload.stockReport;
           next = "review";
         } else return success(row, "invalid_input");
       } else if (row.step === "stockItems") {
-        if (value.startsWith("/cariproduk ") || value === "/produklanjut") {
-          const query =
-            value === "/produklanjut"
-              ? (payload.stockCatalogQuery ?? "")
-              : value.slice("/cariproduk ".length).trim();
-          if (
-            query.length > 200 ||
-            [...query].some(
-              (c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127
-            ) ||
-            (value === "/produklanjut" && !payload.stockCatalogNext)
-          )
-            return success(row, "invalid_input");
-          const products = await this.productPage(
-            query,
-            value === "/produklanjut"
-              ? (payload.stockCatalogNext ?? undefined)
-              : undefined
-          );
-          payload.stockCatalog = products.items;
-          payload.stockCatalogQuery = query;
-          payload.stockCatalogNext = products.next;
-          next = "stockItems";
-        } else if (payload.selectedProductId) {
-          const quantity = parseQuantity(value),
-            product = await this.db
-              .prepare("SELECT id,name FROM products WHERE id=? AND active=1")
-              .bind(payload.selectedProductId)
-              .first<{ id: string; name: string }>();
-          if (quantity === undefined || !product)
-            return success(row, "invalid_input");
-          const items = (payload.stockItems ?? []).filter(
-            (i) => i.productId !== product.id
-          );
-          if (items.length >= 100) return success(row, "invalid_input");
-          payload.stockItems = [...items, { productId: product.id, quantity }];
-          payload.stockNames = {
-            ...payload.stockNames,
-            [product.id]: Array.from(product.name).slice(0, 256).join(""),
-          };
-          delete payload.selectedProductId;
-          delete payload.stockReport;
-          next = "stockItems";
-        } else if (/^(selesai|done)$/i.test(value)) {
-          if (!payload.stockItems?.length) return success(row, "invalid_input");
-          payload.stockReport = {
-            reportedAt: payload.visitedAt!,
-            items: payload.stockItems,
-          };
-          next = "review";
-        } else {
-          const match = /^(.*?)\s+([^\s]+)$/.exec(value.trim());
-          const quantity = match ? parseQuantity(match[2]!) : undefined;
-          const productId = match?.[1];
-          const product = productId
-            ? await this.db
-                .prepare("SELECT name FROM products WHERE id=? AND active=1")
-                .bind(productId)
-                .first<{ name: string }>()
-            : null;
-          if (!productId || quantity === undefined || !product)
-            return success(row, "invalid_input");
-          const items = (payload.stockItems ?? []).filter(
-            (i) => i.productId !== productId
-          );
-          if (items.length >= 100) return success(row, "invalid_input");
-          payload.stockItems = [...items, { productId, quantity }];
-          payload.stockNames = {
-            ...payload.stockNames,
-            [productId]: Array.from(product.name).slice(0, 256).join(""),
-          };
-          delete payload.stockReport;
-          next = "stockItems";
-        }
+        if (/^(?:selesai|done|\/produklanjut)$/i.test(value))
+          return this.command(actor, row, { ...input, action: "stockFinish" });
+        if (value.startsWith("/cariproduk "))
+          return this.command(actor, row, {
+            ...input,
+            action: "stockSearch",
+            value: value.slice(12).trim(),
+          });
+        const match = /^(.*?)\s+([^\s]+)$/.exec(value.trim());
+        const quantity = match ? parseQuantity(match[2]!) : undefined;
+        if (!match || quantity === undefined)
+          return success(row, "invalid_input");
+        return this.command(actor, row, {
+          ...input,
+          action: "stockAdd",
+          items: [{ productId: match[1]!, quantity }],
+        });
       } else if (row.step === "outlet") {
         // Narrow SF-only lookup for Visit entry, not Outlet management/listing.
         const id = visitDraftPayloadSchema.shape.outletId.safeParse(value);
@@ -553,14 +513,14 @@ export class VisitWizard {
           matches = await this.demo.outlet(
             actor,
             id.data!,
-            payload.workflow === "stock",
+            false,
             action === "selectOutlet"
           );
         else {
           const result = await planningBatch(this.db, actor, "own", (guard) => [
             {
               sql: `SELECT id, name, business_id AS businessId FROM outlets WHERE ${action === "selectOutlet" ? "id = ?" : "business_id = ? COLLATE NOCASE"}
-                AND ${payload.workflow === "stock" ? `(${dedicatedDemoSql} OR outlets.demo_only=0)` : visitOutletAssignment("(SELECT salesForceId FROM actor)", "outlets.id", false)} AND ${guard} LIMIT 2`,
+                AND ${visitOutletAssignment("(SELECT salesForceId FROM actor)", "outlets.id", false)} AND ${guard} LIMIT 2`,
               values: [id.data!],
             },
           ]);
@@ -647,14 +607,17 @@ export class VisitWizard {
       row.key &&
       row.step === "outlet"
     )
-      return this.transition(actor, {
-        action: input.outletId ? "selectOutlet" : "answer",
-        messageId: input.messageId,
-        value: input.outletId ?? input.value,
-        draftKey: row.key,
-        revision: row.revision,
-        callback: true,
-      });
+      return this.transition(
+        actor,
+        {
+          action: input.outletId ? "selectOutlet" : "answer",
+          messageId: input.messageId,
+          value: input.outletId ?? input.value,
+          draftKey: row.key,
+          revision: row.revision,
+        },
+        true
+      );
     return success(row);
   }
   private async edit(
@@ -670,78 +633,28 @@ export class VisitWizard {
     if (action === "cancelPrompt") {
       p.cancelPrompt = true;
     } else if (action === "resetOutlet") {
-      if (!p.resetPrompt) return success(row, "invalid_input");
+      if (
+        !p.resetPrompt ||
+        input.draftKey !== row.key ||
+        input.revision !== row.revision
+      )
+        return success(row, "invalid_input");
       for (const key of Object.keys(p))
         delete (p as Record<string, unknown>)[key];
-      p.workflow = readPayload(row.payload).workflow;
+      p.workflow = "visit";
       p.simulationOnly = readPayload(row.payload).simulationOnly;
       next = "outlet";
-    } else if (action === "selectedPage") {
-      const offset = Number(value);
-      if (
-        !Number.isInteger(offset) ||
-        offset < 0 ||
-        offset > 90 ||
-        row.step !== "stockItems"
-      )
-        return success(row, "invalid_input");
-      p.stockSelectedOffset = offset;
-    } else if (action === "pickSelected") {
-      const index = Number(value),
-        product = p.stockItems?.[index];
-      if (
-        row.step !== "stockItems" ||
-        !/^\d{1,2}$/.test(value) ||
-        !product ||
-        !(await this.db
-          .prepare("SELECT 1 FROM products WHERE id=? AND active=1")
-          .bind(product.productId)
-          .first())
-      )
-        return success(row, "invalid_input");
-      p.selectedProductId = product.productId;
-    } else if (action === "pickProduct") {
-      const index = Number(value),
-        product = p.stockCatalog?.[index];
-      if (
-        row.step !== "stockItems" ||
-        !/^\d{1,2}$/.test(value) ||
-        !product ||
-        !(await this.db
-          .prepare("SELECT 1 FROM products WHERE id=? AND active=1")
-          .bind(product.id)
-          .first())
-      )
-        return success(row, "invalid_input");
-      p.selectedProductId = product.id;
-    } else if (action === "removeProduct") {
-      const index = Number(value);
-      if (
-        row.step !== "stockItems" ||
-        !/^\d{1,2}$/.test(value) ||
-        !p.stockItems?.[index]
-      )
-        return success(row, "invalid_input");
-      const removed = p.stockItems.splice(index, 1)[0]!;
-      if (p.stockNames) delete p.stockNames[removed.productId];
-      p.stockSelectedOffset = Math.min(
-        p.stockSelectedOffset ?? 0,
-        Math.max(0, Math.floor((p.stockItems.length - 1) / 10) * 10)
-      );
-      delete p.stockReport;
-      delete p.selectedProductId;
     } else if (action === "edit" && value === "resume") {
       delete p.editMenu;
       delete p.cancelPrompt;
       delete p.resetPrompt;
-    } else if (action === "edit" && value === "menu") {
-      if (row.step !== "review") return success(row, "invalid_input");
-      p.editMenu = true;
+      delete p.skipPrompt;
     } else if (action === "edit" && value === "outlet") {
       p.resetPrompt = true;
       delete p.editMenu;
     } else if (action === "edit" && value === "stock") {
-      if (!p.outletId) return success(row, "invalid_input");
+      if (!p.outletId || !visitReportSchema.safeParse(p).success)
+        return success(row, "invalid_input");
       delete p.editMenu;
       p.stockMode = "include";
       p.stockItems ??= [];
@@ -779,20 +692,171 @@ export class VisitWizard {
       if (field) {
         if (p.workflow === "stock") return success(row, "invalid_input");
         const start = visitQuestions.findIndex(([key]) => key === field);
-        if (start < 0) return success(row, "invalid_input");
+        const firstMissing = visitQuestions.findIndex(
+          ([key]) => p[key] === undefined
+        );
+        if (start < 0 || (firstMissing >= 0 && start > firstMissing))
+          return success(row, "invalid_input");
         const length =
           field === "perdanaSaStock" ||
           field === "vfDataStock" ||
-          field === "vfVoiceStock" ||
-          field === "isCvmActive"
+          field === "vfVoiceStock"
             ? 3
             : 1;
         p.editQueue = visitQuestions
           .slice(start, start + length)
           .map(([key]) => key);
-        p.editReturn = action === "edit";
+        if (!p.outletId) return success(row, "invalid_input");
+        p.editReturn = action === "edit" && row.step === "review";
         delete p.editMenu;
         next = "notes";
+      }
+    }
+    const changed = await this.change(
+      actor,
+      row,
+      input.messageId,
+      "step=?,payload=?",
+      [next, JSON.stringify(visitDraftPayloadSchema.parse(p))]
+    );
+    const latest = await this.read(actor);
+    return latest
+      ? success(latest, changed ? undefined : "stale")
+      : { ok: false, code: "forbidden" };
+  }
+
+  private async command(
+    actor: BotActor,
+    row: Row,
+    input: ReturnType<typeof visitWizardInputSchema.parse>
+  ): Promise<VisitWizardResult> {
+    if (!active.has(row.step)) return success(row, "busy");
+    const p = readPayload(row.payload);
+    if (p.workflow === "stock") return success(row, "retired_stock");
+    const action = input.action;
+    if (
+      p.cancelPrompt ||
+      p.resetPrompt ||
+      p.editMenu ||
+      (p.skipPrompt && action !== "stockSkip")
+    )
+      return success(row, "invalid_input");
+    let next = row.step;
+    if (action === "review") {
+      if (
+        !visitReportSchema.safeParse(p).success ||
+        !p.stockMode ||
+        (p.stockMode === "include" && !p.stockReport?.items.length)
+      )
+        return success(row, "invalid_input");
+      next = "review";
+    } else if (action === "setField") {
+      const match = /^(\S+)\s+([\s\S]+)$/.exec(input.value ?? "");
+      const key = match?.[1] as (typeof visitQuestions)[number][0];
+      if (
+        !p.outletId ||
+        !visitQuestions.some(([k]) => k === key) ||
+        p[key] === undefined
+      )
+        return success(row, "invalid_input");
+      const answer = parseVisitAnswer(key, match![2]!);
+      if (answer === undefined) return success(row, "invalid_input");
+      Object.assign(p, { [key]: answer });
+    } else {
+      if (
+        !p.outletId ||
+        !visitReportSchema.safeParse(p).success ||
+        !["stockItems", "stockChoice"].includes(row.step)
+      )
+        return success(row, "invalid_input");
+      if (action === "stockSkip") {
+        if (p.stockItems?.length) {
+          if (!input.confirmed) p.skipPrompt = true;
+          else if (
+            !p.skipPrompt ||
+            input.draftKey !== row.key ||
+            input.revision !== row.revision
+          )
+            return success(row, "invalid_input");
+        }
+        if (!p.stockItems?.length || input.confirmed) {
+          p.stockMode = "skip";
+          delete p.stockReport;
+          delete p.skipPrompt;
+          delete p.selectedProductId;
+          next = "review";
+        }
+      } else {
+        if (row.step !== "stockItems") return success(row, "invalid_input");
+        if (action === "stockList") return success(row);
+        if (action === "stockSearch") {
+          const q = (input.value ?? "").trim();
+          if (!q || q.length > 200 || /[\p{Cc}\p{Cf}]/u.test(q))
+            return success(row, "invalid_input");
+          const page = await this.productPage(q, input.after);
+          p.stockCatalog = page.items;
+          p.stockCatalogQuery = q;
+          p.stockCatalogNext = page.next;
+          delete p.selectedProductId;
+        } else if (action === "stockFinish") {
+          if (!p.stockItems?.length) return success(row, "invalid_input");
+          p.stockReport = { reportedAt: p.visitedAt!, items: p.stockItems };
+          p.stockMode = "include";
+          next = "review";
+        } else if (action === "stockRemove") {
+          const id = input.value ?? "";
+          if (!p.stockItems?.some((i) => i.productId === id))
+            return success(row, "invalid_input");
+          p.stockItems = p.stockItems.filter((i) => i.productId !== id);
+          if (p.stockNames) delete p.stockNames[id];
+          delete p.stockReport;
+          delete p.selectedProductId;
+        } else if (action === "stockAdd" || action === "stockEdit") {
+          const items = input.items;
+          if (
+            !items ||
+            new Set(items.map((i) => i.productId)).size !== items.length
+          )
+            return success(row, "invalid_input");
+          const existing = new Set(
+            (p.stockItems ?? []).map((i) => i.productId)
+          );
+          if (
+            action === "stockAdd" &&
+            items.some((i) => existing.has(i.productId))
+          )
+            return success(row, "duplicate_product");
+          if (
+            action === "stockEdit" &&
+            items.some((i) => !existing.has(i.productId))
+          )
+            return success(row, "invalid_input");
+          if (action === "stockAdd" && existing.size + items.length > 100)
+            return success(row, "invalid_input");
+          const products = await this.db
+            .prepare(
+              "SELECT id,name FROM products WHERE active=1 AND id IN(SELECT value FROM json_each(?))"
+            )
+            .bind(JSON.stringify(items.map((i) => i.productId)))
+            .all<{ id: string; name: string }>();
+          if (products.results.length !== items.length)
+            return success(row, "invalid_input");
+          p.stockItems = [
+            ...(p.stockItems ?? []).filter(
+              (i) => !items.some((v) => v.productId === i.productId)
+            ),
+            ...items,
+          ];
+          p.stockNames = Object.fromEntries([
+            ...Object.entries(p.stockNames ?? {}),
+            ...products.results.map((product) => [
+              product.id,
+              Array.from(product.name).slice(0, 256).join(""),
+            ]),
+          ]);
+          delete p.stockReport;
+          delete p.selectedProductId;
+        } else return success(row, "invalid_input");
       }
     }
     const changed = await this.change(
@@ -824,70 +888,42 @@ export class VisitWizard {
     row: Row,
     payload: VisitDraftPayload
   ): Promise<VisitWizardResult> {
-    if (row.step === "submitted" && payload.stockReportId) return success(row);
-    const parsed = createStockReportSchema.safeParse({
-      outletId: payload.outletId,
-      reportedAt: payload.visitedAt,
-      items: payload.stockItems,
-    });
-    if (!parsed.success) return success(row, "invalid_input");
+    if (row.step === "submitted") return success(row, "retired_stock");
+    // Recovery only: never call the retired independent creation service.
+    if (this.demo) {
+      const latest = await this.demo.confirmStock(actor, row, {
+        outletId: payload.outletId ?? "",
+      });
+      return latest
+        ? success(latest, "retired_stock")
+        : { ok: false, code: "demo_expired" };
+    }
+    const id = await submissionId(
+      { salesForceId: row.currentSf, submissionChannel: "telegram" },
+      row.key,
+      "stock-report"
+    );
     try {
-      if (this.demo) {
-        const latest = await this.demo.confirmStock(actor, row, parsed.data);
-        return latest ? success(latest) : { ok: false, code: "demo_expired" };
-      }
-      const result = await createStockReport(
-        createDb(this.db),
-        { salesForceId: row.currentSf, submissionChannel: "telegram" },
-        row.key,
-        parsed.data,
-        {
-          telegramUserId: actor.telegramUserId,
-          userId: row.userId,
-          draftKey: row.key!,
-        }
-      );
       const done = await planningBatch(this.db, actor, "own", (guard) => [
         {
-          sql: `UPDATE telegram_visit_drafts SET step='submitted',payload=json_set(payload,'$.stockReportId',?),revision=revision+1 WHERE user_id=? AND submission_key=? AND step='submitting' AND sales_force_id=(SELECT salesForceId FROM actor) AND ${guard}`,
-          values: [result.data.id, row.userId, row.key],
+          sql: `UPDATE telegram_visit_drafts SET step='submitted',payload=json_set(payload,'$.stockReportId',?),revision=revision+1 WHERE user_id=? AND submission_key=? AND revision=? AND step='submitting' AND sales_force_id=(SELECT salesForceId FROM actor) AND EXISTS(SELECT 1 FROM stock_reports WHERE id=? AND reporter_sales_force_id=(SELECT salesForceId FROM actor) AND outlet_id=?) AND ${guard}`,
+          values: [
+            id,
+            row.userId,
+            row.key,
+            row.revision,
+            id,
+            payload.outletId ?? "",
+          ],
         },
       ]);
       if (!done.ok) return { ok: false, code: "forbidden" };
       const latest = await this.read(actor);
-      return latest ? success(latest) : { ok: false, code: "forbidden" };
-    } catch (error) {
-      if (error instanceof OperationError) {
-        if (error.status === 401)
-          return { ok: false, code: this.demo ? "demo_expired" : "forbidden" };
-        if (error.status === 404) return success(row, "outlet_missing");
-        if (error.status === 400) {
-          if (this.demo) {
-            const latest = await this.demo.recoverProducts(actor, row);
-            return latest
-              ? success(latest, "product_inactive")
-              : { ok: false, code: "demo_expired" };
-          }
-          const id = await submissionId(
-            { salesForceId: row.currentSf, submissionChannel: "telegram" },
-            row.key,
-            "stock-report"
-          );
-          await planningBatch(this.db, actor, "own", (guard) => [
-            {
-              sql: `UPDATE telegram_visit_drafts SET ${recoverStockSet} WHERE user_id=? AND submission_key=? AND revision=? AND step='submitting' AND NOT EXISTS(SELECT 1 FROM stock_reports WHERE id=?) AND ${guard}`,
-              values: [row.userId, row.key, row.revision, id],
-            },
-          ]);
-          const latest = await this.read(actor);
-          if (latest?.step === "submitting")
-            return this.submitStock(actor, latest, readPayload(latest.payload));
-          return latest
-            ? success(latest, "product_inactive")
-            : { ok: false, code: "forbidden" };
-        }
-      }
-      throw error;
+      return latest
+        ? success(latest, "retired_stock")
+        : { ok: false, code: "forbidden" };
+    } catch {
+      return { ok: false, code: "unavailable" };
     }
   }
 
@@ -983,14 +1019,34 @@ export class VisitWizard {
         );
         visitId = result.data.id;
       }
+      const stockReceipt = await planningBatch(
+        this.db,
+        actor,
+        "own",
+        (guard) => [
+          {
+            sql: `SELECT id FROM stock_reports WHERE visit_id=? AND reporter_sales_force_id=(SELECT salesForceId FROM actor) AND ${guard} ORDER BY id LIMIT 1`,
+            values: [visitId],
+          },
+        ]
+      );
+      if (!stockReceipt.ok) return { ok: false, code: "forbidden" };
+      const stockId =
+        (stockReceipt.data[0]?.results[0] as { id?: string } | undefined)?.id ??
+        null;
       // Separate recoverable finalization. A failed write leaves submitting and
       // the immutable UUID/payload; the next confirmation replays createVisit.
       const final = await planningBatch(this.db, actor, "own", (guard) => [
         {
-          sql: `UPDATE telegram_visit_drafts SET step = 'submitted', visit_id = ?, revision = revision + 1
+          sql: `UPDATE telegram_visit_drafts SET step = 'submitted', visit_id = ?, payload=json_patch(payload,?), revision = revision + 1
           WHERE user_id = ? AND submission_key = ? AND step = 'submitting'
           AND sales_force_id = (SELECT salesForceId FROM actor) AND ${guard}`,
-          values: [visitId, row.userId, row.key],
+          values: [
+            visitId,
+            JSON.stringify({ stockReportId: stockId }),
+            row.userId,
+            row.key,
+          ],
         },
       ]);
       if (!final.ok)
@@ -998,7 +1054,8 @@ export class VisitWizard {
           ok: false,
           code: final.code === "forbidden" ? "forbidden" : "unavailable",
         };
-      return success({ ...row, step: "submitted", visitId });
+      const latest = await this.read(actor);
+      return latest ? success(latest) : { ok: false, code: "forbidden" };
     } catch (error) {
       if (error instanceof OperationError) {
         if (error.status === 401) return { ok: false, code: "forbidden" };

@@ -42,7 +42,8 @@ export const createVisitSchema = z.strictObject({
 
 export const createStockReportSchema = z.strictObject({
   outletId: identifierSchema,
-  visitId: identifierSchema.optional(),
+  // New writes must link to a Visit. Historical read contracts stay nullable.
+  visitId: identifierSchema,
   reportedAt: timestamp,
   items,
 });

@@ -24,7 +24,17 @@ export const visitWizardInputSchema = z
       "removeProduct",
       "cancelPrompt",
       "resetOutlet",
+      "review",
+      "setField",
+      "stockSearch",
+      "stockAdd",
+      "stockEdit",
+      "stockRemove",
+      "stockList",
+      "stockFinish",
+      "stockSkip",
     ]),
+    // Legacy wire marker: true is rejected before any state transition.
     callback: z.boolean().optional(),
     workflow: z.enum(["visit", "stock"]).optional(),
     field: z
@@ -37,12 +47,15 @@ export const visitWizardInputSchema = z
         "stockItems",
       ])
       .optional(),
-    value: z.string().max(2000).optional(),
+    value: z.string().max(16000).optional(),
+    items: z.array(stockReportItemSchema.strict()).min(1).max(100).optional(),
+    after: planningIdSchema.optional(),
+    confirmed: z.boolean().optional(),
     outletId: planningIdSchema.optional(),
-    // Optional for backwards-compatible text entry; inline buttons must pin both.
+    // Confirmation commands pin both values; ordinary answers use the watermark.
     draftKey: z.uuid().optional(),
     revision: z.number().int().nonnegative().safe().optional(),
-    // A demo keyboard can never fall through to a real draft after logout.
+    // A Demo command can never fall through to a Real draft after logout.
     demo: z.boolean().optional(),
     expectedContext: z.string().max(256).optional(),
   })
@@ -64,6 +77,7 @@ export const visitDraftPayloadSchema = createVisitSchema
     workflow: z.enum(["visit", "stock"]).optional(),
     simulationOnly: z.boolean().optional(),
     stockReportId: z.string().optional(),
+    // Read compatibility for pre-command drafts; no picker action remains active.
     selectedProductId: planningIdSchema.optional(),
     stockSelectedOffset: z.number().int().min(0).max(90).optional(),
     stockNames: z
@@ -96,6 +110,8 @@ export const visitDraftPayloadSchema = createVisitSchema
     editMenu: z.boolean().optional(),
     resetPrompt: z.boolean().optional(),
     cancelPrompt: z.boolean().optional(),
+    skipPrompt: z.boolean().optional(),
+    pendingOutlet: planningIdSchema.optional(),
     stockCatalogQuery: z.string().max(200).optional(),
     stockCatalogNext: planningIdSchema.nullable().optional(),
     outletId: planningIdSchema,
@@ -133,6 +149,7 @@ export type VisitWizardResult =
       ok: true;
       data: {
         draft: VisitDraftView | null;
+        context?: string;
         notice?:
           | "stale"
           | "existing_draft"
@@ -140,7 +157,9 @@ export type VisitWizardResult =
           | "product_inactive"
           | "outlet_missing"
           | "link_changed"
-          | "busy";
+          | "busy"
+          | "retired_stock"
+          | "duplicate_product";
       };
     }
   | {

@@ -6,6 +6,11 @@ remote operation, deployment, webhook change, commit or push was performed as
 part of implementation. See [progress and verification](owner-reporting-progress.md)
 and [the dedicated-D1 maintenance runbook](demo-database.md).
 
+> Current reporting update: [ADR-0009](adr/0009-command-only-telegram-and-visit-owned-stock.md)
+> requires a correct parent Visit for every new Stock Report and rejects a second
+> report. Historical records stay unchanged. Telegram is [command-only](telegram-bot-reference.md).
+> This update adds no migration on the existing 0025 baseline.
+
 ## Active targets and configuration
 
 | Binding | Database                                        | UUID                                   |
@@ -64,14 +69,15 @@ retries cannot create another logical report. Success invalidates data and opens
 the persisted Visit detail. The separate StockReport service/API remains for
 historical/other authorized clients; storage concepts/tables are not merged.
 
-Telegram `/buatlaporankunjungan` and `/salesvisit` share the durable wizard. After
-existing questions: **Apakah ingin menyertakan laporan stok?** → **Ya / Lewati**.
-Ya loads the realm catalog; enter `ID_PRODUK JUMLAH`, repeat or correct a product,
-then **Selesai**. A report cannot finish empty. Product IDs and quantities are
-revalidated by the shared operation. Confirmation includes stock quantities and
-persisted IDs; `/detailvisit`/`/detailstok` read the same records as Web.
+Telegram `/kunjungan`, `/buatlaporankunjungan` and `/salesvisit` share the durable
+workflow. After the financial/activity questions, choose whether to include stock.
+Use `/cariproduk`, `/tambahstok`, `/editstok`, `/hapusstok`, `/lihatstok` and
+`/selesai`; bulk input is atomic and an add never silently overwrites a quantity.
+A report cannot finish empty. Shared persistence revalidates products, authority,
+parent attribution and cardinality. `/review` precedes confirmation; actual saved
+IDs link to `/detailkunjungan` and `/detailstok`, reading the same data as Web.
 
-Revision/key/message/generation guards, TTL, `/batal`, callback fencing, frozen
+Revision/key/message/generation guards, TTL, confirmed `/batal`, callback retirement, frozen
 submissions and receipt recovery remain. Existing review/submitting/submitted
 drafts without stock remain valid; partially answered drafts continue into the
 new choice. Writable demo persists only in DEMO_DB; read-only demo validates and

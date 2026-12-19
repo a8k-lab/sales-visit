@@ -331,14 +331,22 @@ export function botService(env: Env): BotIdentityService {
             input.demo === true
           )
             return { ok: false, code: "demo_expired" };
-          return new VisitWizard(env.DB).handle(actor, input);
+          const context = await env.DB.prepare(
+            "SELECT 'real:'||user_id value FROM telegram_identities WHERE telegram_user_id=?"
+          )
+            .bind(actor.telegramUserId)
+            .first<{ value: string }>();
+          const result = await new VisitWizard(env.DB).handle(actor, input);
+          return result.ok
+            ? { ...result, data: { ...result.data, context: context?.value } }
+            : result;
         }
         if (
           selected.account.role !== "sales_force" ||
           !selected.account.salesForceId
         )
           return { ok: false, code: "forbidden" };
-        return new VisitWizard(
+        const result = await new VisitWizard(
           selected.database,
           new DemoVisitStore(
             selected.database,
@@ -351,6 +359,12 @@ export function botService(env: Env): BotIdentityService {
             { writable: demoWriteEnabled(env), environment: env.APP_ENV! }
           )
         ).handle(actor, input);
+        return result.ok
+          ? {
+              ...result,
+              data: { ...result.data, context: `demo:${selected.generation}` },
+            }
+          : result;
       } catch {
         return { ok: false, code: "unavailable" };
       }

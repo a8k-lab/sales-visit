@@ -15,6 +15,7 @@ import { sqlStatements } from "../../../scripts/demo-refresh-preflight.mjs";
 import { createApp } from "../src/index.ts";
 import { submissionId } from "../src/operations.ts";
 import { hashToken } from "../src/web-auth.ts";
+import { visibleText } from "./helpers/telegram-text.mjs";
 
 async function bundle(path) {
   return (
@@ -100,6 +101,11 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
                 return Response.json({ ok: true, result: true });
               deliveries.push(body);
               assert.ok(body.text.length <= 4096);
+              assert.equal(
+                body.reply_markup,
+                undefined,
+                "all Bot replies are text-only"
+              );
               sent.push(body.text);
               if (failedDelivery)
                 return Response.json(
@@ -186,7 +192,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
                 {
                   type: "bot_command",
                   offset: 0,
-                  length: text.split(" ")[0].length,
+                  length: text.split(/\s/)[0].length,
                 },
               ],
             }
@@ -207,7 +213,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
   async function command(id, text) {
     sent.length = 0;
     assert.equal((await deliver(update(id, text))).status, 200, text);
-    return sent.join("\n");
+    return sent.map(visibleText).join("\n");
   }
   async function rpc(id, input) {
     return (
@@ -248,7 +254,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
     const row = await draft();
     assert.equal(JSON.parse(row.payload).cancelPrompt, true);
     assert.notEqual(row.step, "cancelled");
-    await press(`vw:${row.submission_key}:${row.revision}:x`);
+    await command(3, `/batal KONFIRMASI ${row.submission_key}:${row.revision}`);
     assert.equal((await draft()).step, "cancelled");
   }
   async function review() {
@@ -276,7 +282,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal(await draft(), null);
       assert.match(
         await command(3, "/buatlaporankunjungan"),
-        /Draf aktif · Langkah 1\/18[\s\S]*Masukkan ID Outlet/
+        /Langkah: 1\/18[\s\S]*ID bisnis Outlet/
       );
       for (const denied of [1, 2, 4, 5, 99])
         assert.match(
@@ -285,17 +291,23 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
         );
       for (const id of ["missing", "opaque"])
         assert.match(await command(3, id), /tidak ditemukan/);
-      assert.match(
-        await command(3, "000ABC"),
-        /ID Outlet: 000aBc[\s\S]*ASDA CELL[\s\S]*Minggu ke-4/
-      );
+      const resolved = await command(3, "000ABC");
+      assert.match(resolved, /ASDA CELL/);
+      assert.match(resolved, /ID Outlet: 000aBc/);
+      assert.equal((await draft()).step, "notes");
       assert.equal(JSON.parse((await draft()).payload).outletId, "opaque");
-      for (const value of ["0", "5", "1.5", "abc"])
-        assert.match(await command(3, value), /tidak valid/);
+      const weekRevision = (await draft()).revision;
+      for (const value of ["0", "5", "1.5", "abc"]) {
+        await command(3, value);
+        assert.equal((await draft()).revision, weekRevision);
+      }
       await command(3, "4");
       await command(3, "Rp. 1.000.000");
-      for (const value of ["-1", "1.5", "1e6", "9007199254740992"])
-        assert.match(await command(3, value), /tidak valid/);
+      const quantityRevision = (await draft()).revision;
+      for (const value of ["-1", "1.5", "1e6", "9007199254740992"]) {
+        await command(3, value);
+        assert.equal((await draft()).revision, quantityRevision);
+      }
       assert.equal(JSON.parse((await draft()).payload).digiposBalance, 1000000);
       const zero = update(3, "0");
       await deliver(zero);
@@ -328,8 +340,10 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
     async () => {
       await review();
       assert.equal(await count(), 0);
-      assert.match(await command(3, "maybe"), /Ketik Y/);
-      const confirmation = update(3, "Y");
+      const beforeInvalid = await draft();
+      await command(3, "maybe");
+      assert.deepEqual(await draft(), beforeInvalid);
+      const confirmation = update(3, "/konfirmasi");
       failedDelivery = true;
       assert.equal((await deliver(confirmation)).status, 500);
       failedDelivery = false;
@@ -352,7 +366,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
     "N cancellation, expiry, legacy review recovery and transactional guard",
     async () => {
       await review();
-      await command(3, "N");
+      await command(3, "/batal");
       await confirmCancellation();
       assert.equal((await draft()).step, "cancelled");
       assert.equal(await count(), 1);
@@ -363,7 +377,10 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
         )
         .run();
       await command(3, "000abc");
-      assert.equal((await draft()).step, "expired");
+      assert.equal(
+        (await rpc(3, { action: "peek" })).data.draft.step,
+        "expired"
+      );
       await review();
       const payload = JSON.parse((await draft()).payload);
       delete payload.reportingWeek;
@@ -450,16 +467,18 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
         assert.ok(allowed.includes("ASDA CELL"));
         if (name === "detailvisit")
           assert.match(allowed, /\bRp\s*1\.000\.000\b/i);
-        else assert.match(allowed, /Product:\s*0\b/);
+        else assert.match(allowed, /Product[\s\S]*Stok:\s*0\b/);
         const denied = await command(8, `/${name} ${id}`);
         assert.ok(denied.trim());
         assert.ok(!denied.includes(id));
         assert.doesNotMatch(denied, /ASDA CELL|Product|1\.000\.000/);
         assert.equal(denied, await command(8, `/${name} missing`));
       }
-      assert.match(await command(3, "/outlet"), /pencarian melalui tombol/);
+      assert.match(await command(3, "/outlet"), /\/outlet/);
       assert.match(await command(3, "/outlet 000ABC"), /ASDA CELL/);
-      assert.match(await command(3, "/outlet missing"), /tidak ditemukan/);
+      const missing = await command(3, "/outlet missing");
+      assert.doesNotMatch(missing, /ASDA CELL/);
+      assert.match(missing, /Total sesuai akses: 0/);
       assert.equal((await post()).status, 200);
       assert.equal((await post({ ...data, totalPurchase: 2 })).status, 409);
       assert.equal(
@@ -504,7 +523,7 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
     }
   );
   await t.test(
-    "independent and linked stock submissions/history/detail remain unchanged",
+    "independent creation is rejected while valid Visit-linked stock history/detail remain authorized",
     async () => {
       const app = createApp(async () => ({
         salesForceId: "sf",
@@ -528,8 +547,13 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
           },
           { DB: db }
         );
+        if (!visitId) {
+          assert.equal(response.status, 400);
+          continue;
+        }
         assert.equal(response.status, 201);
         const saved = await response.json();
+        assert.equal(saved.visitId, visitId);
         assert.equal(saved.items[0].quantity, 0);
         const token = "a".repeat(64),
           headers = { Authorization: `Bearer ${token}` };
@@ -561,7 +585,8 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       await db.exec(
         "CREATE TRIGGER fail_receipt BEFORE UPDATE OF step ON telegram_visit_drafts WHEN NEW.step='submitted' BEGIN SELECT RAISE(ABORT,'synthetic'); END;"
       );
-      assert.equal((await deliver(update(3, "Y"))).status, 500);
+      assert.equal((await deliver(update(3, "/konfirmasi"))).status, 200);
+      assert.match(sent.join("\n"), /\/konfirmasi/);
       assert.equal(await count(), before + 1);
       assert.equal((await draft()).step, "submitting");
       await db.exec("DROP TRIGGER fail_receipt");
@@ -609,62 +634,94 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
     }
   );
   await t.test(
-    "new alias, inline choices, stale buttons, cancellation and duplicate confirmation share Web records",
+    "command-only reporting, bulk stock, edits and legacy callbacks share the durable Web-visible result",
     async () => {
       const before = await count();
-      const button = (label) => {
-        const data = deliveries
-          .at(-1)
-          ?.reply_markup?.inline_keyboard.flat()
-          .find((entry) => entry.text === label)?.callback_data;
-        assert.ok(data, label);
-        assert.ok(new TextEncoder().encode(data).length <= 64);
-        return data;
-      };
-      await command(3, "/buatlaporankunjungan");
+      const prior = await draft();
+      await command(3, "/laporanstok 000aBc");
+      assert.deepEqual(
+        await draft(),
+        prior,
+        "retired independent commands cannot start or replace a draft"
+      );
+      await db.exec(
+        "INSERT INTO products(id,name) VALUES('q','Second Product')"
+      );
+      await command(3, "/kunjungan 000aBc");
       const sharedKey = (await draft()).submission_key;
       await command(3, "/salesvisit");
       assert.equal((await draft()).submission_key, sharedKey);
-      await command(3, "000aBc");
-      const week = button("Minggu 2");
-      assert.match((await press(week, 1)).text, /Akses ditolak/);
-      await press(week);
-      const afterWeek = await draft();
-      assert.equal(JSON.parse(afterWeek.payload).reportingWeek, 2);
-      assert.match((await press(week)).text, /tombol lama/);
-      assert.equal((await draft()).revision, afterWeek.revision);
-      assert.equal(
-        JSON.parse((await draft()).payload).digiposBalance,
-        undefined
+      const frozen = await draft();
+      for (const commandText of [
+        "/produk Product",
+        "/outlet ASDA",
+        "/tidakdikenal 99",
+        "/start",
+        "/help kunjungan",
+      ])
+        await command(3, commandText);
+      assert.deepEqual(
+        await draft(),
+        frozen,
+        "search, discovery and unknown commands cannot consume a Visit answer"
       );
-      await command(3, "-1");
-      assert.equal((await draft()).revision, afterWeek.revision);
-      await command(3, "Rp 0");
-      for (const [field] of visitQuestions.slice(2, 11))
-        await command(3, String(visitReport[field]));
-      await press(button("Tidak"));
-      await press(button("Ya"));
-      await press(button("Tidak"));
-      await command(3, "Rp 1.234.000");
-      assert.equal((await draft()).step, "stockChoice");
-      await press(button("Lewati"));
+      for (const callback of [
+        `vw:${sharedKey}:${frozen.revision}:1`,
+        `vw:${sharedKey}:${frozen.revision}:c`,
+        `dv:${sharedKey}:${frozen.revision}:x`,
+        `ti:${sharedKey}:0`,
+        "demo:old-token",
+      ]) {
+        await press(callback);
+        assert.deepEqual(await draft(), frozen);
+        assert.equal(await count(), before);
+      }
+      for (const [key, , kind] of visitQuestions)
+        await command(
+          3,
+          kind === "boolean" ? "n" : key === "reportingWeek" ? "2" : "0"
+        );
+      await command(3, "y");
+      const noItems = await draft();
+      await command(3, "/tambahstok\np 0\nmissing 2");
+      assert.deepEqual(
+        await draft(),
+        noItems,
+        "one invalid bulk row rejects the entire batch"
+      );
+      await command(3, "/tambahstok\np 0\nq 2");
+      assert.equal(JSON.parse((await draft()).payload).stockItems.length, 2);
+      assert.equal(
+        JSON.parse((await draft()).payload).stockItems[0].quantity,
+        0
+      );
+      const bulk = await draft();
+      await command(3, "/tambahstok p 999");
+      await command(3, "/editstok\np 7\nq -1");
+      assert.deepEqual(
+        await draft(),
+        bulk,
+        "duplicates and malformed quantities cannot partially change valid rows"
+      );
+      await command(3, "/editstok\np 7\nq 3");
+      await command(3, "/hapusstok q");
+      await command(3, "/lihatstok");
+      assert.equal(
+        JSON.parse((await draft()).payload).stockItems[0].quantity,
+        7
+      );
+      await command(3, "/produklanjut");
       assert.equal((await draft()).step, "review");
-      assert.match(deliveries.at(-1).text, /Langkah 18\/18/);
-      const confirm = button("Konfirmasi dan Simpan");
-      const cancel = button("Batalkan");
-      const confirmed = await press(confirm);
-      assert.match(confirmed.text, /Tanggal:.*WIB/);
-      assert.match(confirmed.text, /ID Outlet: 000aBc/);
-      assert.match(confirmed.text, /Nama Outlet: ASDA CELL/);
-      assert.match(confirmed.text, /Periode: Minggu ke-2/);
-      assert.match(confirmed.text, /Total Belanja: Rp 1.234.000/);
-      await press(confirm, 3, confirmed.body);
+      await command(3, "/edit belanja 1234000");
+      await command(3, "/review");
+      const packet = update(3, "/konfirmasi");
+      assert.equal((await deliver(packet)).status, 200);
+      assert.equal((await deliver(packet)).status, 200);
       assert.equal(await count(), before + 1);
       const saved = await draft();
-      const token = "a".repeat(64);
       const response = await createApp().request(
         `/visits/${saved.visit_id}?include=references`,
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${"a".repeat(64)}` } },
         { DB: db }
       );
       assert.equal(response.status, 200);
@@ -673,23 +730,40 @@ test("new Visit workflow: real webhook/RPC, durable D1, Web parity and Stock Rep
       assert.equal(web.reportingWeek, 2);
       assert.equal(web.totalPurchase, 1234000);
       assert.equal(web.outlet.businessId, "000aBc");
-      assert.equal(web.stockReports.length, 0);
-      await command(3, "/buatlaporankunjungan");
+      assert.equal(web.stockReports.length, 1);
+      assert.equal(web.stockReports[0].visitId, web.id);
+      assert.equal(web.stockReports[0].items[0].quantity, 7);
+      await review();
+      await db.exec(
+        "UPDATE telegram_visit_drafts SET step='submitting' WHERE user_id='sf'"
+      );
+      const newerFrozen = await draft();
+      assert.notEqual(newerFrozen.submission_key, sharedKey);
+      await deliver(packet);
+      assert.deepEqual(
+        await draft(),
+        newerFrozen,
+        "replaying an old bare confirmation cannot recover a different frozen key"
+      );
+      assert.equal(await count(), before + 1);
+      await command(3, "/konfirmasi");
+      assert.equal(
+        await count(),
+        before + 2,
+        "a fresh explicit command can recover the current frozen submission"
+      );
+      await command(3, "/kunjungan");
       const newKey = (await draft()).submission_key;
-      await press(cancel);
-      assert.equal((await draft()).step, "outlet");
+      await press(`vw:${sharedKey}:${frozen.revision}:x`);
       assert.equal((await draft()).submission_key, newKey);
       await command(3, "/batal");
       await confirmCancellation();
-      assert.equal((await draft()).step, "cancelled");
-      await command(3, "/salesvisit");
-      assert.equal((await draft()).step, "outlet");
-      await press(button("Batalkan"));
-      await confirmCancellation();
-      assert.equal((await draft()).step, "cancelled");
       await command(3, "/help");
       assert.ok(
         menus.at(-1).commands.some((entry) => entry.command === "kunjungan")
+      );
+      assert.ok(
+        !menus.at(-1).commands.some((entry) => entry.command === "laporanstok")
       );
       assert.deepEqual(menus.at(-1).scope, { type: "chat", chat_id: 3 });
     }

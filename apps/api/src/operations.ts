@@ -105,8 +105,8 @@ async function validateReferences(
     });
     if (!visit) throw new OperationError(404, "Visit not found");
     if (
-      (identity.sessionHash || identity.demo) &&
-      visit.salesForceId !== identity.salesForceId
+      visit.salesForceId !== identity.salesForceId ||
+      visit.submissionChannel !== identity.submissionChannel
     )
       throw new OperationError(404, "Visit not found");
     if (visit.outletId !== outletId)
@@ -136,28 +136,20 @@ function eligibleProducts(items?: { productId: string }[]) {
 function reportStatements(
   db: Database,
   report: StockReport,
-  guard?: ReturnType<typeof sql>
+  guard: ReturnType<typeof sql>
 ) {
   return [
-    guard
-      ? db
-          .insert(stockReports)
-          .select(
-            sql`SELECT ${report.id},${report.outletId},${report.reporterSalesForceId},${report.visitId ?? null},${Date.parse(report.reportedAt)},${report.submissionChannel},${Date.now()} WHERE ${guard}`
-          )
-      : db
-          .insert(stockReports)
-          .values({ ...report, reportedAt: new Date(report.reportedAt) }),
+    db
+      .insert(stockReports)
+      .select(
+        sql`SELECT ${report.id},${report.outletId},${report.reporterSalesForceId},${report.visitId ?? null},${Date.parse(report.reportedAt)},${report.submissionChannel},${Date.now()} WHERE ${guard} AND EXISTS(SELECT 1 FROM visits v WHERE v.id=${report.visitId ?? null} AND v.outlet_id=${report.outletId} AND v.sales_force_id=${report.reporterSalesForceId} AND v.submission_channel=${report.submissionChannel}) AND NOT EXISTS(SELECT 1 FROM stock_reports existing WHERE existing.visit_id=${report.visitId ?? null})`
+      ),
     ...report.items.map((item) =>
-      guard
-        ? db
-            .insert(stockReportItems)
-            .select(
-              sql`SELECT ${report.id},${item.productId},${item.quantity} WHERE ${guard}`
-            )
-        : db
-            .insert(stockReportItems)
-            .values({ ...item, stockReportId: report.id })
+      db
+        .insert(stockReportItems)
+        .select(
+          sql`SELECT ${report.id},${item.productId},${item.quantity} WHERE ${guard} AND EXISTS(SELECT 1 FROM stock_reports WHERE id=${report.id})`
+        )
     ),
   ] as const;
 }
@@ -358,6 +350,18 @@ export async function createVisit(
       ...(report
         ? demoAudit(db, identity, "stock-report.create", report.id, guard)
         : []),
+      // D1 serializes the batch. A trigger/guard failure after the parent INSERT
+      // must roll back the whole graph, never commit a Visit with missing stock.
+      db
+        .select({
+          verified: sql`CASE WHEN NOT EXISTS(SELECT 1 FROM visits WHERE id=${id}) OR (
+        ${report ? sql`EXISTS(SELECT 1 FROM stock_reports WHERE id=${report.id} AND visit_id=${id}) AND (SELECT count(*) FROM stock_report_items WHERE stock_report_id=${report.id})=${report.items.length}` : sql`1=1`}
+        AND ${identity.demo ? sql`EXISTS(SELECT 1 FROM demo_write_audit WHERE id=${`visit.create:${id}`})` : sql`1=1`}
+      ) THEN 1 ELSE json('incomplete submission') END`,
+        })
+        .from(visits)
+        .where(sql`id=${id}`)
+        .limit(1),
     ]);
   } catch (error) {
     // A concurrent identical request may have won the primary-key race.
@@ -384,16 +388,16 @@ export async function createStockReport(
   const parsed = createStockReportSchema.safeParse(input);
   if (!parsed.success) throw new OperationError(400, "Invalid request");
   const data = parsed.data;
-  if (telegram && (identity.submissionChannel !== "telegram" || data.visitId))
-    throw new OperationError(400, "Invalid Telegram stock submission");
-  const sessionGuard = telegram
-    ? telegramWriteGuard(identity, key, telegram, true)
-    : webWriteGuard(identity);
+  // Telegram stock is submitted only by createVisit's atomic batch. Old
+  // standalone draft callers cannot use this service to create or replay writes.
+  if (telegram) throw new OperationError(400, "Submit stock with its Visit");
+  const sessionGuard = webWriteGuard(identity);
   if (identity.demo && !sessionGuard)
     throw new OperationError(401, "Unauthorized");
   const guard = sql`${sessionGuard ?? sql`1=1`} AND ${boundaryGuard(identity, data.outletId)} AND ${eligibleProducts(data.items)}
-    AND (${data.visitId ?? null} IS NULL OR EXISTS(SELECT 1 FROM visits
-      WHERE id=${data.visitId ?? null} AND sales_force_id=${identity.salesForceId} AND outlet_id=${data.outletId}))`;
+    AND EXISTS(SELECT 1 FROM visits WHERE id=${data.visitId}
+      AND sales_force_id=${identity.salesForceId} AND outlet_id=${data.outletId}
+      AND submission_channel=${identity.submissionChannel})`;
   if (sessionGuard && !(await db.get(sql`SELECT 1 WHERE ${sessionGuard}`)))
     throw new OperationError(401, "Unauthorized");
   const id = await submissionId(identity, key, "stock-report");
@@ -415,14 +419,32 @@ export async function createStockReport(
   try {
     await db.batch([
       ...reportStatements(db, report, guard),
-      ...demoAudit(db, identity, "stock-report.create", id, guard),
+      ...demoAudit(
+        db,
+        identity,
+        "stock-report.create",
+        id,
+        sql`${guard} AND EXISTS(SELECT 1 FROM stock_reports WHERE id=${id})`
+      ),
+      db
+        .select({
+          verified: sql`CASE WHEN NOT EXISTS(SELECT 1 FROM stock_reports WHERE id=${id}) OR (SELECT count(*) FROM stock_report_items WHERE stock_report_id=${id})=${report.items.length} THEN 1 ELSE json('incomplete submission') END`,
+        })
+        .from(stockReports)
+        .where(sql`id=${id}`)
+        .limit(1),
     ]);
   } catch (error) {
     if (await retry()) return { data: report, replayed: true };
     throw error;
   }
-  if (guard && !(await retry())) {
+  if (!(await retry())) {
     await validateReferences(db, identity, data.outletId, data);
+    const existing = await db.get(
+      sql`SELECT 1 FROM stock_reports WHERE visit_id=${data.visitId}`
+    );
+    if (existing)
+      throw new OperationError(409, "Visit already has a Stock Report");
     throw new OperationError(401, "Unauthorized");
   }
   return { data: report, replayed: false };

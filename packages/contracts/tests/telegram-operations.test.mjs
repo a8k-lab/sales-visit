@@ -103,7 +103,7 @@ test("readOnly describes realm persistence rather than role authority; simulated
       summary.readOnly = false;
       const writable = summaryText(summary);
       assert.match(writable, /\/kunjungan\b/);
-      assert.match(writable, /\/laporanstok\b/);
+      assert.doesNotMatch(writable, /\/laporanstok\b/);
       assert.doesNotMatch(writable, /simulasi|tidak disimpan/i);
     } else assert.doesNotMatch(text, /\/kunjungan|\/laporanstok/);
   }

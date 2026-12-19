@@ -1,25 +1,12 @@
 # Telegram Bot Demo Mode
 
-> Current routing/session architecture is in the [dedicated database runbook](demo-database.md).
-> Demo personas, business records and drafts use DEMO_DB; real DB retains only
-> authorized actor/routing control metadata and legacy tombstones. Historical
-> shared-database descriptions below are superseded, not permanent isolation rules.
+Demo uses the same [text-command workflow](telegram-bot-reference.md), reporting services and live permissions as Web, with a dedicated `DEMO_DB`. See the [database/session runbook](demo-database.md) for current bindings and [ADR-0009](adr/0009-command-only-telegram-and-visit-owned-stock.md) for Visit-owned stock creation.
 
-See [writable reporting status and limitations](demo-writable-reporting.md): eligible
-Demo SF sessions can persist real Visits when writes are enabled. Admin sandbox
-management is still denied; this is not full writable role parity.
+## Local setup
 
-## Local setup (no deployment or webhook changes)
+Use Node 24 and pinned pnpm 10.30.1. Keep existing private configuration and local data. For a fresh local setup only, follow the [root guide](../README.md#local-development), migrate both local bindings and optionally prepare synthetic fixtures. Do not reset/reseed an existing dataset to enable the Bot. No remote operation, deployment or webhook change is required for local Demo selection.
 
-Use Node 24 and pnpm 10. From the repository root:
-
-```sh
-pnpm install --frozen-lockfile
-pnpm db:migrate:local
-pnpm db:seed:demo:local
-```
-
-In the ignored `apps/api/.dev.vars`, explicitly set:
+Set the existing API flags privately:
 
 ```dotenv
 APP_ENV="local"
@@ -27,198 +14,63 @@ DEMO_AUTH_ENABLED="true"
 DEMO_WRITE_ENABLED="true"
 ```
 
-Restart API and Bot in separate terminals with `pnpm dev:api` and `pnpm dev:bot`.
-The existing `IDENTITY` service binding must connect locally. Do not use `--remote`.
-Production configuration is unchanged: even `DEMO_AUTH_ENABLED=true` cannot enable
-Demo Mode when `APP_ENV=production`. Missing/unknown environments default off.
-The API is authoritative; there is no separate Bot flag to get out of sync.
+Start API then Bot with `pnpm dev:api` and `pnpm dev:bot`; the existing `IDENTITY` service binding must connect locally. Use only a separately configured dedicated test bot. The API controls capabilities; there is no independent Bot write flag. Exact approved local/staging values are required. Production, missing/invalid environments and invalid flags fail closed.
 
-With an already configured **dedicated test bot**, in private chat:
+## Select an account with text commands
 
-1. `/demo`: dynamically lists eligible accounts grouped by Admin, Supervisor,
-   Sales Force. New eligible Web demo accounts appear without code changes.
-2. Send `/demo_login account_id`, using the exact internal ID displayed by `/demo`.
-   No prior listing or expiring picker token is required. IDs with whitespace or
-   special characters use the existing reversible `~` ID/token format (not an
-   authentication token). `/me` and `/help` reflect the selected role. `/demo_status` reports
-   its internal User ID, role and remaining minutes. `/me`'s Telegram ID remains
-   the verified sender, not a Telegram identity belonging to the demo account.
-3. Admin/Supervisor: `/outlet BUSINESS_ID`, `/jadwalsales kode_sf`, `/summary`, `/riwayatvisit outletId=ID`, `/stockreport outletId=ID`.
-   Supervisor schedule queries retain current team-assignment scope.
-4. Sales Force: `/jadwal semua` reads only its own synthetic schedules;
-   monitoring/Admin commands remain forbidden. `/buatlaporankunjungan` and
-   `/salesvisit` run the complete Visit wizard; `/konfirmasi` or inline buttons
-   persist a real demo Visit when writes are enabled. With writes disabled, the
-   same wizard remains an isolated simulation. `/batal` cancels the draft.
-5. `/demo_login account_id` switches accounts and starts a new one-hour session.
-   Invalid/ineligible account selections leave the existing session unchanged.
-6. `/demo_logout` deletes the demo credential; the original Telegram
-   registration/role returns unchanged. Expiry requires re-login or explicit logout;
-   an expired demo credential never silently restores real-account authority.
+1. Send `/demo` in your own private chat. It lists live eligible Owner, Admin, Supervisor and SF accounts from the shared Demo dataset, without buttons.
+2. Copy `/demo_login ID_AKUN` from that list. Special IDs use the existing reversible `~` token format. No hardcoded account namespace or prior picker token grants access.
+3. Use `/me`, `/demo_status`, `/start` and `/help` to inspect effective role, session expiry and permitted commands. Your Telegram ID remains the verified sender, not a Demo identity.
+4. SF can use `/jadwal`, `/kunjungan`, `/edit`, `/review` and the contextual stock commands. Optional stock is saved only with the confirmed Visit. `/laporanstok` starts nothing.
+5. `/demo_login ID_AKUN` switches accounts and rotates the one-hour session generation, including reselecting the same account. An invalid selection leaves the current session unchanged.
+6. `/demo_logout` explicitly ends Demo and restores the original Real account/role. Expiry never silently restores Real authority; re-login or explicitly log out.
 
-Demo **operational data remains read-only**: registration, user administration,
-Outlet/schedule changes and real Visit/Stock Report submissions remain forbidden.
-The sole exception is ephemeral **Sales Force Visit simulation state**, not
-operational records. The existing wizard uses a session-scoped storage adapter and
-returns a simulation receipt without an operational Visit ID. Admin/Supervisor demo
-accounts cannot use it. `/help`, `/start` and the private command menu distinguish
-simulation from real reporting. Menus refresh automatically on successful demo
-login/switch/logout as well as `/start` and `/help`.
+Account selection in the Bot does not change the Web browser session. Select Demo independently before following a Web management URL. No global BotFather menu update, token rotation or new webhook is needed. `/start`, `/help` and successful Demo login/switch/logout synchronize the private-chat command menu.
 
-Migration `0017_demo_visit_simulation.sql` adds a random credential generation and
-`telegram_demo_visit_drafts`. Every query/write pins the live session generation,
-selected eligible account and expiry in D1. Successful login/switch clears the prior
-simulation draft atomically; logout cascades deletion. Expired wizard attempts
-cannot fall through to a paused real draft and require `/demo_login` or explicit
-`/demo_logout`. Expired simulation payloads are removed on the next wizard attempt.
-Real draft access and operational Visit INSERTs independently reject demo
-credentials, including races with login. Existing real drafts survive unchanged.
-Existing credentials require one re-login after migration to receive a generation.
-See [simulation delivery and verification](demo-visit-simulation.md).
+## Persistence versus simulation
 
-The existing feature gate, session TTL, identity separation, demo fixture/provenance
-rules and global operational write restrictions are unchanged. No remote operation
-is executed automatically.
+| Effective account/capability                 | Reporting behavior                                                                                           |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Eligible Demo SF, writes enabled             | Shared atomic Visit plus optional linked Stock Report/items/audit in Demo DB only; actual IDs.               |
+| Eligible Demo SF, writes disabled            | Same durable private draft/validation flow, clearly labelled simulation; no operational rows, IDs or audits. |
+| Owner/Admin/Supervisor                       | Existing role-appropriate monitoring/administration, not SF reporting authority.                             |
+| Expired/switched/ineligible/disabled session | Fail closed; no write or Real fallback.                                                                      |
 
-## Architecture and security
+`readOnly` describes operational persistence capability, not permission to act as another role. Administrative writes still require normal role, target ownership/protection and exact Demo write gates. Public Bot master-data/lifecycle mutations remain retired to normal Web destinations. Protected explicit approval retains its existing rules; Demo decisions never notify a numeric sandbox reference as a Real Telegram user.
 
-- `apps/api/src/demo-auth.ts` is the shared Web/Bot feature gate, account projection
-  and eligibility predicate: active supported role, valid display name, no Telegram
-  identity; Sales Force requires an existing exclusively linked master. No account
-  list or namespace is hardcoded in the Bot.
-- `bot-service.ts` is the private RPC's centralized actor router. An unexpired
-  demo credential takes precedence over real authentication, including real Admins.
-  Every read rechecks current eligibility/role in D1. An ineligible selected account
-  fails closed until logout/expiry; it never falls through to the real account.
-- Migration `0012_telegram_demo.sql` adds `telegram_demo_sessions`, keyed by verified
-  Telegram sender, with internal User FK, absolute creation/expiry milliseconds
-  and a database-enforced one-hour duration. D1 survives Worker restarts. There
-  are no browser tokens, process-local sessions or changes to `telegram_identities`.
-- Private RPC `demoLogin(actor, accountId)` explicitly accepts an internal account
-  ID, not an opaque selection token. It validates the input, environment and
-  verified sender server-side, then atomically upserts that sender's session only
-  when the selected account satisfies the shared Web demo eligibility predicate.
-  No target owner/Telegram ID or role is accepted as login input. A user's login,
-  switch or logout cannot alter another Telegram sender's session. Missing,
-  disabled, Telegram-linked and otherwise ineligible accounts return the same
-  unavailable result. Listing is read-only. Expired sessions are inert and replaced
-  by the next explicit login (at most one stored credential per sender).
-- Migration `0013_remove_demo_choices.sql` drops only the now-unused picker table
-  `telegram_demo_choices` and its indexes. Drizzle schema/snapshot/journal are
-  updated; migration 0012 remains unchanged. Existing sessions, identities and
-  operational data are preserved. Apply pending migrations locally with
-  `pnpm db:migrate:local`. For a future reviewed non-Production rollout, update
-  API and Bot together because `demoLogin` replaces the `demoSelect` RPC contract.
-  No remote migration or deployment is part of this change.
-- Test/local webhook helpers request `allowed_updates=["message","callback_query"]`.
-  Demo login now needs only text messages; no webhook changes are necessary for
-  this flow. Callback support remains available for unrelated features and old
-  buttons are safely acknowledged without selecting accounts. Never take over a
-  Production/shared bot.
-- The authenticated, bounded webhook parser accepts both text `message` and
-  `callback_query` updates. It validates the callback's own sender separately from
-  the original keyboard message (which is normally sent by the bot), query ID,
-  chat, and 1–64-byte callback data. Ambiguous/malformed updates are ignored.
-  Unknown, obsolete demo, group, mismatched-chat and inline-message callbacks are
-  acknowledged without demo RPC or session changes.
-- Both commands and callbacks require a non-bot, positive safe Telegram sender ID
-  and a private chat. Callbacks also require the chat ID to match that sender. Inline-message/group callbacks
-  cannot reach RPC. The existing authenticated webhook boundary remains unchanged.
-- Migration 0012 also adds `demo_only` (default 0) to Outlets, Sales Force masters
-  and schedules. Demo reads require explicit provenance, not a `demo-*` ID prefix.
-  Schedule reads require **all three** rows marked; real Telegram target filters
-  are rejected and Telegram identities are never projected. Existing planning
-  policy guards, pagination, own-SF and Supervisor team scope are reused.
-- The shared `apps/api/seeds/demo.sql` now also repairs provenance on unchanged
-  pre-0012 synthetic rows. Recovery requires exact deterministic IDs, original
-  seed timestamps, names and business fields; SF ownership must not belong to a
-  different/Telegram-linked account. Schedule recovery additionally requires both
-  marked parents and the exact original assignment/timestamps. Only `demo_only`
-  changes on conflict, never business fields. Edited/ambiguous collisions remain
-  unmarked for manual review. Reruns are idempotent; missing canonical rows may
-  be inserted, but conflicting real assignments are never overwritten. No new
-  migration or database reset is needed. New demo accounts may have no schedules.
-- Web authentication behavior is unchanged. Telegram simulation does not make Web
-  demo report POSTs writable and does not prevent intentional real Web reporting.
+A simulation draft remains a simulation even if writes are later enabled. A completed simulation is never promoted. A writable Demo report that committed before writes were disabled can recover its actual persisted receipt; it must not be relabelled an unsaved simulation. For uncertain results, retain the same draft/key and explicitly `/konfirmasi`; the Bot never automatically retries the business operation.
 
-## Shared data, missing records and Development bindings
+Every new Stock Report requires its correct authorized parent Visit, Outlet, SF, realm and channel. New creation allows at most one report per Visit. Shared Web/API services enforce this too, not merely the Bot. Historical independent reports and historical multiple reports remain readable and unchanged. An old independent draft cannot create a report or fake Visit; only an already-committed matching legacy receipt may be recovered.
 
-The previous discrepancy was in data classification, not separate Bot storage:
-Web catalog reads ignored `demo_only`, while Bot reads required it. Existing rows
-received `0` during migration 0012; the old seed's conflict no-ops never repaired
-that marker. Removing Bot isolation would expose real records and is not a fix.
-The revised seed recovers only exact, unchanged synthetic fingerprints.
+## Isolation and freshness
 
-`demo-data.ts` supplies the common catalog/schedule provenance predicates. Web
-outlet list/page/detail reads now apply them to demo accounts, keeping linked
-normal users' existing access and response shapes. `ScheduleOperations` and the
-same D1 policies/query builder serve both the Bot and additive authenticated
-`GET /schedules` (there was no Web schedules endpoint/UI in this repository).
-No Web UI rewrite or copied schedule dataset is introduced. Reporting reads now also require marked SF provenance for unlinked demo accounts.
-New Bot business reads use the same Web query services; user import is never available to demo accounts.
+- The verified Telegram sender is the authenticated actor. Current Demo credentials select the effective account, never synthesize a Real identity or alter another sender's session.
+- `bot-service.ts` routes through the existing dedicated-D1 boundary. Demo credentials/drafts/business data stay in Demo DB. Real DB retains only authorized routing/control metadata and tombstones. Do not bind both realms to one database.
+- Every use rechecks eligibility, status, role, unique SF link and session generation/expiry. Writes additionally check active products, marked same-realm parents and the current recurring Outlet assignment. Real and Demo cannot borrow each other's operational parents.
+- Real pending drafts survive Demo selection. Realm/session changes invalidate their interaction revision rather than overwriting answers. Late Demo text/commands cannot mutate the resumed Real draft.
+- Ordinary answers pin the originally observed draft/question/revision/context; a second peek cannot retarget them to a newer account or question. Destructive confirmations also pin their explicit draft token.
+- General `/lanjut` tokens are actor/context-bound, one-use and ten-minute-lived. Current team assignments are rechecked. Product pagination carries query/cursor and draft pin explicitly; neither search consumes an implicit next message.
+- All historical callbacks, including demo, `vw:`, `dv:` and `ti:`, are acknowledged locally and never reach RPC or alter either realm. Keep callback updates allowed for retirement acknowledgements; do not change the existing webhook.
+- Business reads use shared API services and short-lived internal credentials, removed after use and never returned to Telegram. Audits distinguish actual actor from effective persona. No secrets or raw payloads belong in diagnostics.
 
-Equivalent reads for the same account:
+There is no cross-database transaction guarantee for already-committed in-flight work. A later switch does not rewrite a legitimate earlier commit. SQL guards fence new work at its selected-realm persistence boundary.
 
-| Telegram                  | Authenticated Web API                                          |
-| ------------------------- | -------------------------------------------------------------- |
-| SF `/jadwal semua`        | `GET /schedules`                                               |
-| SF `/jadwal senin`        | `GET /schedules?weekday=1`                                     |
-| `/jadwalsales demo-sf-01` | `GET /schedules?salesForceId=demo-sf-01`                       |
-| `/outlets`                | `GET /outlets` or `GET /outlets?view=page`                     |
-| `/outlet DEMO-OUT-001`    | `GET /outlets/demo-out-01` (use its actual stored business ID) |
+## Current data and bindings
 
-`/schedules` returns `{items,next}`, at most 50 rows per page; use `after=ID` to
-continue. No weekday filter means all days; `/jadwal` alone defaults to today WIB.
-SF cannot select another owner. Supervisor plans remain limited to current team
-assignments. SF's existing permitted `/jadwal` already contains Outlet names,
-business IDs, No. RS and internal IDs for its own plans; Bot Outlet catalog commands now allow active uniquely associated SF accounts too,
-matching Web catalog access; mutations remain real Admin only. Missing/unclassified rows yield empty
-lists/404, never fabricated data or a fallback to real records.
+Use the existing independently bound Real `sales-visit-dev` and Demo `sales-visit-demo` targets described in [the database runbook](demo-database.md). The reserved `sales-visit` database is not a rollout target. Preserve Worker names, URLs, Service Binding, origins, Telegram credentials and existing verified identities.
 
-Default local API/Bot configs share `sales-visit-api` and API-local `sales-visit` D1.
-Development configs instead pair `sales-visit-bot-dev`'s `IDENTITY` service with
-`sales-visit-api-dev`, whose only D1 binding is `sales-visit-dev`. The Bot has no
-D1 binding. Root local seed/migration commands select the default config, **not**
-the dev database. Web must use the same API (VITE_API_URL), not staging/default.
+Both Web and Bot read the same selected-realm catalog, schedules and reports. Missing/unclassified/unauthorized records produce bounded empty/not-found results, never fabricated IDs or a Real fallback. New Demo accounts may legitimately have zero schedules; explicitly provision authorized Demo assignments through existing management, not a seed/reset shortcut.
 
-For local work using the dev configs, explicitly target that config in both steps:
+The existing migration history through 0025 supports this command-only change. No new migration, schema rewrite, account reset or fixture refresh is required. Separately authorized release is compatible API then Bot; source-input compatibility checks, not health alone, establish RPC support. Historical shared-database/keyboard instructions are superseded by this document.
+
+## Offline checks and operator acceptance
 
 ```sh
-pnpm --filter @sales-visit/api exec wrangler d1 migrations apply DB --local --config wrangler.dev.jsonc
-pnpm --filter @sales-visit/api exec wrangler d1 execute DB --local --config wrangler.dev.jsonc --file seeds/demo.sql
-```
-
-For a later operator-approved Cloudflare Development rollout (not executed here):
-
-1. Verify API config says `sales-visit-api-dev`, DB `sales-visit-dev` (not Production),
-   Bot `IDENTITY` targets that API, and Web targets its HTTPS URL. Back up dev data.
-2. Inspect pending migrations with `wrangler d1 migrations list DB --remote --config
-   wrangler.dev.jsonc` from `apps/api`. No migration is added by this fix; the
-   existing `demo_only` migration 0012 must already be applied.
-3. Review conflicts, then rerun the **same shared** seed against that verified dev
-   binding: `pnpm exec wrangler d1 execute DB --remote --config wrangler.dev.jsonc
-   --file seeds/demo.sql` from `apps/api`. Do not use the Production config.
-4. Release API and Bot using their `wrangler.dev.jsonc` files via the approved
-   non-Production workflow; no Web UI or Telegram webhook change is required.
-5. Compare the equivalent queries above. If some legacy rows remain unmarked,
-   inspect edits/ownership instead of blanket marking IDs or deleting data.
-
-## Automated local checks
-
-All D1 test writes are disposable Miniflare-local only. No Telegram network calls:
-
-```sh
-pnpm --filter @sales-visit/api exec node --test tests/telegram-demo.test.mjs tests/bot-demo.test.mjs tests/bot-help.test.mjs tests/bot-callback-webhook.test.mjs tests/demo-auth.test.mjs tests/demo-data-sync.test.mjs
 pnpm --filter @sales-visit/api test
-pnpm --filter @sales-visit/db test
+pnpm --filter @sales-visit/contracts test
 pnpm typecheck
-pnpm lint
-pnpm exec oxfmt --check apps/api/src/bot-service.ts apps/api/src/demo-auth.ts apps/api/src/telegram-demo.ts apps/bot/src/demo/commands.ts
-pnpm --filter @sales-visit/api exec wrangler deploy --dry-run --outdir .wrangler/demo-build
-pnpm --filter @sales-visit/bot exec wrangler deploy --dry-run --outdir .wrangler/demo-build
+pnpm check
+pnpm test:deployment
 ```
 
-Some older integration tests use URL `.pathname` as a filesystem path and fail on
-Windows/paths containing spaces; the new tests use file URLs or `fileURLToPath`
-instead. The new RPC test bundles the service with the existing esbuild dependency,
-matching Workers' TypeScript handling without requiring experimental Node flags.
+Automated tests use disposable migrated D1 and mocked Telegram transport. Before separately authorized rollout, manually check the [delivery acceptance matrix](telegram-operational-refactor-delivery.md): writable/read-only SF, assigned Supervisor, Owner/Admin, switching, expiry, old callbacks, duplicate/uncertain confirmation, Web visibility and unchanged Real data. These documents do not claim live Telegram/device acceptance or authorize a deployment, remote migration, refresh or reset.

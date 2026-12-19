@@ -628,7 +628,7 @@ test("registration, authorization and verified webhook across real Worker RPC + 
         await webhook(901, "/user 900");
         assert.match(sent.at(-1).text, /Akses ditolak/);
         await webhook(900, "/user");
-        assert.match(sent.at(-1).text, /Penggunaan:/);
+        assert.match(sent.at(-1).text, /\/user\b/);
       }
     );
 
@@ -968,13 +968,15 @@ test("registration, authorization and verified webhook across real Worker RPC + 
           const start = sent.length;
           await webhook(id, "/help");
           const messages = sent.slice(start);
-          assert.equal(messages.length, 1);
+          assert.ok(messages.length >= 1);
           for (const message of messages) {
             assert.ok(message.text.length > 0 && message.text.length <= 4096);
-            assert.equal(message.parse_mode, undefined);
+            assert.equal(message.parse_mode, "HTML");
+            assert.equal(message.reply_markup, undefined);
           }
-          const guide = messages.map((m) => m.text).join("\n");
-          assert.match(guide, /^👤 Umum\n/);
+          const guide = messages
+            .map((m) => m.text.replaceAll(/<\/?(?:b|code)>/g, ""))
+            .join("\n");
           assert.doesNotMatch(guide, /\/demo\b/); // API defaults to demo disabled.
           assert.doesNotMatch(guide, /Contoh:|Format:|IMPORTANT NOTES/);
           assert.doesNotMatch(guide, /\/test\b/);
@@ -995,7 +997,7 @@ test("registration, authorization and verified webhook across real Worker RPC + 
               "/supervisor",
               "/website",
             ])
-              assert.match(guide, new RegExp(`^${command}(?: | —)`, "m"));
+              assert.match(guide, new RegExp(`^${command}(?: | -)`, "m"));
             assert.doesNotMatch(guide, /\/salesvisit|\/konfirmasi|\/batal/);
           }
         }
